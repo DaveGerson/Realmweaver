@@ -59,8 +59,14 @@ function withCleanBeats(log: any): any {
         const { beats: _dropped, ...rest } = log;
         return rest;
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return { ...log, beats: log.beats.filter((b: any) => b && typeof b === 'object' && typeof b.title === 'string') };
+    const beats = [];
+    for (const beat of log.beats) {
+        if (!beat || typeof beat !== 'object' || typeof beat.title !== 'string') continue;
+        // The prep sheet trims optional notes. Keep the beat even if its notes are malformed.
+        const { notes, ...rest } = beat;
+        beats.push(typeof notes === 'string' ? beat : rest);
+    }
+    return { ...log, beats };
 }
 
 /**
@@ -1944,7 +1950,9 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                         looseEnds: l.looseEnds || '',
                     };
                     if (!campaign.sessionLogs) campaign.sessionLogs = [];
-                    campaign.sessionLogs.push(log);
+                    // Templates are a separate ingestion path from saved campaigns.
+                    // Normalize their beats before readers trust the stored shape.
+                    campaign.sessionLogs.push(withCleanBeats(log));
                 });
 
                 // --- Player Characters ---
