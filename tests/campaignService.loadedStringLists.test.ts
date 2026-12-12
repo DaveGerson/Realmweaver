@@ -58,7 +58,7 @@ const campaignWithBadLists = {
     sessionLogs: [
         {
             ...sessionBase('log-mixed'),
-            beats: [null, 'loose', { id: 'b-num', title: 7, isCompleted: false }, { id: 'b-ok', title: 'Open on the bridge', isCompleted: false }],
+            beats: [null, 'loose', { id: 'b-num', title: 7, isCompleted: false }, { id: 'b-ok', title: 'Open on the bridge', isCompleted: false, notes: 42 }],
             relatedPlotIds: 'plot-1',
             plannedSceneIds: ['scene-1', 3],
             plannedNpcIds: 'npc-1',
@@ -118,7 +118,7 @@ describe('optional string lists are settled when data enters the store', () => {
             sessionLogs: [
                 {
                     ...sessionBase('mixed-template'),
-                    beats: [null, 'loose', { title: 7 }, { id: 'valid', title: 'Open on the bridge', isCompleted: false }],
+                    beats: [null, 'loose', { title: 7 }, { id: 'valid', title: 'Open on the bridge', isCompleted: false, notes: { broken: true } }],
                 },
                 { ...sessionBase('bare-template'), beats: 'not a list' },
             ],
@@ -163,7 +163,7 @@ describe('optional string lists are settled when data enters the store', () => {
                 playerCharacters: [{ id: 'pc-ok', playerName: 'A', characterSocial: { characterName: 'Torvald' }, playerFlags: ['more combat'] }],
                 sessionLogs: [{
                     ...sessionBase('log-ok'),
-                    beats: [{ id: 'b-1', title: 'Open on the bridge', isCompleted: true }],
+                    beats: [{ id: 'b-1', title: 'Open on the bridge', isCompleted: true, notes: 'The river rises.' }],
                     relatedPlotIds: ['plot-1'],
                     plannedSceneIds: ['scene-1'],
                     plannedNpcIds: ['npc-1'],
@@ -177,10 +177,11 @@ describe('optional string lists are settled when data enters the store', () => {
         await service.importCampaign(file);
 
         const campaign = service.getState().campaigns.find(c => c.title === 'Bad Lists')!;
+        expect(generateSessionPrepSheetMarkdown(campaign.sessionLogs[0], campaign)).toContain('The river rises.');
         expect(campaign.locations[0].aspects).toEqual(['cold', 'damp']);
         expect(campaign.playerCharacters[0].playerFlags).toEqual(['more combat']);
         expect(campaign.sessionLogs[0]).toMatchObject({
-            beats: [{ id: 'b-1', title: 'Open on the bridge', isCompleted: true }],
+            beats: [{ id: 'b-1', title: 'Open on the bridge', isCompleted: true, notes: 'The river rises.' }],
             relatedPlotIds: ['plot-1'],
             plannedSceneIds: ['scene-1'],
             plannedNpcIds: ['npc-1'],

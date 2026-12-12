@@ -59,8 +59,14 @@ function withCleanBeats(log: any): any {
         const { beats: _dropped, ...rest } = log;
         return rest;
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return { ...log, beats: log.beats.filter((b: any) => b && typeof b === 'object' && typeof b.title === 'string') };
+    const beats = [];
+    for (const beat of log.beats) {
+        if (!beat || typeof beat !== 'object' || typeof beat.title !== 'string') continue;
+        // The prep sheet trims optional notes. Keep the beat even if its notes are malformed.
+        const { notes, ...rest } = beat;
+        beats.push(typeof notes === 'string' ? beat : rest);
+    }
+    return { ...log, beats };
 }
 
 /**
