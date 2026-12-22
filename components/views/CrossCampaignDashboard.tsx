@@ -6,6 +6,7 @@ import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
 import { ENTITY_TYPE_CONFIG } from '../../utils/entityUtils';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
+import { isPlayableSession } from '@/utils/partyKnowledge';
 
 interface CrossCampaignDashboardProps {
   campaigns: Campaign[];
@@ -80,7 +81,7 @@ const CampaignCard: React.FC<CampaignCardProps> = ({ campaign, onSwitch, onDupli
 
   const dmStyle: DmStyle = campaign.dmStyle ?? 'standard';
   const lastSessionDate = getLastSessionDate(campaign);
-  const sessionCount = (campaign.sessionLogs ?? []).length;
+  const sessionCount = (campaign.sessionLogs ?? []).filter(isPlayableSession).length;
   const activePlots = getActiveplotCount(campaign);
   const settingLabel = campaign.settingType === 'official' && campaign.officialSetting
     ? campaign.officialSetting

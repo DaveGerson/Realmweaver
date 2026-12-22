@@ -57,7 +57,7 @@ const h = vi.hoisted(() => ({
         updateNpc: vi.fn(),
         createNpc: vi.fn(),
         updateScene: vi.fn(),
-        revealSecret: vi.fn(),
+        recordPartyLearned: vi.fn(),
         getActiveCampaign: vi.fn(),
         subscribe: () => () => {},
         getState: () => ({ campaigns: [], activeCampaignId: null, appStatus: 'editing', saveStatus: 'idle', lastSavedAt: null }),

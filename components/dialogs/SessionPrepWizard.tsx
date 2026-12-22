@@ -45,6 +45,7 @@ const STEP_LABELS: Record<WizardStep, string> = {
 // `utils/strongStartFormat.ts` so `SceneListPanel` can parse it back without
 // pulling this whole wizard into the Session Runner's chunk.
 import { composeStrongStartPrepNotes } from '@/utils/strongStartFormat';
+import { isPlayableSession, unlearnedSecrets } from '@/utils/partyKnowledge';
 
 export interface SessionPrepWizardProps {
     campaign: Campaign;
@@ -382,8 +383,8 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
     // falls back to showing everything unrevealed when that roster is empty
     // (a freeform lazy session, or an adventure whose scenes carry no cast).
     const unrevealedSecrets = useMemo<Secret[]>(
-        () => (campaign.secrets ?? []).filter(s => !s.isRevealed),
-        [campaign.secrets]
+        () => unlearnedSecrets(campaign),
+        [campaign]
     );
 
     const tonightsRoster = useMemo<Set<string>>(
@@ -397,7 +398,7 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
     }, [unrevealedSecrets, tonightsRoster]);
 
     // ── Step 5: Review / title ────────────────────────────────────────────────
-    const sessionNumber = (campaign.sessionLogs?.length ?? 0) + 1;
+    const sessionNumber = (campaign.sessionLogs ?? []).filter(isPlayableSession).length + 1;
     const defaultTitle = selectedAdventure
         ? `Session ${sessionNumber} — ${selectedAdventure.title}`
         : `Session ${sessionNumber}`;

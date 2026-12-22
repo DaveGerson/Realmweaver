@@ -12,6 +12,7 @@ import { SidebarSearch } from './sidebar/SidebarSearch';
 import { ArticleTreeItem } from './sidebar/ArticleTreeItem';
 import { PinnedEntities } from './sidebar/PinnedEntities';
 import { RecentItems } from './sidebar/RecentItems';
+import { isPlayableSession } from '@/utils/partyKnowledge';
 
 type SelectedIds = {
     adventure: string | null;
@@ -215,7 +216,9 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
     const filteredSessionLogs = useMemo(
         () => (campaign.sessionLogs || [])
             .filter(s => matchesFilter(s.title))
-            .sort((a, b) => new Date(b.sessionDate).getTime() - new Date(a.sessionDate).getTime()),
+            // Newest first. The "Outside a session" log has no date and comes last.
+            .sort((a, b) => Number(isPlayableSession(b)) - Number(isPlayableSession(a))
+                || new Date(b.sessionDate).getTime() - new Date(a.sessionDate).getTime()),
         [campaign.sessionLogs, matchesFilter]
     );
     const filteredPlayerCharacters = useMemo(

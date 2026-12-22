@@ -16,7 +16,7 @@
  * imports `services/ai/*`.
  *
  * A `SecretDraft` is `{ title, content, category, notes? }` — no `id`, no
- * `createdAt`, no `isRevealed`. Nothing is persisted until the GM keeps a card
+ * `createdAt`. Nothing is persisted until the GM keeps a card
  * and `campaignService.createSecret` mints those. It deliberately lives in
  * `services/ai/realmWeaver.ts`, not in `types/`: this lane's only permitted
  * `types/` change is the three `Secret` fields.
@@ -231,7 +231,6 @@ describe('mockService.generateSecretBatch — the offline path', () => {
             expect(CATEGORIES).toContain(entry.category);
             expect(entry).not.toHaveProperty('id');
             expect(entry).not.toHaveProperty('createdAt');
-            expect(entry).not.toHaveProperty('isRevealed');
         }
         expect(new Set(result.map(e => e.title)).size).toBe(result.length);
     });

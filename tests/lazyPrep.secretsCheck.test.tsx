@@ -47,7 +47,7 @@ const h = vi.hoisted(() => ({
     goLive: vi.fn(),
     createSecret: vi.fn(),
     updateSecret: vi.fn(),
-    revealSecret: vi.fn(),
+    recordPartyLearned: vi.fn(),
     deleteSecret: vi.fn(),
 }));
 
@@ -57,12 +57,13 @@ vi.mock('../services/campaignService', () => ({
         goLive: h.goLive,
         createSecret: h.createSecret,
         updateSecret: h.updateSecret,
-        revealSecret: h.revealSecret,
+        recordPartyLearned: h.recordPartyLearned,
         deleteSecret: h.deleteSecret,
     },
 }));
 
 import { SessionPrepWizard } from '../components/dialogs/SessionPrepWizard';
+import { learnedLog, withLearned } from './helpers/partyKnowledge';
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -100,23 +101,23 @@ const SECRET_SPENT = 'The bell was cast from a stolen crown';
 const secrets = [
     {
         id: 'sec-here-npc', title: SECRET_HERE_NPC, content: 'He burns cold.', category: 'secret',
-        isRevealed: false, linkedEntityIds: ['npc-here'], createdAt: '2026-01-01T00:00:00.000Z',
+        linkedEntityIds: ['npc-here'], createdAt: '2026-01-01T00:00:00.000Z',
     },
     {
         id: 'sec-here-place', title: SECRET_HERE_PLACE, content: 'It still has water.', category: 'clue',
-        isRevealed: false, linkedEntityIds: ['loc-here'], createdAt: '2026-01-01T00:00:00.000Z',
+        linkedEntityIds: ['loc-here'], createdAt: '2026-01-01T00:00:00.000Z',
     },
     {
         id: 'sec-elsewhere', title: SECRET_ELSEWHERE, content: 'A slow one.', category: 'rumor',
-        isRevealed: false, linkedEntityIds: ['npc-far'], createdAt: '2026-01-01T00:00:00.000Z',
+        linkedEntityIds: ['npc-far'], createdAt: '2026-01-01T00:00:00.000Z',
     },
     {
         id: 'sec-unlinked', title: SECRET_UNLINKED, content: 'Chalk marks on the doors.', category: 'clue',
-        isRevealed: false, createdAt: '2026-01-01T00:00:00.000Z',
+        createdAt: '2026-01-01T00:00:00.000Z',
     },
     {
         id: 'sec-spent', title: SECRET_SPENT, content: 'They already know.', category: 'revelation',
-        isRevealed: true, linkedEntityIds: ['npc-here', 'loc-here'], createdAt: '2026-01-01T00:00:00.000Z',
+        linkedEntityIds: ['npc-here', 'loc-here'], createdAt: '2026-01-01T00:00:00.000Z',
     },
 ];
 
@@ -137,7 +138,7 @@ const baseCampaign = {
     locations: [{ id: 'loc-here', name: 'The Ashen Gate', description: '' }],
     factions: [],
     items: [],
-    sessionLogs: [],
+    sessionLogs: [learnedLog('sec-spent')],
     playerCharacters: [],
     plots: [],
     notes: [],
@@ -161,7 +162,7 @@ const openSecretsCheck = (campaign: Campaign, adventureName?: RegExp) => {
     gotoStep(/^Secrets Check/);
 };
 
-const mutators = () => [h.createSecret, h.updateSecret, h.revealSecret, h.deleteSecret, h.createSessionLog, h.goLive];
+const mutators = () => [h.createSecret, h.updateSecret, h.recordPartyLearned, h.deleteSecret, h.createSessionLog, h.goLive];
 
 beforeEach(() => {
     mutators().forEach(m => m.mockClear());
@@ -235,7 +236,7 @@ describe('SessionPrepWizard — the Secrets Check step on a campaign with nothin
     });
 
     it('renders an empty state when every secret has already been revealed', () => {
-        openSecretsCheck(withSecrets(secrets.map(s => ({ ...s, isRevealed: true }))));
+        openSecretsCheck(withLearned(withSecrets(secrets), ...secrets.map(s => s.id)));
 
         expect(screen.getByText(/no secrets/i)).toBeTruthy();
         expect(screen.queryByText(SECRET_HERE_NPC)).toBeNull();
@@ -243,7 +244,7 @@ describe('SessionPrepWizard — the Secrets Check step on a campaign with nothin
 
     it('renders an empty state, not a crash, when nothing in the deck touches tonight', () => {
         const orphaned = secrets
-            .filter(s => !s.isRevealed)
+            .filter(s => s.id !== 'sec-spent')
             .map(s => ({ ...s, linkedEntityIds: ['npc-far'] }));
 
         openSecretsCheck(withSecrets(orphaned), /The Ashen Vault/);
@@ -267,7 +268,7 @@ describe('SessionPrepWizard — the Secrets Check step is read-only', () => {
 
         expect(h.createSecret).not.toHaveBeenCalled();
         expect(h.updateSecret).not.toHaveBeenCalled();
-        expect(h.revealSecret).not.toHaveBeenCalled();
+        expect(h.recordPartyLearned).not.toHaveBeenCalled();
         expect(h.deleteSecret).not.toHaveBeenCalled();
         expect(h.createSessionLog).not.toHaveBeenCalled();
         expect(h.goLive).not.toHaveBeenCalled();

@@ -72,7 +72,7 @@ const h = vi.hoisted(() => ({
   generateCallbackComplication: vi.fn(),
   buildCampaignContext: vi.fn((_options: Record<string, unknown>) => 'COACH-CONTEXT'),
   addAutoEvent: vi.fn((_type: string, _content: string) => true),
-  revealSecret: vi.fn(),
+  recordPartyLearned: vi.fn(),
   addDiceRollToSession: vi.fn(),
   createNpc: vi.fn(),
   updateNpc: vi.fn(),
@@ -96,7 +96,7 @@ vi.mock('@/services/contextBuilder', () => ({ buildCampaignContext: h.buildCampa
 vi.mock('@/services/campaignService', () => ({
   campaignService: {
     addAutoEvent: h.addAutoEvent,
-    revealSecret: h.revealSecret,
+    recordPartyLearned: h.recordPartyLearned,
     addDiceRollToSession: h.addDiceRollToSession,
     createNpc: h.createNpc,
     updateNpc: h.updateNpc,
@@ -200,7 +200,6 @@ function makeCampaign(over: Record<string, unknown> = {}): Campaign {
         title: 'The Ashen Key',
         content: 'The clerk keeps it.',
         category: 'secret',
-        isRevealed: false,
         createdAt: '2026-01-01',
         linkedEntityIds: ['npc-here'],
       },
@@ -486,8 +485,8 @@ describe('a spent secret can be flipped in one tap', () => {
 
     const flip = await screen.findByRole('button', { name: /reveal/i });
     fireEvent.click(flip);
-    await waitFor(() => expect(h.revealSecret).toHaveBeenCalledTimes(1));
-    expect(h.revealSecret).toHaveBeenCalledWith('sec-key', 's2');
+    await waitFor(() => expect(h.recordPartyLearned).toHaveBeenCalledTimes(1));
+    expect(h.recordPartyLearned).toHaveBeenCalledWith('sec-key', 's2');
   });
 
   it('does not reveal twice', async () => {
@@ -498,9 +497,9 @@ describe('a spent secret can be flipped in one tap', () => {
 
     const flip = await screen.findByRole('button', { name: /reveal/i });
     fireEvent.click(flip);
-    await waitFor(() => expect(h.revealSecret).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(h.recordPartyLearned).toHaveBeenCalledTimes(1));
     fireEvent.click(flip);
-    expect(h.revealSecret).toHaveBeenCalledTimes(1);
+    expect(h.recordPartyLearned).toHaveBeenCalledTimes(1);
   });
 
   it('never offers the flip when the sample held no secret', async () => {
@@ -606,7 +605,7 @@ describe('a failed generation says so and changes nothing', () => {
     fireEvent.click(complicateButton());
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(h.addAutoEvent).not.toHaveBeenCalled();
-    expect(h.revealSecret).not.toHaveBeenCalled();
+    expect(h.recordPartyLearned).not.toHaveBeenCalled();
   });
 
   it('leaves the button usable for a second try', async () => {
@@ -634,7 +633,7 @@ describe('GM-private, slate and amber', () => {
     await waitFor(() => expect(h.addAutoEvent).toHaveBeenCalledTimes(1));
     const flip = await screen.findByRole('button', { name: /reveal/i });
     fireEvent.click(flip);
-    await waitFor(() => expect(h.revealSecret).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(h.recordPartyLearned).toHaveBeenCalledTimes(1));
 
     expect(h.updateSessionLog).not.toHaveBeenCalled();
     expect(h.updateNpc).not.toHaveBeenCalled();

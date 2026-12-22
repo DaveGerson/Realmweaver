@@ -18,6 +18,9 @@ as arguments and are safe to call inside `useMemo`.
 | `demoTemplates.ts` | `WINTERS_DAUGHTER_SETTING`, `getWintersDaughterTemplate()`. |
 | `storyDerivations.ts` | `getPlayedSessionsInOrder`, `getLastCompletedSession`, `getSessionAppearanceIds`, `getSessionOnStageIds`, `deriveNpcLastAppearances`, `derivePlotThreadAges`, `deriveLoadedGuns`, `formatLastSeenLabel`, `formatThreadAgeLabel` — pure derivations behind the `TonightsTable` view (P1); zero schema change. Unstructured play adds `resolveSceneById` (a scene + its owning adventure, searched campaign-wide — the canonical scene lookup, used by the store too), `deriveSceneShelf` (runnable scenes not in tonight's list, any adventure), and the PC spotlight: `textNamesCharacter`, `countPcSpotlightInSession`, `derivePcSpotlight`, `formatSpotlightLabel` (read off running-log text/tags; names shorter than 3 letters never match). |
 | `dormantMaterial.ts` | `sampleDormantMaterial` (+ `DormantPiece`) — draws 2–3 dormant pieces (offstage NPC, unspent linked secret, stalled plot, unused planned scene) for the Callback Machine (P2); injectable random source; reuses `storyDerivations`. `presentNpcIds` (the Stage's cast) is excluded from the offstage bucket. |
+| `partyKnowledge.ts` | `readPartyKnowledge` (`learned`, `provenance`, `heldBy`), `unlearnedSecrets`, `isPlayableSession`, `buildDiscoveryEntry`, `migrateRevealFlags` — the one reader of what the party has learned. On well-formed campaigns it agrees with the AI DM app's Secret adapter on what was learned and by whom. |
+| `recordEntry.ts` | `cleanRecord(collection, record)` and the per-type `*Fields` functions — the one shape check for optional record fields, run by `migrateCampaignsData` and `importTemplateData`. |
+| `mirrorReconcile.ts` | `reconcileCampaignMirrors` — repairs links stored on both ends (NPC ↔ Faction, location and article trees) in imported data; the child's pointer wins and parent cycles are broken. |
 | `plotClock.ts` | `PLOT_CLOCK_SIZES`, `normalizePlotClock` (integer `segments >= 1`, `filled` clamped to `[0, segments]`, null otherwise), `isPlotClockExpired`, `formatPlotClock` — the one place a `Plot.clock` is read, shared by the Plot editor, `QuickToolsPanel`, `TonightsTable`, `contextBuilder` and `continuityChecker`. |
 | `canonCapture.ts` | `splitCanonNote(content)`, `buildCanonDraft(kind, content)`, `CanonEntityKind` — improv canon capture ("Make this canon"): splits a running-log / session note into a proposed entity name + body, and builds the exact `campaignService.create*` payload (`createDefault*`-spread for npc / location / item, `{ title, content, tags: ['Canon'] }` for a Note, using the note's FULL text as content). Pure, `useMemo`-safe. |
 | `lazyChecklist.ts` | `deriveLazyChecklistRows(input)` — the Session Prep Wizard's informational "Lazy DM checklist" (one neutral row per Shea step, derived from wizard state; "Relevant monsters" always reads "not tracked here"). Never a nag: no severity, no gate. |
@@ -109,15 +112,15 @@ Per-type coverage:
 
 | `entityType` | Inbound references found |
 |---|---|
-| `npc` | faction leader/member, scenes via `npcIds` (labelled `"<Adventure> — Appears in"`), other NPCs' relationships, article + plot `relatedEntityIds`, mentions |
-| `location` | child locations (`parentLocationId`), other locations' `connections`, faction HQ, scenes via `locationId`, article refs, mentions |
+| `npc` | faction leader/member, scenes via `npcIds` (labelled `"<Adventure> — Appears in"`), other NPCs' relationships, article + plot `relatedEntityIds`, items held (`"Carries"`), lairs (`"Lairs in"`), mentions |
+| `location` | child locations (`parentLocationId`), other locations' `connections`, faction HQ, scenes via `locationId`, article refs, items kept there (`"Contains"`), mentions |
 | `faction` | member NPCs, controlled locations, article refs, plot refs, mentions |
 | `item` | article refs, plot refs, mentions |
 | `adventure` | session logs (`adventureId`), article refs, mentions |
 | `article` | child articles (`parentArticleId`), other articles' `relatedEntityIds`, mentions |
 | `plot` | session logs (`relatedPlotIds`), article refs, mentions |
 | `scene` | **parent adventure only** — no mention sweep, no `relatedEntityIds` sweep |
-| `session-log`, `player-character`, `note` | the generic sweep above |
+| `session-log`, `player-character`, `note` | the generic sweep above, plus items held |
 | anything else | `{}` |
 
 Two honest limits: `computeBacklinksForScene` reports only `"Part of"` its adventure — it is currently unreachable

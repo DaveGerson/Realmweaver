@@ -6,6 +6,7 @@ import { useEntitySearch } from '@/hooks/useEntitySearch';
 import { useRovingTabIndex, type RovingProps } from '@/hooks/useRovingTabIndex';
 import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
+import { isPlayableSession } from '@/utils/partyKnowledge';
 // Lazy-loaded — only bundled when the timeline panel is expanded
 const PlotTimeline = React.lazy(() => import('../visualizers/PlotTimeline').then(m => ({ default: m.PlotTimeline })));
 
@@ -66,7 +67,8 @@ const PlotCreator: React.FC<{ onPlotCreated: (data: Omit<Plot, 'id'>) => void; }
     );
 };
 
-export const PlotDashboard: React.FC<PlotDashboardProps> = ({ plots, sessionLogs, onPlotCreated, onSelectPlot, onSelectSession }) => {
+export const PlotDashboard: React.FC<PlotDashboardProps> = ({ plots, sessionLogs: allLogs, onPlotCreated, onSelectPlot, onSelectSession }) => {
+  const sessionLogs = useMemo(() => allLogs.filter(isPlayableSession), [allLogs]);
   // Normalize: plot uses `title`, hook needs `name`
   const normalizedPlots = useMemo(
     () => plots.map(p => ({ ...p, name: p.title })),

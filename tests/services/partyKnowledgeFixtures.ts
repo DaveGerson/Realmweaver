@@ -15,6 +15,7 @@ import type { Adventure } from '../../types/Adventure';
 import type { SessionLog } from '../../types/SessionLog';
 import type { Secret } from '../../types/Secret';
 import type { Plot } from '../../types/Plot';
+import { buildDiscoveryEntry } from '../../utils/partyKnowledge';
 
 // ---------------------------------------------------------------------------
 // Exact section strings the builder emits
@@ -120,7 +121,6 @@ export function makeSecret(overrides: Partial<Secret> & Pick<Secret, 'id' | 'tit
   return {
     content: 'Something is hidden here.',
     category: 'secret',
-    isRevealed: false,
     createdAt: '2026-08-01T00:00:00.000Z',
     ...overrides,
   };
@@ -166,13 +166,12 @@ export const OFFSCENE_NPC_ID = 'npc-offscene';
 export const SCENE_LOCATION_ID = 'loc-scene';
 export const SESSION_ID = 'sess-1';
 
+/** Learned in `SESSION_ID`: see `makeLoadedCampaign`. */
 export const REVEALED_SECRET: Secret = makeSecret({
   id: 'sec-revealed',
   title: 'The Broken Seal',
   content: 'The seal on the crypt was broken from the inside.',
   category: 'revelation',
-  isRevealed: true,
-  revealedInSessionId: SESSION_ID,
   linkedEntityIds: [SCENE_LOCATION_ID],
   notes: SECRET_NOTES,
 });
@@ -182,7 +181,6 @@ export const SCENE_UNREVEALED_SECRET: Secret = makeSecret({
   title: 'The Chancellor Forged The Writ',
   content: 'His own seal is on the forgery.',
   category: 'clue',
-  isRevealed: false,
   linkedEntityIds: [SCENE_NPC_ID],
   notes: SECRET_NOTES,
 });
@@ -192,12 +190,11 @@ export const OFFSCENE_UNREVEALED_SECRET: Secret = makeSecret({
   title: 'The Duke Sold The Water Rights',
   content: 'Nothing in this scene touches it.',
   category: 'secret',
-  isRevealed: false,
   linkedEntityIds: [OFFSCENE_NPC_ID],
 });
 
 /** A campaign with an active scene, an active session and secrets in all three relevance states. */
-export function makeLoadedCampaign(overrides: Partial<Campaign> = {}): Campaign {
+export function makeLoadedCampaign(overrides: Partial<Campaign> = {}, learned: Secret[] = [REVEALED_SECRET]): Campaign {
   const scene = makeScene({
     id: SCENE_ID,
     title: 'Audience in the Ash Court',
@@ -231,6 +228,7 @@ export function makeLoadedCampaign(overrides: Partial<Campaign> = {}): Campaign 
         id: SESSION_ID,
         title: 'Session 4 — The Ash Court',
         prepNotes: GM_PROSE.sessionPrepNotes,
+        structuredNotes: learned.map(secret => buildDiscoveryEntry(secret)),
       }),
     ],
     plots: [makePlot({ id: 'plot-1', title: GM_PROSE.plotTitle, status: 'active' })],

@@ -213,7 +213,7 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
         if (callback.status !== 'result' || callback.secretRevealed) return;
         const secretPiece = callback.material.find(p => p.kind === 'secret');
         if (!secretPiece) return;
-        campaignService.revealSecret(secretPiece.id, campaign.activeSessionId);
+        campaignService.recordPartyLearned(secretPiece.id, campaign.activeSessionId);
         setCallback({ ...callback, secretRevealed: true });
     };
 

@@ -1,6 +1,6 @@
 /**
  * Reveal state in `buildCampaignContext`. Everything is derived from the `Secret`
- * shape (`isRevealed`, `linkedEntityIds`, `category`, `title`, `content`) and
+ * shape (`linkedEntityIds`, `category`, `title`, `content`) and
  * `campaign.secrets ?? []`, and every variant gets the same two sections:
  *
  * - Unrevealed secrets linked to what is in scope right now: the active scene,
@@ -32,6 +32,7 @@ import {
   makeSecret,
   secretLine,
 } from './partyKnowledgeFixtures';
+import { withLearned } from '../helpers/partyKnowledge';
 
 /** Rough token estimate matching the builder's internal formula. */
 const estimateTokens = (text: string) => Math.ceil(text.length / 4);
@@ -218,12 +219,11 @@ describe.each(VARIANTS)('%s — revealed secrets are party knowledge', variant =
       title: 'The Bridge Toll Was A Lie',
       content: 'Learned three sessions ago.',
       category: 'revelation',
-      isRevealed: true,
       linkedEntityIds: ['some-other-entity'],
     });
     const out = buildCampaignContext({
       variant,
-      campaign: makeLoadedCampaign({ secrets: [far] }),
+      campaign: makeLoadedCampaign({ secrets: [far] }, [far]),
       activeSceneId: SCENE_ID,
     });
 
@@ -236,7 +236,6 @@ describe.each(VARIANTS)('%s — revealed secrets are party knowledge', variant =
       title: 'Vayne Signed The Writ',
       content: 'Seen by the party.',
       category: 'revelation',
-      isRevealed: true,
       linkedEntityIds: [SCENE_NPC_ID],
     });
     const elsewhere = makeSecret({
@@ -244,13 +243,12 @@ describe.each(VARIANTS)('%s — revealed secrets are party knowledge', variant =
       title: 'The Ferry Sank',
       content: 'Old news.',
       category: 'revelation',
-      isRevealed: true,
       linkedEntityIds: ['unrelated'],
     });
 
     const out = buildCampaignContext({
       variant,
-      campaign: makeLoadedCampaign({ secrets: [elsewhere, sceneLinked] }),
+      campaign: makeLoadedCampaign({ secrets: [elsewhere, sceneLinked] }, [elsewhere, sceneLinked]),
       activeSceneId: SCENE_ID,
     });
 
@@ -308,7 +306,6 @@ describe('the secrets sections respect the token budget', () => {
       id: `unrevealed-${i}`,
       title: `Hidden history ${i}`,
       content: 'A hidden piece of the history of the watch and its struggle with the guilds. '.repeat(3),
-      isRevealed: false,
       linkedEntityIds: [SCENE_NPC_ID],
     }));
     const campaign = makeLoadedCampaign({ secrets: [...secrets, REVEALED_SECRET] });
@@ -330,14 +327,13 @@ describe('the secrets sections respect the token budget', () => {
         title: `Secret ${i}`,
         content: 'A reasonably long secret body that would blow a small budget on its own.',
         category: i % 2 === 0 ? 'clue' : 'secret',
-        isRevealed: i % 3 === 0,
         linkedEntityIds: [SCENE_NPC_ID],
       })
     );
 
     const out = buildCampaignContext({
       variant,
-      campaign: makeLoadedCampaign({ secrets }),
+      campaign: makeLoadedCampaign({ secrets }, secrets.filter((_, i) => i % 3 === 0)),
       activeSceneId: SCENE_ID,
       maxTokenEstimate: 300,
     });
@@ -361,12 +357,11 @@ describe('the secrets sections respect the token budget', () => {
           title: `Revealed ${i}`,
           content: 'The party learned this the hard way, and it changed how they deal with the city watch for good.',
           category: 'revelation',
-          isRevealed: true,
-          linkedEntityIds: [`npc-${i % 40}`],
+              linkedEntityIds: [`npc-${i % 40}`],
         })
       );
 
-      const out = buildCampaignContext({ variant, campaign: makeCampaign({ npcs, locations, secrets }) });
+      const out = buildCampaignContext({ variant, campaign: withLearned(makeCampaign({ npcs, locations, secrets }), ...secrets.map(x => x.id)) });
 
       expect(out).toContain(PARTY_KNOWLEDGE_HEADER);
       expect(out).toMatch(/…and \d+ more/);
@@ -376,34 +371,6 @@ describe('the secrets sections respect the token budget', () => {
       expect(out).toContain('Landmark 0');
     }
   );
-});
-
-// ===========================================================================
-// `isRevealed` truthiness, not `===`
-// ===========================================================================
-
-describe('a secret with isRevealed left undefined', () => {
-  it('counts as unrevealed', () => {
-    const undefinedRevealed = makeSecret({
-      id: 's-undef',
-      title: 'No Reveal Flag Set',
-      content: 'Migrated from a save with no per-secret backfill.',
-      category: 'clue',
-      linkedEntityIds: [SCENE_NPC_ID],
-    });
-    // Simulating a legacy payload missing the field.
-    delete undefinedRevealed.isRevealed;
-
-    const out = buildCampaignContext({
-      variant: 'generation',
-      campaign: makeLoadedCampaign({ secrets: [undefinedRevealed] }),
-      activeSceneId: SCENE_ID,
-    });
-
-    expect(out).toContain(UNREVEALED_HEADER);
-    expect(out).toContain('No Reveal Flag Set');
-    expect(out).not.toContain(PARTY_KNOWLEDGE_HEADER);
-  });
 });
 
 // ===========================================================================

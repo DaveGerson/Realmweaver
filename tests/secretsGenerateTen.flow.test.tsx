@@ -31,7 +31,7 @@
  * 4. **Keep only what is checked.** A keep button whose accessible name carries
  *    the current checked count ("Keep 3") calls
  *    `campaignService.createSecret` once per checked draft, passing the draft's
- *    `title` / `content` / `category` / `notes` and `isRevealed: false` — a
+ *    `title` / `content` / `category` / `notes` — a
  *    kept proposal is never pre-revealed. Unchecked drafts are never created.
  *    With nothing checked the keep button is disabled.
  *
@@ -58,7 +58,7 @@ import type { Campaign } from '../types/index';
 const h = vi.hoisted(() => ({
   createSecret: vi.fn(() => 'new-secret-id'),
   updateSecret: vi.fn(),
-  revealSecret: vi.fn(),
+  recordPartyLearned: vi.fn(),
   deleteSecret: vi.fn(),
   generateSecretBatch: vi.fn(),
   buildCampaignContext: vi.fn(() => 'GENERATION CONTEXT'),
@@ -68,7 +68,7 @@ vi.mock('@/services/campaignService', () => ({
   campaignService: {
     createSecret: h.createSecret,
     updateSecret: h.updateSecret,
-    revealSecret: h.revealSecret,
+    recordPartyLearned: h.recordPartyLearned,
     deleteSecret: h.deleteSecret,
   },
 }));
@@ -136,7 +136,7 @@ const generate = async () => {
 beforeEach(() => {
   h.createSecret.mockClear();
   h.updateSecret.mockClear();
-  h.revealSecret.mockClear();
+  h.recordPartyLearned.mockClear();
   h.deleteSecret.mockClear();
   h.buildCampaignContext.mockClear();
   h.generateSecretBatch.mockReset();
@@ -251,7 +251,7 @@ describe('SecretsTracker — the preview cards', () => {
 // ---------------------------------------------------------------------------
 
 describe('SecretsTracker — keeping what you like', () => {
-  it('creates every checked draft, unrevealed, with its own category', async () => {
+  it('creates every checked draft with its own category', async () => {
     renderTracker();
     await generate();
 
@@ -263,7 +263,6 @@ describe('SecretsTracker — keeping what you like', () => {
         title: d.title,
         content: d.content,
         category: d.category,
-        isRevealed: false,
       }));
     }
   });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { autoLinkScenes, autoLinkNpcFactions } from '../../../services/linking/autoLinker';
+import { autoLinkScenes, linkFactionMentions } from '../../../services/linking/autoLinker';
 
 describe('autoLinkScenes', () => {
   const npcs = [
@@ -38,16 +38,19 @@ describe('autoLinkScenes', () => {
   });
 });
 
-describe('autoLinkNpcFactions', () => {
-  it('sets empty factionId when one faction mentioned', () => {
-    const npc = { id: 'npc1', name: 'Agent', factionId: undefined as string | undefined, description: 'An operative of the Emerald Claw.', backstory: '' };
-    autoLinkNpcFactions([npc], [{ id: 'f1', name: 'Emerald Claw' }]);
-    expect(npc.factionId).toBe('f1');
+describe('linkFactionMentions', () => {
+  const factions = [{ id: 'f1', name: 'Emerald Claw', aliases: ['The Claw'] }, { id: 'f2', name: 'Dark Lanterns' }];
+
+  it('records every named faction as a mention and never as a membership', () => {
+    const npc = { id: 'npc1', name: 'Hunter', factionId: undefined as string | undefined, description: 'Hunts the Emerald Claw for the Dark Lanterns.', backstory: '', mentionedEntityIds: ['loc1'] };
+    expect(linkFactionMentions([npc], factions)).toEqual({ npcsUpdated: 1 });
+    expect(npc.mentionedEntityIds).toEqual(['loc1', 'f1', 'f2']);
+    expect(npc.factionId).toBeUndefined();
   });
 
-  it('does not set factionId when multiple factions mentioned', () => {
-    const npc = { id: 'npc1', name: 'Double Agent', factionId: undefined as string | undefined, description: 'Works for the Emerald Claw and the Dark Lanterns.', backstory: '' };
-    autoLinkNpcFactions([npc], [{ id: 'f1', name: 'Emerald Claw' }, { id: 'f2', name: 'Dark Lanterns' }]);
-    expect(npc.factionId).toBeUndefined();
+  it('leaves out the faction the NPC already belongs to', () => {
+    const npc = { id: 'npc1', name: 'Agent', factionId: 'f1', description: 'An operative of the Emerald Claw.', backstory: '', mentionedEntityIds: undefined as string[] | undefined };
+    expect(linkFactionMentions([npc], factions)).toEqual({ npcsUpdated: 0 });
+    expect(npc.mentionedEntityIds).toBeUndefined();
   });
 });

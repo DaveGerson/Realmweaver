@@ -5,7 +5,7 @@ import {
   expandAmbiguousMatch,
 } from '../../../services/linking/matchingEngine';
 import type { EntityCandidate } from '../../../services/linking/matchingEngine';
-import { autoLinkScenes, autoLinkNpcFactions } from '../../../services/linking/autoLinker';
+import { autoLinkScenes, linkFactionMentions } from '../../../services/linking/autoLinker';
 import { findUnlinkedEntities } from '../../../components/common/SceneSmartLinkBar';
 
 describe('scoreMatch — confidence scoring (roadmap L7)', () => {
@@ -224,12 +224,12 @@ describe('consumers use ambiguity info', () => {
     expect(scene.npcIds).toEqual([]);
   });
 
-  it('autoLinkNpcFactions does not link an ambiguous faction name', () => {
+  it('linkFactionMentions does not link an ambiguous faction name', () => {
     const npc = { id: 'n', name: 'Agent', description: 'Serves the Emerald Claw.', backstory: '' } as {
-      id: string; name: string; factionId?: string; description: string; backstory: string;
+      id: string; name: string; mentionedEntityIds?: string[]; description: string; backstory: string;
     };
-    autoLinkNpcFactions([npc], [{ id: 'f1', name: 'Emerald Claw' }, { id: 'f2', name: 'Emerald Claw' }]);
-    expect(npc.factionId).toBeUndefined();
+    linkFactionMentions([npc], [{ id: 'f1', name: 'Emerald Claw' }, { id: 'f2', name: 'Emerald Claw' }]);
+    expect(npc.mentionedEntityIds).toBeUndefined();
   });
 
   it('findUnlinkedEntities offers every NPC sharing an ambiguous name', () => {

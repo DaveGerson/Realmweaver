@@ -85,7 +85,6 @@ const campaign = {
       title: 'The steward is an ashling',
       content: 'He burns cold.',
       category: 'secret',
-      isRevealed: false,
       linkedEntityIds: ['npc-auto'],
       createdAt: '2026-01-01T00:00:00.000Z',
     },

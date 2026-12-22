@@ -30,6 +30,7 @@ import type { Scene } from '../types/Scene';
 import type { SessionLog } from '../types/SessionLog';
 import type { Secret } from '../types/Secret';
 import { normalizePlotClock } from '../utils/plotClock';
+import { readPartyKnowledge } from '@/utils/partyKnowledge';
 
 // ---------------------------------------------------------------------------
 // Reveal-state section headers
@@ -520,6 +521,7 @@ export function buildCampaignContext(options: ContextOptions): string {
   const allSecrets = campaign.secrets ?? [];
 
   if (allSecrets.length > 0) {
+    const { learned } = readPartyKnowledge(campaign);
     // The "scene relevance set": the active scene's own id, its NPCs and its
     // location, plus the current focus entity and any non-null id the editor
     // selection (DM Coach) is pointing at. Empty when none of those are set.
@@ -545,7 +547,7 @@ export function buildCampaignContext(options: ContextOptions): string {
     // Each reveal-state section gets a share of the context budget. A large
     // in-scope unrevealed list must leave room for party knowledge and rosters.
     if (hasBudget()) {
-      const unrevealedInScope = allSecrets.filter(s => !s.isRevealed && isSceneRelevant(s));
+      const unrevealedInScope = allSecrets.filter(s => !learned.has(s.id) && isSceneRelevant(s));
       if (unrevealedInScope.length > 0) {
         tryAddList(UNREVEALED_SECRETS_HEADER, unrevealedInScope.map(secretEntry), Math.floor(maxChars / 4));
       }
@@ -556,7 +558,7 @@ export function buildCampaignContext(options: ContextOptions): string {
     // rebuilds it on every message, so it gets a quarter of the budget and an
     // "…and N more" marker rather than crowding out the Tier-3 rosters.
     if (hasBudget()) {
-      const revealed = allSecrets.filter(s => !!s.isRevealed);
+      const revealed = allSecrets.filter(s => learned.has(s.id));
       if (revealed.length > 0) {
         const inScene = revealed.filter(isSceneRelevant);
         const elsewhere = revealed.filter(s => !isSceneRelevant(s));

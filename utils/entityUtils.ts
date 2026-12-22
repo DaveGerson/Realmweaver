@@ -189,7 +189,6 @@ export function buildEntityContext(
             return [
                 `Title: ${e.title}`,
                 `Category: ${e.category}`,
-                `Revealed: ${e.isRevealed ? 'yes' : 'no'}`,
                 e.content ? `Content: ${e.content.substring(0, 300)}` : '',
             ].filter(Boolean).join('\n');
         }
@@ -343,7 +342,6 @@ export const createDefaultSecret = (): Secret => ({
     title: 'New Secret',
     content: '',
     category: 'secret',
-    isRevealed: false,
     linkedEntityIds: [],
     createdAt: new Date().toISOString(),
     notes: '',

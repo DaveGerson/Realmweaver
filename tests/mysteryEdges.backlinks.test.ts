@@ -74,7 +74,6 @@ function makeSecret(overrides: Partial<Secret> = {}): Secret {
         title: 'A secret',
         content: 'Content.',
         category: 'secret',
-        isRevealed: false,
         createdAt: '2026-05-01T00:00:00.000Z',
         ...overrides,
     };

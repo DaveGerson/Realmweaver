@@ -5,6 +5,7 @@ import {
     formatThreadsForPrep,
     resolveContinuityEntity,
 } from '../utils/continuityThreads';
+import { learnedLog } from './helpers/partyKnowledge';
 
 const session = (over: Partial<SessionLog> & { id: string; sessionDate: string }): SessionLog => ({
     title: over.id,
@@ -45,7 +46,6 @@ const secret = (over: Partial<Secret> & { id: string }): Secret => ({
     title: over.id,
     content: '',
     category: 'secret',
-    isRevealed: false,
     createdAt: '2026-01-01T00:00:00.000Z',
     ...over,
 });
@@ -229,10 +229,10 @@ describe('computeContinuityThreads — secrets (loaded guns)', () => {
         c.sessionLogs = [session({
             id: 's1', sessionDate: '2026-01-01',
             structuredNotes: [{ id: 'n', timestamp: '', content: '', taggedEntityIds: ['npc-1'] }],
-        })];
+        }), learnedLog('revealed')];
         c.secrets = [
             secret({ id: 'sec', title: 'Angus is a spy', category: 'clue', linkedEntityIds: ['npc-1', 'ghost'] }),
-            secret({ id: 'revealed', linkedEntityIds: ['npc-1'], isRevealed: true }),
+            secret({ id: 'revealed', linkedEntityIds: ['npc-1'] }),
             secret({ id: 'unrelated', linkedEntityIds: ['someone-else'] }),
             secret({ id: 'unlinked' }),
         ];

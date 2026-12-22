@@ -4,6 +4,7 @@
 
 import type { Campaign } from '@/types/Campaign';
 import { normalizePlotClock } from '@/utils/plotClock';
+import { readPartyKnowledge } from '@/utils/partyKnowledge';
 
 export type IssueSeverity = 'error' | 'warning' | 'info';
 
@@ -111,6 +112,37 @@ function checkBrokenReferences(campaign: Campaign, makeId: MakeId): ContinuityIs
           });
         }
       }
+    }
+  }
+
+  // Item.holderId → the collection `holderKind` names
+  const holderIds = { npc: npcIds, location: locationIds, playerCharacter: new Set((campaign.playerCharacters ?? []).map(pc => pc.id)) };
+  for (const item of campaign.items) {
+    if (item.holderId && !(item.holderKind && holderIds[item.holderKind].has(item.holderId))) {
+      issues.push({
+        id: makeId('broken-ref'),
+        severity: 'error',
+        ruleId: 'broken-ref',
+        title: 'Item has a missing holder',
+        description: `"${item.name}" is recorded with a holder (ID: ${item.holderId.slice(0, 8)}…) that no longer exists.`,
+        entityIds: [item.id],
+        entityTypes: ['item'],
+      });
+    }
+  }
+
+  // Location.lair.of → NPC
+  for (const location of campaign.locations) {
+    if (location.lair?.of && !npcIds.has(location.lair.of)) {
+      issues.push({
+        id: makeId('broken-ref'),
+        severity: 'error',
+        ruleId: 'broken-ref',
+        title: 'Lair belongs to a missing NPC',
+        description: `"${location.name}" is recorded as the lair of an NPC (ID: ${location.lair.of.slice(0, 8)}…) that no longer exists.`,
+        entityIds: [location.id],
+        entityTypes: ['location'],
+      });
     }
   }
 
@@ -505,7 +537,7 @@ function checkDuplicateNames(campaign: Campaign, makeId: MakeId): ContinuityIssu
  *   - "revelation" = a secret with `category === 'revelation'`.
  *   - "inbound clue of S" = any secret whose `revealsSecretId === S.id`,
  *     whatever its own category. A self-reference never counts.
- *   - unrevealed = `isRevealed` falsy (`undefined` counts as unrevealed).
+ *   - unrevealed = no `discovery` entry in a Session Log tags it (`utils/partyKnowledge.ts`).
  *   - the three-clue threshold of a revelation R is `R.cluesNeeded ?? 3`.
  *
  * Silent on a campaign with no `secrets` array, an empty one, or a secret
@@ -513,7 +545,7 @@ function checkDuplicateNames(campaign: Campaign, makeId: MakeId): ContinuityIssu
  * clues` additionally require actual use of the new fields (`isVital` /
  * `revealsSecretId`) to fire at all. `unreachable-revelation` and
  * `undeliverable-secret`, though, key off fields that predate this stage
- * (`category`, `isRevealed`, `linkedEntityIds`): an old save's unrevealed
+ * (`category`, `linkedEntityIds`): an old save's unrevealed
  * revelation with no inbound clue, or an unrevealed secret with no
  * `linkedEntityIds`, reports one of these on first open even though the GM
  * never touched a new field. That is deliberate — both are real gaps in the
@@ -534,9 +566,10 @@ function checkMysteryEdges(campaign: Campaign, makeId: MakeId): ContinuityIssue[
     }
   }
   const inboundCountOf = (id: string): number => inboundCounts.get(id) ?? 0;
+  const { learned } = readPartyKnowledge(campaign);
 
   for (const secret of secrets) {
-    const unrevealed = !secret.isRevealed;
+    const unrevealed = !learned.has(secret.id);
     const isRevelation = secret.category === 'revelation';
     const inbound = inboundCountOf(secret.id);
 
@@ -578,7 +611,7 @@ function checkMysteryEdges(campaign: Campaign, makeId: MakeId): ContinuityIssue[
       // revelation-without-revealed-clues (info) — the party learned it some
       // other way; worth a glance, never an error.
       const anyClueRevealed = secrets.some(
-        s => s.id !== secret.id && s.revealsSecretId === secret.id && s.isRevealed
+        s => s.id !== secret.id && s.revealsSecretId === secret.id && learned.has(s.id)
       );
       if (!anyClueRevealed) {
         issues.push({

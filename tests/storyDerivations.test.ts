@@ -55,6 +55,7 @@ import {
   formatLastSeenLabel,
   formatThreadAgeLabel,
 } from '../utils/storyDerivations';
+import { learnedLog } from './helpers/partyKnowledge';
 
 // --- fixtures -------------------------------------------------------------
 
@@ -420,7 +421,6 @@ function secret(over: Record<string, unknown> & { id: string; title: string }) {
   return {
     content: 'Something nobody has said out loud.',
     category: 'secret',
-    isRevealed: false,
     linkedEntityIds: [],
     createdAt: '2026-01-01T00:00:00.000Z',
     ...over,
@@ -442,6 +442,7 @@ const primed = makeCampaign({
       id: 'next', sessionDate: '2026-04-01', status: 'planned',
       plannedNpcIds: ['npc-serah'], plannedLocationIds: ['loc-gate'], relatedPlotIds: ['plot-crown'],
     }),
+    learnedLog('sec-spent'),
   ],
   secrets: [
     secret({ id: 'sec-serah', title: 'Serah sold the seal', linkedEntityIds: ['npc-serah'] }),
@@ -450,7 +451,7 @@ const primed = makeCampaign({
     secret({ id: 'sec-crown', title: 'The crown was never buried', linkedEntityIds: ['plot-crown'] }),
     secret({ id: 'sec-ivet', title: 'Ivet is waiting somewhere else', linkedEntityIds: ['npc-ivet'] }),
     secret({ id: 'sec-loose', title: 'A secret linked to nobody', linkedEntityIds: [] }),
-    secret({ id: 'sec-spent', title: 'The seal was already broken', linkedEntityIds: ['npc-serah'], isRevealed: true }),
+    secret({ id: 'sec-spent', title: 'The seal was already broken', linkedEntityIds: ['npc-serah'] }),
   ],
 });
 

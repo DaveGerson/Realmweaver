@@ -105,6 +105,10 @@ RealmWeaver is an AI-native campaign management tool for tabletop RPG Game Maste
 
 20. **Continuity & combat utilities** — `utils/continuityThreads.ts` ranks last session's loose ends, unresolved plots, in-progress scenes/adventures and loaded-gun secrets for the prep wizard's opt-in carry-forward and the runner's `LooseEndsPanel`. `utils/encounterDifficulty.ts` rates a fight from party levels and monster CRs for `CombatTracker`, whose combatants now carry `ac` / `cr` / `level` / timed `conditions`; `campaignService.endCombat()` archives mid-session fights to the session's `encounterLog`.
 
+21. **Party knowledge is a record of play** — a `Secret` is a prepared lead with no reveal flag. What the party learned is a `discovery` entry in a `SessionLog` (`discovery-alone` for one character), read only through `utils/partyKnowledge.ts` and written by `recordPartyLearned` / `takeBackDiscovery`. Discoveries made with no live session go in one `outside-session` log that nothing counts as a session.
+
+22. **One model with the AI DM app** — the optional fields and rules of the AI DM app's semantic model that are not about its AI are declared here (`types/CLAUDE.md` lists them), so a campaign file can move between the apps. `utils/recordEntry.ts` checks their shape on entry and `utils/mirrorReconcile.ts` repairs two-ended links.
+
 ---
 
 ## 3. Data Model
@@ -170,6 +174,7 @@ collections both run through `makeEntityCrud`, so the sweep cannot be forgotten;
 | Deleted entity | Type-specific cascade |
 |----------------|----------------------|
 | NPC | Removed from `Faction.memberIds`; removed from `Scene.npcIds` |
+| SessionLog | Its `discovery` entries move to the "Outside a session" log |
 | Faction | Clears `factionId` on member NPCs; clears `Location.controllingFactionId` |
 | Location | Un-parents child locations; clears `Scene.locationId` |
 | Article | Detaches from its parent and un-parents every sub-article in the Lorebook tree |
@@ -180,7 +185,9 @@ collections both run through `makeEntityCrud`, so the sweep cannot be forgotten;
 `Faction.leaderId` / `headquartersLocationId`, `Location.connections[].targetLocationId`,
 `Plot`/`Article.relatedEntityIds`, `SessionLog.relatedPlotIds` / `plotProgressions` /
 `structuredNotes[].taggedEntityIds` / `plannedNpcIds` / `plannedLocationIds` / `stage.locationId` / `stage.npcIds`,
-`Secret.linkedEntityIds` / `revealedInSessionId` / `revealsSecretId`, `Campaign.pinnedEntities`, and
+`Secret.linkedEntityIds` / `linkedEntityRefs` / `revealsSecretId`, `Item.holderId`, `Location.lair.of`,
+`Scene.encounter.locationId`, `PlayerCharacter.storyProfile.ties[].localEntityId`, `NPC.knowsPlayerHistory[].playerId`,
+every archived and live fight's links, `Campaign.pinnedEntities`, and
 `mentionedEntityIds` on every entity type that carries it.
 
 ---
@@ -358,7 +365,7 @@ Realmweaver/
 │           ├── anthropic-api.ts     # Anthropic API stub (future production)
 │           └── retry.ts             # Transient failure retry
 │
-├── types/                           # TypeScript interfaces (24 files, barrel via index.ts)
+├── types/                           # TypeScript interfaces (29 files, barrel via index.ts)
 │
 ├── utils/
 │   ├── entityUtils.ts               # Entity factories + ENTITY_TYPE_CONFIG

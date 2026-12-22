@@ -32,6 +32,7 @@ import { useToast } from '@/hooks/useToast';
 import { useModalState } from '@/hooks/useModalState';
 import { useEntitySelection } from '@/hooks/useEntitySelection';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
+import { isPlayableSession } from '@/utils/partyKnowledge';
 
 export type EditorView = 'tonight' | 'setting' | 'npcs' | 'locations' | 'factions' | 'items' | 'adventures' | 'lorebook' | 'session-logs' | 'player-characters' | 'plots' | 'notes' | 'combat' | 'relationships' | 'session-runner' | 'secrets';
 export type GeneratorType = 'npc' | 'location' | 'faction' | 'item' | 'scene' | 'article';
@@ -754,7 +755,7 @@ const App: FC = () => {
                           items: activeCampaign.items.length,
                           adventures: activeCampaign.adventures.length,
                           articles: activeCampaign.articles.length,
-                          sessionLogs: (activeCampaign.sessionLogs ?? []).length,
+                          sessionLogs: (activeCampaign.sessionLogs ?? []).filter(isPlayableSession).length,
                           plots: (activeCampaign.plots ?? []).length,
                           playerCharacters: (activeCampaign.playerCharacters ?? []).length,
                         } satisfies ExportEntityCounts}

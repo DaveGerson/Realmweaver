@@ -226,7 +226,7 @@ export const deriveDifficultyInputs = (combatants: Combatant[], fallbackLevel: n
     ? pcs.map(c => (typeof c.level === 'number' && c.level > 0 ? c.level : fallbackLevel))
     : Array.from({ length: Math.max(0, fallbackPartySize) }, () => fallbackLevel);
   const monsterCRs = combatants
-    .filter(c => c.type !== 'pc' && c.cr !== undefined && parseChallengeRating(c.cr) !== null)
+    .filter(c => c.type !== 'pc' && !c.ally && c.cr !== undefined && parseChallengeRating(c.cr) !== null)
     .map(c => c.cr as string);
   const needsFallbackLevel = !hasPcs || pcs.some(c => !(typeof c.level === 'number' && c.level > 0));
   return { partyLevels, monsterCRs, hasPcs, needsFallbackLevel };
@@ -299,6 +299,7 @@ export const CombatTracker: React.FC<CombatTrackerProps> = ({ encounter, onUpdat
           notes: '',
           conditions: [],
       };
+      if (data.npcId) newCombatant.npcId = data.npcId;
       if (data.ac !== undefined) newCombatant.ac = data.ac;
       if (data.cr) newCombatant.cr = data.cr;
       if (data.level !== undefined) newCombatant.level = data.level;
@@ -752,6 +753,7 @@ const EncounterDifficultyReadout: React.FC<{
 };
 
 interface NewCombatantData {
+    npcId?: string;
     name: string;
     type: CombatantType;
     hp: number;
@@ -894,6 +896,7 @@ const AddCombatantMenu: React.FC<{
                                     <button
                                         key={npc.id}
                                         onClick={() => onAdd({
+                                            npcId: npc.id,
                                             name: npc.name,
                                             type: 'npc',
                                             hp,

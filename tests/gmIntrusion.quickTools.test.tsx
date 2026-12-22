@@ -43,7 +43,7 @@ const h = vi.hoisted(() => ({
   generateGmIntrusion: vi.fn(),
   buildCampaignContext: vi.fn((_options: Record<string, unknown>) => 'COACH-CONTEXT'),
   addAutoEvent: vi.fn((_type: string, _content: string) => true),
-  revealSecret: vi.fn(),
+  recordPartyLearned: vi.fn(),
   addDiceRollToSession: vi.fn(),
   createNpc: vi.fn(),
   updateNpc: vi.fn(),
@@ -70,7 +70,7 @@ vi.mock('@/services/contextBuilder', () => ({ buildCampaignContext: h.buildCampa
 vi.mock('@/services/campaignService', () => ({
   campaignService: {
     addAutoEvent: h.addAutoEvent,
-    revealSecret: h.revealSecret,
+    recordPartyLearned: h.recordPartyLearned,
     addDiceRollToSession: h.addDiceRollToSession,
     addSessionRunnerNote: h.addSessionRunnerNote,
     createNpc: h.createNpc,

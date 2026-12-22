@@ -14,9 +14,8 @@
  *   - "revelation" = a secret with `category === 'revelation'`.
  *   - "inbound clue of S" = any secret whose `revealsSecretId === S.id`,
  *     whatever its own category. A self-reference does not count.
- *   - unrevealed = `isRevealed` is falsy. `undefined` counts as unrevealed, so
- *     a secret written before `isRevealed` was always populated is treated as
- *     hidden, never as told.
+ *   - unrevealed = no `discovery` entry in a Session Log tags it, so
+ *     a secret nothing has been recorded about is treated as hidden.
  *   - the three-clue threshold of a revelation R is `R.cluesNeeded ?? 3`.
  *
  * THE RULES
@@ -56,7 +55,7 @@
  * `revelation-without-revealed-clues` further require actual use of the new
  * fields to fire at all — but `unreachable-revelation` and
  * `undeliverable-secret` key off pre-existing fields (`category`,
- * `isRevealed`, `linkedEntityIds`) and so DO fire against an old save that
+ * `linkedEntityIds`) and so DO fire against an old save that
  * never touched a new field, whenever it genuinely has an unreachable
  * revelation or an unlinked secret. That is intended: see the "silence by
  * default" tests below for the narrower, actually-silent cases, and the rule
@@ -67,6 +66,7 @@ import { describe, it, expect } from 'vitest';
 import { checkContinuity, type ContinuityIssue } from '../services/continuityChecker';
 import type { Campaign } from '../types/Campaign';
 import type { Secret } from '../types/Secret';
+import { withLearned } from './helpers/partyKnowledge';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -98,7 +98,6 @@ function makeSecret(overrides: Partial<Secret> = {}): Secret {
         title: 'A secret',
         content: 'Content.',
         category: 'secret',
-        isRevealed: false,
         // Anchored by default so the undeliverable rule doesn't fire in every
         // fixture that isn't about it.
         linkedEntityIds: ['npc-anchor'],
@@ -158,9 +157,9 @@ describe('mystery lints — silence by default', () => {
     });
 
     it('reports nothing about a revealed, anchored secret carrying none of the new fields', () => {
-        const issues = checkContinuity(makeCampaign({
-            secrets: [makeSecret({ id: 'sec-1', isRevealed: true })],
-        }));
+        const issues = checkContinuity(withLearned(makeCampaign({
+            secrets: [makeSecret({ id: 'sec-1' })],
+        }), 'sec-1'));
 
         expect(issues.filter(i => MYSTERY_RULES.includes(i.ruleId))).toEqual([]);
     });
@@ -223,7 +222,7 @@ describe('three-clue — a vital revelation needs enough clues', () => {
     });
 
     it('never fires on a revelation that is already revealed', () => {
-        const issues = checkContinuity(makeCampaign({ secrets: mysteryWith(1, { isRevealed: true }) }));
+        const issues = checkContinuity(withLearned(makeCampaign({ secrets: mysteryWith(1) }), 'rev-1'));
 
         expect(byRule(issues, 'three-clue')).toEqual([]);
     });
@@ -291,14 +290,6 @@ describe('unreachable-revelation — nothing points at it', () => {
         expect(byRule(issues, 'unreachable-revelation')).toHaveLength(1);
     });
 
-    it('treats an undefined isRevealed as unrevealed', () => {
-        const legacy = { ...makeSecret({ id: 'rev-1', category: 'revelation' }) } as Secret;
-        delete (legacy as Partial<Secret>).isRevealed;
-
-        expect(byRule(checkContinuity(makeCampaign({ secrets: [legacy] })), 'unreachable-revelation'))
-            .toHaveLength(1);
-    });
-
     it('stays silent once a single clue points at it', () => {
         const issues = checkContinuity(makeCampaign({ secrets: mysteryWith(1) }));
 
@@ -306,9 +297,9 @@ describe('unreachable-revelation — nothing points at it', () => {
     });
 
     it('stays silent on a revealed revelation', () => {
-        const issues = checkContinuity(makeCampaign({
-            secrets: [makeSecret({ id: 'rev-1', category: 'revelation', isRevealed: true })],
-        }));
+        const issues = checkContinuity(withLearned(makeCampaign({
+            secrets: [makeSecret({ id: 'rev-1', category: 'revelation' })],
+        }), 'rev-1'));
 
         expect(byRule(issues, 'unreachable-revelation')).toEqual([]);
     });
@@ -381,9 +372,9 @@ describe('undeliverable-secret — nothing in the world can surface it', () => {
     });
 
     it('stays silent on a revealed secret', () => {
-        const issues = checkContinuity(makeCampaign({
-            secrets: [makeSecret({ id: 's-1', isRevealed: true, linkedEntityIds: [] })],
-        }));
+        const issues = checkContinuity(withLearned(makeCampaign({
+            secrets: [makeSecret({ id: 's-1', linkedEntityIds: [] })],
+        }), 's-1'));
 
         expect(byRule(issues, 'undeliverable-secret')).toEqual([]);
     });
@@ -419,13 +410,13 @@ describe('undeliverable-secret — nothing in the world can surface it', () => {
 
 describe('revelation-without-revealed-clues — the party got there another way', () => {
     it('reports at info severity when a revealed revelation has only unrevealed clues', () => {
-        const issues = checkContinuity(makeCampaign({
+        const issues = checkContinuity(withLearned(makeCampaign({
             secrets: [
-                makeSecret({ id: 'rev-1', title: 'The drowned god', category: 'revelation', isRevealed: true }),
-                makeSecret({ id: 'clue-1', category: 'clue', revealsSecretId: 'rev-1', isRevealed: false }),
-                makeSecret({ id: 'clue-2', category: 'clue', revealsSecretId: 'rev-1', isRevealed: false }),
+                makeSecret({ id: 'rev-1', title: 'The drowned god', category: 'revelation' }),
+                makeSecret({ id: 'clue-1', category: 'clue', revealsSecretId: 'rev-1' }),
+                makeSecret({ id: 'clue-2', category: 'clue', revealsSecretId: 'rev-1' }),
             ],
-        }));
+        }), 'rev-1'));
         const found = byRule(issues, 'revelation-without-revealed-clues');
 
         expect(found).toHaveLength(1);
@@ -437,21 +428,21 @@ describe('revelation-without-revealed-clues — the party got there another way'
     });
 
     it('stays silent when at least one clue is revealed', () => {
-        const issues = checkContinuity(makeCampaign({
+        const issues = checkContinuity(withLearned(makeCampaign({
             secrets: [
-                makeSecret({ id: 'rev-1', category: 'revelation', isRevealed: true }),
-                makeSecret({ id: 'clue-1', category: 'clue', revealsSecretId: 'rev-1', isRevealed: true }),
-                makeSecret({ id: 'clue-2', category: 'clue', revealsSecretId: 'rev-1', isRevealed: false }),
+                makeSecret({ id: 'rev-1', category: 'revelation' }),
+                makeSecret({ id: 'clue-1', category: 'clue', revealsSecretId: 'rev-1' }),
+                makeSecret({ id: 'clue-2', category: 'clue', revealsSecretId: 'rev-1' }),
             ],
-        }));
+        }), 'rev-1', 'clue-1'));
 
         expect(byRule(issues, 'revelation-without-revealed-clues')).toEqual([]);
     });
 
     it('stays silent on a revealed revelation with no clues at all', () => {
-        const issues = checkContinuity(makeCampaign({
-            secrets: [makeSecret({ id: 'rev-1', category: 'revelation', isRevealed: true })],
-        }));
+        const issues = checkContinuity(withLearned(makeCampaign({
+            secrets: [makeSecret({ id: 'rev-1', category: 'revelation' })],
+        }), 'rev-1'));
 
         expect(byRule(issues, 'revelation-without-revealed-clues')).toEqual([]);
     });
@@ -550,7 +541,7 @@ describe('checkContinuity — still pure and total with the mystery rules in', (
 
     it('does not throw on a secret whose fields are all degenerate', () => {
         const weird = {
-            id: '', title: '', content: '', category: 'clue', isRevealed: false,
+            id: '', title: '', content: '', category: 'clue',
             createdAt: '', revealsSecretId: '', cluesNeeded: 0, isVital: true,
         } as Secret;
 

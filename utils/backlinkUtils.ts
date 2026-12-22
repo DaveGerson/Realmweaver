@@ -88,6 +88,28 @@ function scanAllMentionSources(
   scanMentionedEntityIds(acc, entityId, allScenes.map(s => ({ id: s.id, name: s.title, mentionedEntityIds: s.mentionedEntityIds })), 'scene');
 }
 
+/** Items whose recorded holder is this entity, and the places recorded as its lair. */
+function addHeldItemsAndLairs(acc: Map<string, BacklinkEntry[]>, entityId: string, campaign: Campaign): void {
+  for (const item of campaign.items) {
+    if (item.holderId !== entityId) continue;
+    addEntry(acc, 'item', {
+      id: item.id,
+      name: item.name,
+      entityType: 'item',
+      relationshipLabel: item.holderKind === 'location' ? 'Contains' : 'Carries',
+    });
+  }
+  for (const location of campaign.locations) {
+    if (location.lair?.of !== entityId) continue;
+    addEntry(acc, 'location', {
+      id: location.id,
+      name: location.name,
+      entityType: 'location',
+      relationshipLabel: 'Lairs in',
+    });
+  }
+}
+
 /**
  * Generic relatedEntityIds sweep for entity types that can only ever be the
  * TARGET of a relatedEntityIds reference, never a mention/relationship SOURCE
@@ -138,6 +160,8 @@ function computeGenericRelatedEntitySweep(entityId: string, campaign: Campaign):
       });
     }
   }
+
+  addHeldItemsAndLairs(acc, entityId, campaign);
 
   return finalise(acc);
 }
@@ -222,6 +246,8 @@ function computeBacklinksForNpc(entityId: string, campaign: Campaign): GroupedBa
     }
   }
 
+  addHeldItemsAndLairs(acc, entityId, campaign);
+
   // @-mention backlinks
   scanAllMentionSources(acc, entityId, campaign);
 
@@ -297,6 +323,8 @@ function computeBacklinksForLocation(entityId: string, campaign: Campaign): Grou
       });
     }
   }
+
+  addHeldItemsAndLairs(acc, entityId, campaign);
 
   // @-mention backlinks
   scanAllMentionSources(acc, entityId, campaign);

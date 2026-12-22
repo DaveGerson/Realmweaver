@@ -502,7 +502,7 @@ describe('validateExportRoundTrip', () => {
     const campaign = {
       ...campaignFixture(),
       secrets: [
-        { id: 's1', title: 'Secret 1', content: '', category: 'secret', isRevealed: false, createdAt: '2026-01-01' },
+        { id: 's1', title: 'Secret 1', content: '', category: 'secret', createdAt: '2026-01-01' },
       ],
     } as Campaign;
     // Corrupt the JSON string so secrets array is empty after parse

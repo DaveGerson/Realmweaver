@@ -142,7 +142,6 @@ const campaign = {
             title: 'The bell is a lure',
             content: 'Brannock rings it himself.',
             category: 'secret',
-            isRevealed: false,
             linkedEntityIds: ['npc-1'],
             createdAt: '2026-04-01T00:00:00.000Z',
         },

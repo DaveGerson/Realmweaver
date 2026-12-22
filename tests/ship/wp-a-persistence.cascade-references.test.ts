@@ -19,6 +19,7 @@
 
 import { describe, it, expect, beforeAll } from 'vitest';
 import { setupTestEnvironment, makeTestStore, type CreateCampaignStoreFn } from '../helpers/testStoreFactory';
+import { readPartyKnowledge } from '../../utils/partyKnowledge';
 
 setupTestEnvironment();
 
@@ -56,7 +57,7 @@ function buildFullyLinkedCampaign(service: ReturnType<CreateCampaignStoreFn>) {
     });
 
     const secretId = service.createSecret({
-        title: 'The Betrayal', content: '', category: 'secret', isRevealed: false,
+        title: 'The Betrayal', content: '', category: 'secret',
         linkedEntityIds: [npcId, hqId, factionId],
     });
 
@@ -181,7 +182,7 @@ describe('Cascade deletion: the five delete paths the ship suite never exercised
         expect(campaign().pinnedEntities!.some(p => p.id === sceneId)).toBe(false);
     });
 
-    it('deleteSessionLog purges Secret.revealedInSessionId and pinnedEntities', () => {
+    it('deleteSessionLog keeps what the party learned in it and purges pinnedEntities', () => {
         const { service, campaign } = makeTestStore(createCampaignStore);
         const sessionId = service.createSessionLog({
             title: 'The Reveal', status: 'planned', sessionDate: '', plannedSceneIds: [], prepNotes: '',
@@ -189,17 +190,15 @@ describe('Cascade deletion: the five delete paths the ship suite never exercised
             structuredNotes: [],
         });
         const secretId = service.createSecret({
-            title: 'The Betrayal', content: '', category: 'secret', isRevealed: true, linkedEntityIds: [],
+            title: 'The Betrayal', content: '', category: 'secret', linkedEntityIds: [],
         });
-        service.revealSecret(secretId, sessionId);
+        service.recordPartyLearned(secretId, sessionId);
         service.pinEntity('session-log', sessionId);
-
-        expect(campaign().secrets!.find(s => s.id === secretId)!.revealedInSessionId).toBe(sessionId);
 
         service.deleteSessionLog(sessionId);
 
-        const secret = campaign().secrets!.find(s => s.id === secretId)!;
-        expect(secret.revealedInSessionId).toBeUndefined();
+        expect(campaign().sessionLogs.map(l => l.status)).toEqual(['outside-session']);
+        expect(readPartyKnowledge(campaign()).provenance[secretId]).toBe('recorded outside a session');
         expect(campaign().pinnedEntities!.some(p => p.id === sessionId)).toBe(false);
     });
 
@@ -233,7 +232,7 @@ describe('Cascade deletion: the five delete paths the ship suite never exercised
             secrets: '', stats: '', exampleQuote: '', knowsPlayerHistory: [], relationships: [], history: [],
         });
         const secretId = service.createSecret({
-            title: 'The Vault Combo', content: '', category: 'secret', isRevealed: false, linkedEntityIds: [npcId],
+            title: 'The Vault Combo', content: '', category: 'secret', linkedEntityIds: [npcId],
         });
         service.pinEntity('secret', secretId);
 
@@ -261,7 +260,7 @@ describe('Cascade deletion: the five delete paths the ship suite never exercised
         } as any);
         const noteId = service.createNote({ title: 'Note', content: '', tags: [] });
         const secretId = service.createSecret({
-            title: 'Secret', content: '', category: 'secret', isRevealed: false, linkedEntityIds: [],
+            title: 'Secret', content: '', category: 'secret', linkedEntityIds: [],
         });
         service.pinEntity('scene', sceneId);
         service.pinEntity('session-log', sessionId);

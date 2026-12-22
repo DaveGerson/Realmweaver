@@ -81,6 +81,7 @@ import {
     STRONG_START_CLOSE,
     composeStrongStartPrepNotes,
 } from './helpers/strongStartFormat';
+import { learnedLog } from './helpers/partyKnowledge';
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -217,7 +218,7 @@ const makeCampaign = (overrides: Partial<Campaign> = {}): Campaign =>
                 ],
             },
         ],
-        sessionLogs: [],
+        sessionLogs: [learnedLog('sec-spent')],
         playerCharacters: [],
         plots: [
             {
@@ -249,7 +250,6 @@ const makeCampaign = (overrides: Partial<Campaign> = {}): Campaign =>
                 title: 'The bell is a lure',
                 content: 'Brannock rings it himself\nto draw the drowned up.',
                 category: 'secret',
-                isRevealed: false,
                 linkedEntityIds: ['npc-brannock'],
                 createdAt: '2026-04-01T00:00:00.000Z',
             },
@@ -258,7 +258,6 @@ const makeCampaign = (overrides: Partial<Campaign> = {}): Campaign =>
                 title: 'The chapel floor is hollow',
                 content: 'There is a crypt beneath the nave.',
                 category: 'clue',
-                isRevealed: false,
                 linkedEntityIds: ['loc-chapel'],
                 createdAt: '2026-04-01T00:00:00.000Z',
             },
@@ -267,7 +266,6 @@ const makeCampaign = (overrides: Partial<Campaign> = {}): Campaign =>
                 title: 'Already told at the table',
                 content: 'The party knows this one.',
                 category: 'revelation',
-                isRevealed: true,
                 linkedEntityIds: ['npc-brannock'],
                 createdAt: '2026-04-01T00:00:00.000Z',
             },
@@ -276,7 +274,6 @@ const makeCampaign = (overrides: Partial<Campaign> = {}): Campaign =>
                 title: 'A whisper about Kess',
                 content: 'Nothing to do with tonight.',
                 category: 'rumor',
-                isRevealed: false,
                 linkedEntityIds: ['npc-offstage'],
                 createdAt: '2026-04-01T00:00:00.000Z',
             },
@@ -285,7 +282,6 @@ const makeCampaign = (overrides: Partial<Campaign> = {}): Campaign =>
                 title: 'Linked to nothing at all',
                 content: 'A free-floating secret.',
                 category: 'secret',
-                isRevealed: false,
                 createdAt: '2026-04-01T00:00:00.000Z',
             },
         ],

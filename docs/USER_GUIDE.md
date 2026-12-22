@@ -161,7 +161,7 @@ Every connection in RealmWeaver reads as a plain sentence — *a scene takes pla
   - A plot *involves* anything in your world — NPCs, locations, factions, items.
 - **Secrets** — what the players don't know yet: secrets, clues, revelations, and rumors. They live in the [Secrets & Clues Tracker](#secrets-and-clues-tracker).
   - A secret *concerns* the entities it is linked to — the NPC who holds it, the place where it is buried.
-  - A secret *is marked revealed* when the moment comes, and *remembers which session* revealed it.
+  - A secret *is learned* by the party, or by one character, when the moment comes. The session's log keeps the record.
 
 **The table — what actually happened**
 
@@ -504,7 +504,7 @@ Available from the **Quick Tools** panel in the Session Runner, and from the sid
 - **Revelations** — the big answers a mystery is building toward
 - **Rumors** — hearsay that may or may not be true
 
-Each entry can be linked to specific entities — the NPC who holds the secret, the location where the clue can be found, the faction the revelation implicates. Use the category filter tabs to focus on one type at a time, and mark an entry revealed when the moment comes — it remembers which session revealed it.
+Each entry can be linked to specific entities — the NPC who holds the secret, the location where the clue can be found, the faction the revelation implicates. Use the category filter tabs to focus on one type at a time, and record that the party learned an entry when the moment comes. The entry goes in the live session's log, or in a log called "Outside a session" when no session is running. You can also record that only one character learned it, and **Take back** undoes either one.
 
 **Wire your mysteries together.** A clue can name the revelation it *supports*, and a revelation can be marked **vital** with a "clues needed" count (three by default — the classic three-clue rule: give a vital answer three independent paths, so one missed clue never dead-ends the mystery). Every revelation card shows its count at a glance, like "1 of 3 clues," and the **Continuity Checker** watches the whole web for you: a vital revelation running thin on clues, a revelation no clue leads to at all, a secret nothing in the world can surface, or a revealed answer none of whose clues ever came out.
 

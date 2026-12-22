@@ -19,6 +19,7 @@ import { BacklinksPanel } from '../common/BacklinksPanel';
 import { CanonCapturePicker } from '../common/CanonCapturePicker';
 import { buildCanonDraft } from '../../utils/canonCapture';
 import type { CanonEntityKind } from '../../utils/canonCapture';
+import { isPlayableSession } from '@/utils/partyKnowledge';
 
 interface SessionLogEditorProps {
   log: SessionLog;
@@ -513,7 +514,7 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
                           formData.status === 'active' ? 'bg-green-900 text-green-300' : 
                           formData.status === 'planned' ? 'bg-amber-900 text-amber-300' : 'bg-slate-800 text-slate-400'
                       }`}>
-                          {formData.status === 'active' ? 'Session Active' : formData.status}
+                          {formData.status === 'active' ? 'Session Active' : isPlayableSession(formData) ? formData.status : 'Not a session'}
                       </span>
                       <input
                         type="date"

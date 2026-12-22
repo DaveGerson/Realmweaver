@@ -4,6 +4,7 @@ import type { Campaign, HistoryEntry, NPC, Location } from '../../types/index';
 import { Icons } from './Icons';
 import { Button } from './Button';
 import { produce } from 'immer';
+import { isPlayableSession } from '@/utils/partyKnowledge';
 
 interface EntityHistoryManagerProps {
     subjectId: string;
@@ -185,7 +186,7 @@ export const EntityHistoryManager: React.FC<EntityHistoryManagerProps> = ({ subj
             return (
                 <>
                     <optgroup label="Sessions">
-                        {campaign.sessionLogs.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
+                        {campaign.sessionLogs.filter(isPlayableSession).map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
                     </optgroup>
                     <optgroup label="Lorebook">
                         {campaign.articles.map(a => <option key={a.id} value={a.id}>{a.title}</option>)}

@@ -16,6 +16,7 @@ import type {
     BatchAddData,
     Plot,
     Encounter,
+    EncounterPlan,
     SettingType,
     Note,
     DiceRoll,
@@ -24,14 +25,22 @@ import type {
     Beat,
     DmStyle,
     HistoryEntry,
+    SessionLogEntry,
     SessionStage
 } from '../types/index';
 import { importCampaignFromJsonValidated } from './importExportService';
 import { parseCharacterSheetPdf } from './aiService';
 import { storageService } from './storageService';
-import { autoLinkScenes, autoLinkNpcFactions } from './linking/autoLinker';
+import { autoLinkScenes, linkFactionMentions } from './linking/autoLinker';
 import { createDefaultPlayerCharacter, createDefaultScene, createDefaultSession } from '../utils/entityUtils';
 import { resolveSceneById } from '../utils/storyDerivations';
+import { reconcileCampaignMirrors } from '../utils/mirrorReconcile';
+import {
+    articleFields, cleanRecord, factionFields, itemFields, locationFields, npcFields, playerCharacterFields, sceneFields, sessionLogFields,
+} from '../utils/recordEntry';
+import {
+    WRITEBACK_ENTRY_PREFIX, buildDiscoveryEntry, buildOutsideSessionLog, isPlayableSession, migrateRevealFlags, type LegacySecret,
+} from '../utils/partyKnowledge';
 
 type AppStatus = 'loading' | 'welcome' | 'selecting' | 'creating' | 'editing';
 export type SaveStatus = 'idle' | 'saved' | 'saving' | 'error' | 'quota-warning';
@@ -69,6 +78,16 @@ function withCleanBeats(log: any): any {
     return { ...log, beats };
 }
 
+/** Deletes and duplicates walk every fight's combatants, so an older save gets the list here. */
+function withCombatants(encounter: any): any {
+    return { ...encounter, combatants: encounter.combatants || [] };
+}
+
+/** Replaces the Secrets' old reveal flags with discovery entries in the Session Logs. */
+function _withDiscoveryEntries(campaign: Campaign): Campaign {
+    return { ...campaign, ...migrateRevealFlags((campaign.secrets ?? []) as LegacySecret[], campaign.sessionLogs) };
+}
+
 /**
  * Migrates a raw, possibly-old-shape array of campaign objects (freshly
  * `JSON.parse`d from localStorage or a backup slot) into the current
@@ -81,8 +100,8 @@ function withCleanBeats(log: any): any {
  * did (finding #35).
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function migrateCampaignsData(campaignsData: any[]): Campaign[] {
-    return campaignsData.map(c => ({
+export function migrateCampaignsData(campaignsData: any[]): Campaign[] {
+    return campaignsData.map(c => _withDiscoveryEntries({
         ...c,
         settingType: c.settingType || 'custom',
         plots: (c.plots || []).map((p: any) => ({
@@ -93,20 +112,20 @@ function migrateCampaignsData(campaignsData: any[]): Campaign[] {
         notes: c.notes || [],
         secrets: c.secrets || [],
         articles: (c.articles || []).map((a: any) => ({
-            ...a,
+            ...cleanRecord('articles', a),
             subArticleIds: a.subArticleIds || [],
             relatedEntityIds: a.relatedEntityIds || [],
         })),
         sessionLogs: (c.sessionLogs || []).map((l: any) => {
             const log = {
-                ...l,
+                ...cleanRecord('sessionLogs', l),
                 structuredNotes: l.structuredNotes || [],
                 relatedPlotIds: cleanStringList(l.relatedPlotIds),
                 // Backfilled in lockstep with importExportService.normaliseRequiredArrays
                 // (finding #35) — goLive()/advanceScene() dereference plannedSceneIds
                 // unconditionally once an adventureId is set.
                 plannedSceneIds: cleanStringList(l.plannedSceneIds),
-                encounterLog: l.encounterLog || [],
+                encounterLog: (l.encounterLog || []).map(withCombatants),
             };
             // The Stage is optional, but when present it must be a plain object
             // with a cast array — in lockstep with normaliseRequiredArrays. A
@@ -121,25 +140,31 @@ function migrateCampaignsData(campaignsData: any[]): Campaign[] {
             // The prep sheet (built on every Session Log editor render) reads these as-is.
             return withCleanBeats(withCleanStringList(withCleanStringList(log, 'plannedNpcIds'), 'plannedLocationIds'));
         }),
-        playerCharacters: (c.playerCharacters || []).map((pc: any) => withCleanStringList(pc, 'playerFlags')),
+        playerCharacters: (c.playerCharacters || []).map((pc: any) => withCleanStringList(cleanRecord('playerCharacters', pc), 'playerFlags')),
         // Backfilled in lockstep with importExportService.normaliseRequiredArrays —
         // ItemDashboard/createItem/duplicateCampaign dereference `items` unconditionally.
-        items: c.items || [],
-        npcs: (c.npcs || []).map((n: any) => ({ ...n, relationships: n.relationships || [], history: n.history || [] })),
-        locations: (c.locations || []).map((l: any) => withCleanStringList({ ...l, history: l.history || [] }, 'aspects')),
+        items: (c.items || []).map((i: any) => cleanRecord('items', i)),
+        npcs: (c.npcs || []).map((n: any) => ({ ...cleanRecord('npcs', n), relationships: n.relationships || [], history: n.history || [] })),
+        locations: (c.locations || []).map((l: any) => withCleanStringList({ ...cleanRecord('locations', l), history: l.history || [] }, 'aspects')),
         // Ensure required array fields exist on factions/adventures too — older or
         // hand-edited/imported saves can be missing these, and CRUD code
         // (_synchronizeNpcFactionLink, deleteFaction, deleteLocation, etc.)
         // assumes they are always present.
-        factions: (c.factions || []).map((f: any) => ({ ...f, memberIds: f.memberIds || [] })),
+        factions: (c.factions || []).map((f: any) => ({ ...cleanRecord('factions', f), memberIds: f.memberIds || [] })),
         adventures: (c.adventures || []).map((a: any) => ({
             ...a,
-            scenes: (a.scenes || []).map((s: any) => ({ ...s, npcIds: s.npcIds || [] })),
+            scenes: (a.scenes || []).map((s: any) => ({ ...cleanRecord('scenes', s), npcIds: s.npcIds || [] })),
         })),
         // Ensure activeEncounter is initialized if missing in older saves
-        activeEncounter: c.activeEncounter || { id: crypto.randomUUID(), round: 1, turnIndex: 0, combatants: [] },
+        activeEncounter: withCombatants(c.activeEncounter || { id: crypto.randomUUID(), round: 1, turnIndex: 0 }),
     }));
 }
+
+/** The record id inside a `rec:<collection>/<id>` qualifier. */
+const secretRefId = (ref: string): string => ref.replace(/^rec:[^/]*\//, '');
+
+/** The same qualifier naming another record id. */
+const withSecretRefId = (ref: string, id: string): string => ref.slice(0, ref.length - secretRefId(ref).length) + id;
 
 /** Reads a File's contents as text via FileReader (works in both browser and jsdom test envs). */
 function _readFileAsText(file: File): Promise<string> {
@@ -480,16 +505,30 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
     };
 
     /** Appends an auto-generated running-log entry — same shape `addAutoEvent` writes. */
-    const _pushAutoEntry = (session: SessionLog, type: SessionLogEntryType, content: string) => {
+    const _pushAutoEntry = (
+        session: SessionLog,
+        type: SessionLogEntryType,
+        content: string,
+        taggedEntityIds: string[] = [],
+        stageEvent: SessionLogEntry['stageEvent'] = 'other',
+    ) => {
         if (!session.structuredNotes) session.structuredNotes = [];
         session.structuredNotes.push({
             id: crypto.randomUUID(),
             timestamp: new Date().toISOString(),
             content,
-            taggedEntityIds: [],
+            taggedEntityIds,
             type,
+            ...(type === 'scene-transition' && { stageEvent }),
             isImportant: false,
         });
+    };
+
+    /** The one log for what the party learned while no session was live, made on first use. */
+    const _ensureOutsideSessionLog = (campaign: Campaign): SessionLog => {
+        if (!campaign.sessionLogs) campaign.sessionLogs = [];
+        if (!campaign.sessionLogs.some(log => !isPlayableSession(log))) campaign.sessionLogs.push(buildOutsideSessionLog());
+        return campaign.sessionLogs.find(log => !isPlayableSession(log))!;
     };
 
     /** Entering a prepped scene: the scene now says where the party is, so the Stage empties. */
@@ -530,6 +569,13 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
         }
     };
 
+    /** A `rec:<collection>/<id>` qualifier lives only as long as the bare link it qualifies. */
+    const _pruneSecretRefs = (secret: Secret) => {
+        if (!secret.linkedEntityRefs) return;
+        const linked = new Set(secret.linkedEntityIds ?? []);
+        secret.linkedEntityRefs = secret.linkedEntityRefs.filter(ref => linked.has(secretRefId(ref)));
+    };
+
     /**
      * Sweeps every known cross-entity reference array/field for a deleted
      * entity's id and strips it out. Safe to call unconditionally for any
@@ -540,11 +586,14 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
      * Covers: NPC relationships + mentionedEntityIds, Location/Faction/Scene
      * mentionedEntityIds, NPC/Location history[].referenceId (nulled to a
      * 'manual' entry rather than filtered — the timeline row itself stays),
-     * Plot relatedEntityIds + mentionedEntityIds, Article
-     * relatedEntityIds + mentionedEntityIds, SessionLog relatedPlotIds +
-     * plotProgressions (for when the deleted entity is a Plot), Faction
+     * Plot relatedEntityIds + mentionedEntityIds, NPC knowsPlayerHistory
+     * rows, Item holderId, Location lair.of, player characters'
+     * storyProfile ties (link only), the prepared, archived and live fights
+     * (`purgeEncounterRefs`), Article relatedEntityIds +
+     * mentionedEntityIds, SessionLog relatedPlotIds + plotProgressions
+     * (for when the deleted entity is a Plot), Faction
      * leaderId/headquartersLocationId, Location.connections, Secret
-     * linkedEntityIds + revealedInSessionId, SessionLog
+     * linkedEntityIds + linkedEntityRefs, SessionLog
      * structuredNotes[].taggedEntityIds + plannedNpcIds + plannedLocationIds,
      * and Campaign.pinnedEntities (finding #10).
      *
@@ -568,9 +617,22 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
             });
         };
 
+        /** A fight keeps its history; only its links to the deleted record go. */
+        const purgeEncounterRefs = (encounter: Encounter) => {
+            if (encounter.sessionId === entityId) encounter.sessionId = undefined;
+            if (encounter.sceneId === entityId) encounter.sceneId = undefined;
+            if (encounter.encounterPlan?.locationId === entityId) encounter.encounterPlan.locationId = undefined;
+            encounter.combatants.forEach(c => {
+                if (c.npcId === entityId) c.npcId = undefined;
+            });
+        };
+
         draftCampaign.npcs.forEach(npc => {
             if (npc.relationships) {
                 npc.relationships = npc.relationships.filter(r => r.targetId !== entityId);
+            }
+            if (npc.knowsPlayerHistory) {
+                npc.knowsPlayerHistory = npc.knowsPlayerHistory.filter(row => row.playerId !== entityId);
             }
             if (npc.mentionedEntityIds) {
                 npc.mentionedEntityIds = npc.mentionedEntityIds.filter(id => id !== entityId);
@@ -584,6 +646,9 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
             }
             if (loc.connections) {
                 loc.connections = loc.connections.filter(c => c.targetLocationId !== entityId);
+            }
+            if (loc.lair?.of === entityId) {
+                loc.lair = loc.lair.regionalEffects ? { regionalEffects: loc.lair.regionalEffects } : undefined;
             }
             purgeHistoryRefs(loc.history);
         });
@@ -605,6 +670,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 if (scene.mentionedEntityIds) {
                     scene.mentionedEntityIds = scene.mentionedEntityIds.filter(id => id !== entityId);
                 }
+                if (scene.encounter?.locationId === entityId) scene.encounter.locationId = undefined;
             });
         });
 
@@ -616,6 +682,21 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 plot.mentionedEntityIds = plot.mentionedEntityIds.filter(id => id !== entityId);
             }
         });
+
+        draftCampaign.items.forEach(item => {
+            if (item.holderId === entityId) {
+                item.holderId = undefined;
+                item.holderKind = undefined;
+            }
+        });
+
+        (draftCampaign.playerCharacters || []).forEach(pc => {
+            pc.storyProfile?.ties.forEach(tie => {
+                if (tie.localEntityId === entityId) tie.localEntityId = undefined;
+            });
+        });
+
+        if (draftCampaign.activeEncounter) purgeEncounterRefs(draftCampaign.activeEncounter);
 
         draftCampaign.articles.forEach(article => {
             if (article.relatedEntityIds) {
@@ -660,17 +741,14 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                     log.stage.npcIds = log.stage.npcIds.filter(id => id !== entityId);
                 }
             }
+            (log.encounterLog || []).forEach(purgeEncounterRefs);
         });
 
         (draftCampaign.secrets || []).forEach(secret => {
             if (secret.linkedEntityIds) {
                 secret.linkedEntityIds = secret.linkedEntityIds.filter(id => id !== entityId);
             }
-            // Finding idx1 (verifier follow-up on #10): deleting the session
-            // log a secret was revealed in must not leave a dangling pointer.
-            if (secret.revealedInSessionId === entityId) {
-                secret.revealedInSessionId = undefined;
-            }
+            _pruneSecretRefs(secret);
             // E1 mystery edge: deleting a revelation must clear the edge on
             // every clue that points at it (the edge is one-directional —
             // deleting a clue never touches the revelation it supports).
@@ -880,8 +958,12 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
             }
             if (npc.factionId) _synchronizeNpcFactionLink(campaign, npc.id, undefined, npc.factionId);
         },
-        onUpdate: (campaign, npc, previous) =>
-            _synchronizeNpcFactionLink(campaign, npc.id, previous.factionId, npc.factionId),
+        onUpdate: (campaign, npc, previous) => {
+            if (npc.factionId !== previous.factionId && !campaign.factions.some(f => f.id === npc.factionId)) {
+                npc.factionId = undefined;
+            }
+            _synchronizeNpcFactionLink(campaign, npc.id, previous.factionId, npc.factionId);
+        },
         onDelete: (campaign, npc) => {
             _synchronizeNpcFactionLink(campaign, npc.id, npc.factionId, undefined);
             campaign.adventures.forEach(adv => adv.scenes.forEach(scene => {
@@ -901,12 +983,35 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
         },
     });
 
+    /**
+     * Applies a member list written on the faction to the NPCs it names: a listed NPC leaves its old
+     * faction and joins this one, an NPC taken off the list leaves, an unknown id is dropped.
+     */
+    const _applyFactionMembers = (campaign: Campaign, faction: Faction) => {
+        const members = new Set(faction.memberIds.filter(id => campaign.npcs.some(n => n.id === id)));
+        faction.memberIds = [...members];
+        campaign.npcs.forEach(npc => {
+            if (members.has(npc.id) && npc.factionId !== faction.id) {
+                _synchronizeNpcFactionLink(campaign, npc.id, npc.factionId, undefined);
+                npc.factionId = faction.id;
+            } else if (!members.has(npc.id) && npc.factionId === faction.id) {
+                npc.factionId = undefined;
+            }
+        });
+    };
+
     const factionCrud = makeEntityCrud('factions', {
         build: data => ({ ...data, memberIds: data.memberIds || [] }),
+        onCreate: _applyFactionMembers,
+        onUpdate: (campaign, faction, previous) => {
+            // Only an edited list moves NPCs: a form that saves the whole faction repeats the list it was given.
+            const isSameList = faction.memberIds.length === previous.memberIds.length
+                && faction.memberIds.every((id, i) => id === previous.memberIds[i]);
+            if (!isSameList) _applyFactionMembers(campaign, faction);
+        },
         onDelete: (campaign, faction) => {
-            faction.memberIds.forEach(npcId => {
-                const npc = campaign.npcs.find(n => n.id === npcId);
-                if (npc) npc.factionId = undefined;
+            campaign.npcs.forEach(npc => {
+                if (npc.factionId === faction.id) npc.factionId = undefined;
             });
             campaign.locations.forEach(loc => {
                 if (loc.controllingFactionId === faction.id) loc.controllingFactionId = undefined;
@@ -914,7 +1019,12 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
         },
     });
 
-    const itemCrud = makeEntityCrud('items');
+    const itemCrud = makeEntityCrud('items', {
+        // The kind says which collection `holderId` points into, so it goes when the holder goes.
+        prepareUpdate: updates => ('holderId' in updates && !updates.holderId
+            ? { ...updates, holderId: undefined, holderKind: undefined }
+            : updates),
+    });
 
     const articleCrud = makeEntityCrud('articles', articleTree.hooks);
 
@@ -968,6 +1078,11 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 campaign.activeSessionId = undefined;
                 campaign.activeSceneId = undefined;
             }
+            // What the party learned outlives the log it was recorded in.
+            const discoveries = log.structuredNotes.filter(entry => entry.type?.startsWith('discovery'));
+            if (discoveries.length > 0 && isPlayableSession(log)) {
+                _ensureOutsideSessionLog(campaign).structuredNotes.push(...discoveries.map(entry => ({ ...current(entry) })));
+            }
         },
     });
 
@@ -1010,6 +1125,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
 
     const secretCrud = makeEntityCrud<'secrets', Omit<Secret, 'id' | 'createdAt'>>('secrets', {
         build: data => ({ ...data, createdAt: new Date().toISOString() }),
+        onUpdate: (_campaign, secret) => _pruneSecretRefs(secret),
     });
 
 
@@ -1389,8 +1505,10 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
             // can really fall through to `?? id` — is what makes the
             // "preserve, don't mint a fresh dangling ref" promise real for
             // optional/outbound reference fields.
-            const remapIds = (ids: string[] | undefined): string[] =>
-                (ids ?? []).map(id => idMap.get(id) ?? id);
+            const keepOrMap = (id: string): string => idMap.get(id) ?? id;
+            const remapIds = (ids: string[] | undefined): string[] => (ids ?? []).map(keepOrMap);
+            const remapPlan = (plan: EncounterPlan): EncounterPlan =>
+                (plan.locationId ? { ...plan, locationId: keepOrMap(plan.locationId) } : plan);
 
             const newCampaignId = crypto.randomUUID();
 
@@ -1436,6 +1554,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                         // Finding idx4: pure lookup, not the dead `remap(x) ?? x` form.
                         targetId: idMap.get(r.targetId) ?? r.targetId,
                     })),
+                    knowsPlayerHistory: (n.knowsPlayerHistory ?? []).map(row => ({ ...row, playerId: keepOrMap(row.playerId) })),
                     mentionedEntityIds: remapIds(n.mentionedEntityIds),
                 })),
 
@@ -1446,6 +1565,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                     subLocationIds: (l.subLocationIds ?? []).map(remapRequired),
                     history: (l.history ?? []).map(h => ({ ...h, referenceId: remap(h.referenceId) })),
                     controllingFactionId: remap(l.controllingFactionId),
+                    ...(l.lair?.of && { lair: { ...l.lair, of: keepOrMap(l.lair.of) } }),
                     connections: (l.connections ?? []).map(c => ({
                         ...c,
                         // Finding idx4: pure lookup, not the dead `remap(x) ?? x` form.
@@ -1463,7 +1583,11 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                     mentionedEntityIds: remapIds(f.mentionedEntityIds),
                 })),
 
-                items: source.items.map(i => ({ ...i, id: remapRequired(i.id) })),
+                items: source.items.map(i => ({
+                    ...i,
+                    id: remapRequired(i.id),
+                    ...(i.holderId && { holderId: keepOrMap(i.holderId) }),
+                })),
 
                 articles: source.articles.map(a => ({
                     ...a,
@@ -1483,6 +1607,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                         locationId: remap(s.locationId),
                         npcIds: (s.npcIds ?? []).map(remapRequired),
                         mentionedEntityIds: remapIds(s.mentionedEntityIds),
+                        ...(s.encounter && { encounter: remapPlan(s.encounter) }),
                     })),
                 })),
 
@@ -1519,11 +1644,24 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                               npcIds: remapIds(l.stage.npcIds),
                           }
                         : l.stage,
+                    encounterLog: (l.encounterLog ?? []).map(e => ({
+                        ...e,
+                        ...(e.sessionId && { sessionId: keepOrMap(e.sessionId) }),
+                        ...(e.sceneId && { sceneId: keepOrMap(e.sceneId) }),
+                        ...(e.encounterPlan && { encounterPlan: remapPlan(e.encounterPlan) }),
+                        combatants: e.combatants.map(c => (c.npcId ? { ...c, npcId: keepOrMap(c.npcId) } : c)),
+                    })),
                 })),
 
                 playerCharacters: (source.playerCharacters ?? []).map(pc => ({
                     ...pc,
                     id: remapRequired(pc.id),
+                    ...(pc.storyProfile && {
+                        storyProfile: {
+                            ...pc.storyProfile,
+                            ties: pc.storyProfile.ties.map(t => (t.localEntityId ? { ...t, localEntityId: keepOrMap(t.localEntityId) } : t)),
+                        },
+                    }),
                 })),
 
                 plots: (source.plots ?? []).map(p => ({
@@ -1539,7 +1677,9 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                     ...s,
                     id: remapRequired(s.id),
                     linkedEntityIds: remapIds(s.linkedEntityIds),
-                    revealedInSessionId: remap(s.revealedInSessionId),
+                    ...(s.linkedEntityRefs && {
+                        linkedEntityRefs: s.linkedEntityRefs.map(ref => withSecretRefId(ref, keepOrMap(secretRefId(ref)))),
+                    }),
                     // E1 mystery edge — idMap.get-or-KEEP, deliberately not
                     // `remap()`: `remap()` MINTS a fresh id for anything not
                     // already in the table, which would turn an
@@ -1594,6 +1734,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                     }
 
                     const [migrated] = migrateCampaignsData([campaignToImport]);
+                    reconcileCampaignMirrors(migrated);
                     finalTitle = migrated.title;
 
                     draft.campaigns.push(migrated);
@@ -1690,6 +1831,8 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 const remapIds = (ids: unknown): string[] =>
                     Array.isArray(ids) ? (ids.map(id => remap(id)).filter((id): id is string => !!id)) : [];
 
+                const remapPlan = (plan: EncounterPlan): EncounterPlan => ({ ...plan, locationId: remap(plan.locationId) });
+
                 // Override title/setting from template
                 if (templateData.title) campaign.title = templateData.title;
                 if (templateData.setting) campaign.setting = templateData.setting;
@@ -1699,6 +1842,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 rawNpcs.forEach((n: any) => {
                     const newId = remapRequired(n.id);
                     const npc: NPC = {
+                        ...npcFields(n),
                         id: newId,
                         name: n.name || 'Unnamed NPC',
                         description: n.description || '',
@@ -1708,6 +1852,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                         secrets: n.secrets || '',
                         stats: n.stats || '',
                         exampleQuote: n.exampleQuote || '',
+                        voiceNotes: n.voiceNotes,
                         factionId: remap(n.factionId),
                         // Finding #93's verifier follow-up: this was the last
                         // remaining silently-blanked NPC array — playerId
@@ -1733,6 +1878,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 rawFactions.forEach((f: any) => {
                     const newId = remapRequired(f.id);
                     const faction: Faction = {
+                        ...factionFields(f),
                         id: newId,
                         name: f.name || 'Unnamed Faction',
                         description: f.description || '',
@@ -1748,18 +1894,14 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                     campaign.factions.push(faction);
                 });
 
-                // Back-fill faction membership on NPCs now that both arrays are populated
-                campaign.factions.forEach(faction => {
-                    faction.memberIds.forEach(memberId => {
-                        const npc = campaign.npcs.find(n => n.id === memberId);
-                        if (npc && !npc.factionId) npc.factionId = faction.id;
-                    });
-                });
-
                 // --- Locations ---
                 rawLocations.forEach((l: any) => {
                     const newId = remapRequired(l.id);
+                    const fields = locationFields(l);
+                    const lairOf = remap(fields.lair?.of);
                     const location: Location = {
+                        ...fields,
+                        lair: lairOf || fields.lair?.regionalEffects ? { ...fields.lair, of: lairOf } : undefined,
                         id: newId,
                         name: l.name || 'Unnamed Location',
                         description: l.description || '',
@@ -1811,29 +1953,39 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                         level: a.level || 1,
                         hook: a.hook || '',
                         theme: a.theme || '',
-                        scenes: (a.scenes || []).map((s: any) => ({
-                            id: remapRequired(s.id),
-                            title: s.title || 'Untitled Scene',
-                            type: s.type || 'exploration',
-                            status: 'planned' as const,
-                            readAloudText: s.readAloudText || '',
-                            gmNotes: s.gmNotes || '',
-                            skillChecks: (s.skillChecks || []).map((sc: any) => ({
-                                ...sc,
-                                id: crypto.randomUUID(),
-                            })),
-                            rewards: s.rewards || '',
-                            locationId: remap(s.locationId),
-                            npcIds: remapIds(s.npcIds),
-                            mentionedEntityIds: remapIds(s.mentionedEntityIds),
-                        })),
+                        scenes: (a.scenes || []).map((s: any) => {
+                            const { encounter, ...fields } = sceneFields(s);
+                            return {
+                                ...fields,
+                                encounter: encounter && remapPlan(encounter),
+                                id: remapRequired(s.id),
+                                title: s.title || 'Untitled Scene',
+                                type: s.type || 'exploration',
+                                status: 'planned' as const,
+                                readAloudText: s.readAloudText || '',
+                                gmNotes: s.gmNotes || '',
+                                skillChecks: (s.skillChecks || []).map((sc: any) => ({
+                                    ...sc,
+                                    id: crypto.randomUUID(),
+                                })),
+                                rewards: s.rewards || '',
+                                locationId: remap(s.locationId),
+                                npcIds: remapIds(s.npcIds),
+                                mentionedEntityIds: remapIds(s.mentionedEntityIds),
+                            };
+                        }),
                     };
                     campaign.adventures.push(adventure);
                 });
 
                 // --- Items ---
                 rawItems.forEach((i: any) => {
+                    const fields = itemFields(i);
+                    const holderId = remap(fields.holderId);
                     const item: Item = {
+                        ...fields,
+                        holderId,
+                        holderKind: holderId ? fields.holderKind : undefined,
                         id: remapRequired(i.id),
                         name: i.name || 'Unnamed Item',
                         description: i.description || '',
@@ -1850,6 +2002,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 // --- Articles ---
                 rawArticles.forEach((a: any) => {
                     const article: Article = {
+                        ...articleFields(a),
                         id: remapRequired(a.id),
                         title: a.title || 'Untitled Article',
                         category: a.category || 'lore',
@@ -1876,15 +2029,22 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 });
 
                 // --- Secrets ---
-                rawSecrets.forEach((s: any) => {
-                    const secret: Secret = {
+                const secrets = rawSecrets.map((s: any): LegacySecret => {
+                    const linkedEntityIds = remapIds(s.linkedEntityIds);
+                    return {
                         id: remapRequired(s.id),
                         title: s.title || 'Untitled Secret',
                         content: s.content || '',
                         category: s.category || 'secret',
-                        isRevealed: s.isRevealed ?? false,
+                        isRevealed: s.isRevealed,
                         revealedInSessionId: remap(s.revealedInSessionId),
-                        linkedEntityIds: remapIds(s.linkedEntityIds),
+                        linkedEntityIds,
+                        linkedEntityRefs: Array.isArray(s.linkedEntityRefs)
+                            ? cleanStringList(s.linkedEntityRefs).flatMap(ref => {
+                                  const id = remap(secretRefId(ref));
+                                  return id && linkedEntityIds.includes(id) ? [withSecretRefId(ref, id)] : [];
+                              })
+                            : undefined,
                         createdAt: s.createdAt || new Date().toISOString(),
                         notes: s.notes,
                         // E1 mystery edge — remap-or-drop: `remap()` resolves
@@ -1901,13 +2061,12 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                         isVital: s.isVital === true ? true : undefined,
                         cluesNeeded: Number.isInteger(s.cluesNeeded) && s.cluesNeeded >= 1 ? s.cluesNeeded : undefined,
                     };
-                    if (!campaign.secrets) campaign.secrets = [];
-                    campaign.secrets.push(secret);
                 });
 
                 // --- Session Logs ---
-                rawSessionLogs.forEach((l: any) => {
+                const sessionLogs = rawSessionLogs.map((l: any): SessionLog => {
                     const log: SessionLog = {
+                        ...sessionLogFields(l),
                         id: remapRequired(l.id),
                         title: l.title || 'Untitled Session',
                         // An imported template shouldn't claim to have a live session.
@@ -1932,7 +2091,13 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                             id: entry.id || crypto.randomUUID(),
                             taggedEntityIds: remapIds(entry.taggedEntityIds),
                         })),
-                        encounterLog: l.encounterLog || [],
+                        encounterLog: (l.encounterLog || []).map((e: any) => ({
+                            ...e,
+                            sessionId: remap(e.sessionId),
+                            sceneId: remap(e.sceneId),
+                            encounterPlan: e.encounterPlan && remapPlan(e.encounterPlan),
+                            combatants: (e.combatants || []).map((c: any) => ({ ...c, npcId: remap(c.npcId) })),
+                        })),
                         diceRolls: l.diceRolls,
                         beats: l.beats,
                         // The Stage: unknown ids are dropped (template rule),
@@ -1948,12 +2113,16 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                         recap: l.recap || '',
                         notableEvents: l.notableEvents || '',
                         looseEnds: l.looseEnds || '',
+                        playerRecap: l.playerRecap,
+                        startedAt: l.startedAt,
                     };
-                    if (!campaign.sessionLogs) campaign.sessionLogs = [];
                     // Templates are a separate ingestion path from saved campaigns.
                     // Normalize their beats before readers trust the stored shape.
-                    campaign.sessionLogs.push(withCleanBeats(log));
+                    return withCleanBeats(log);
                 });
+                const withDiscoveries = migrateRevealFlags(secrets, sessionLogs);
+                campaign.secrets = [...(campaign.secrets ?? []), ...withDiscoveries.secrets];
+                campaign.sessionLogs = [...(campaign.sessionLogs ?? []), ...withDiscoveries.sessionLogs];
 
                 // --- Player Characters ---
                 rawPlayerCharacters.forEach((pc: any) => {
@@ -1965,7 +2134,11 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                     const playerFlags = Array.isArray(pc.playerFlags)
                         ? (pc.playerFlags as unknown[]).filter((f): f is string => typeof f === 'string' && f.trim().length > 0)
                         : [];
-                    const imported = { ...pc, id: remapRequired(pc.id) };
+                    const imported = { ...pc, ...playerCharacterFields(pc), id: remapRequired(pc.id) };
+                    if (imported.storyProfile) {
+                        imported.storyProfile.ties = imported.storyProfile.ties
+                            .map((tie: any) => ({ ...tie, localEntityId: remap(tie.localEntityId) }));
+                    }
                     if (playerFlags.length > 0) imported.playerFlags = playerFlags;
                     else delete imported.playerFlags;
                     campaign.playerCharacters.push(imported);
@@ -1999,13 +2172,14 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                     campaign.plots.push(plot);
                 });
 
-                // --- Auto-link scenes and NPC factions from text ---
+                // --- Repair one-sided faction and hierarchy links, then link names found in prose ---
+                reconcileCampaignMirrors(campaign);
                 const allScenes = campaign.adventures.flatMap(a => a.scenes);
                 const sceneResult = autoLinkScenes(allScenes, campaign.npcs, campaign.locations);
-                const factionResult = autoLinkNpcFactions(campaign.npcs as any[], campaign.factions);
+                const factionResult = linkFactionMentions(campaign.npcs, campaign.factions);
                 console.log(
                     `[autoLinker] Linked ${sceneResult.npcsAdded} NPC refs in ${sceneResult.scenesUpdated} scenes, ` +
-                    `${sceneResult.locationsSet} locations, ${factionResult.npcsUpdated} NPC-faction links`
+                    `${sceneResult.locationsSet} locations, ${factionResult.npcsUpdated} NPCs that mention a faction`
                 );
             });
         },
@@ -2191,15 +2365,48 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
             });
         },
 
-        revealSecret(id: string, sessionId?: string) {
+        /**
+         * Records that the party learned a Secret, or with `characterId` that one character did. The
+         * entry goes in the session named by `sessionId`, or in the "Outside a session" log when there
+         * is none. Recording the same thing twice in one log writes one entry.
+         *
+         * Returns whether the discovery is on record afterwards: false for an unknown Secret or character.
+         */
+        recordPartyLearned(id: string, sessionId?: string, characterId?: string): boolean {
+            let recorded = false;
             updateState(draft => {
                 const campaign = getActiveCampaignFromState(draft);
-                if (!campaign || !campaign.secrets) return;
-                const secret = campaign.secrets.find(s => s.id === id);
-                if (secret) {
-                    secret.isRevealed = true;
-                    if (sessionId) secret.revealedInSessionId = sessionId;
-                }
+                const secret = campaign?.secrets?.find(s => s.id === id);
+                const pc = campaign?.playerCharacters?.find(p => p.id === characterId);
+                if (!campaign || !secret || (characterId && !pc)) return;
+
+                const log = campaign.sessionLogs?.find(s => s.id === sessionId) ?? _ensureOutsideSessionLog(campaign);
+                const entry = buildDiscoveryEntry(secret, pc && { id: pc.id, name: pc.characterSocial.characterName });
+                if (!log.structuredNotes) log.structuredNotes = [];
+                const isLogged = log.structuredNotes.some(e =>
+                    e.type === entry.type && entry.taggedEntityIds.every(tag => e.taggedEntityIds?.includes(tag)));
+                if (!isLogged) log.structuredNotes.push(entry);
+                recorded = true;
+            });
+            return recorded;
+        },
+
+        /**
+         * Takes back what was recorded about a Secret, in every log: what the party learned, or with
+         * `'alone'` what single characters learned. A receipt from an AI-run session stays as
+         * `discovery-withdrawn`; every other entry is removed.
+         */
+        takeBackDiscovery(id: string, scope: 'party' | 'alone' = 'party'): void {
+            const type: SessionLogEntryType = scope === 'alone' ? 'discovery-alone' : 'discovery';
+            const isAbout = (entry: SessionLogEntry) => entry.type === type && !!entry.taggedEntityIds?.includes(id);
+            updateState(draft => {
+                (getActiveCampaignFromState(draft)?.sessionLogs || []).forEach(log => {
+                    if (!log.structuredNotes?.some(isAbout)) return;
+                    log.structuredNotes.forEach(entry => {
+                        if (isAbout(entry) && entry.id.startsWith(WRITEBACK_ENTRY_PREFIX)) entry.type = 'discovery-withdrawn';
+                    });
+                    log.structuredNotes = log.structuredNotes.filter(entry => !isAbout(entry));
+                });
             });
         },
 
@@ -2261,7 +2468,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 if (!campaign) return;
 
                 const session = campaign.sessionLogs?.find(s => s.id === sessionLogId);
-                if (!session) return;
+                if (!session || !isPlayableSession(session)) return;
 
                 // Idempotent: the Session Prep Wizard calls goLive itself and
                 // then hands the id to App.handleGoLive, which calls it again.
@@ -2357,15 +2564,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
 
                     // Auto-log scene transition
                     const nextSceneName = next?.scene.title || 'Unknown';
-                    if (!session.structuredNotes) session.structuredNotes = [];
-                    session.structuredNotes.push({
-                        id: crypto.randomUUID(),
-                        timestamp: new Date().toISOString(),
-                        content: `Scene transition: moved to "${nextSceneName}"`,
-                        taggedEntityIds: [],
-                        type: 'scene-transition',
-                        isImportant: false,
-                    });
+                    _pushAutoEntry(session, 'scene-transition', `Scene transition: moved to "${nextSceneName}"`);
                 } else {
                     // No more scenes — the script ends but the room persists:
                     // seed the Stage from the scene that just finished so the
@@ -2392,17 +2591,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 // Auto-log scene completion
                 if (status === 'completed' && campaign.activeSessionId) {
                     const session = campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId);
-                    if (session) {
-                        if (!session.structuredNotes) session.structuredNotes = [];
-                        session.structuredNotes.push({
-                            id: crypto.randomUUID(),
-                            timestamp: new Date().toISOString(),
-                            content: `Scene completed: "${scene.title}"`,
-                            taggedEntityIds: [],
-                            type: 'scene-transition',
-                            isImportant: false,
-                        });
-                    }
+                    if (session) _pushAutoEntry(session, 'scene-transition', `Scene completed: "${scene.title}"`);
                 }
             });
         },
@@ -2669,7 +2858,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 const label = nextLocationId
                     ? campaign.locations.find(l => l.id === nextLocationId)?.name
                     : nextPlace;
-                if (label) _pushAutoEntry(session, 'scene-transition', `Moved to: ${label}`);
+                if (label) _pushAutoEntry(session, 'scene-transition', `Moved to: ${label}`, nextLocationId ? [nextLocationId] : [], 'move');
             });
         },
 
@@ -2686,7 +2875,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 if (stage.npcIds.includes(npcId)) return;
                 stage.npcIds.push(npcId);
                 added = true;
-                _pushAutoEntry(session, 'scene-transition', `${npc.name} enters the scene`);
+                _pushAutoEntry(session, 'scene-transition', `${npc.name} enters the scene`, [npcId], 'enter');
             });
             return added;
         },
@@ -2700,7 +2889,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 if (!session.stage.npcIds.includes(npcId)) return;
                 session.stage.npcIds = session.stage.npcIds.filter(id => id !== npcId);
                 const name = campaign.npcs.find(n => n.id === npcId)?.name;
-                if (name) _pushAutoEntry(session, 'scene-transition', `${name} leaves the scene`);
+                if (name) _pushAutoEntry(session, 'scene-transition', `${name} leaves the scene`, [npcId], 'leave');
             });
         },
 
@@ -2807,7 +2996,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
         createFreeformSession(title?: string): string | null {
             const campaign = this.getActiveCampaign();
             if (!campaign) return null;
-            const sessionNumber = (campaign.sessionLogs?.length ?? 0) + 1;
+            const sessionNumber = (campaign.sessionLogs ?? []).filter(isPlayableSession).length + 1;
             const { id: _unusedId, ...defaults } = createDefaultSession();
             void _unusedId;
             return this.createSessionLog({

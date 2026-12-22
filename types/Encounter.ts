@@ -1,3 +1,5 @@
+import type { EncounterPlan } from './EncounterPlan';
+import type { Zone } from './Positions';
 
 export type CombatantType = 'pc' | 'npc' | 'monster';
 
@@ -18,6 +20,8 @@ export interface CombatCondition {
  */
 export interface Combatant {
   id: string;
+  /** ID-BEARING: the campaign NPC or creature record this combatant is. */
+  npcId?: string;
   name: string;
   type: CombatantType;
   initiative: number;
@@ -30,6 +34,12 @@ export interface Combatant {
   level?: number;
   /** Structured conditions. Optional — encounters saved before this field existed have none. */
   conditions?: CombatCondition[];
+  /** On the party's side. It keeps its turn but is not counted as a foe. Unset: a foe. */
+  ally?: boolean;
+  /** An `Encounter.zones[].id`. */
+  zoneId?: string;
+  /** The players do not know it is there. */
+  hidden?: boolean;
   notes?: string; // Freeform notes
 }
 
@@ -45,4 +55,9 @@ export interface Encounter {
   round: number;
   turnIndex: number; // Index of the currently active combatant in the sorted list
   combatants: Combatant[];
+  zones?: Zone[];
+  /** What the foes want, the terrain and the triggers, in the GM's words. */
+  tacticsBrief?: string;
+  /** The plan this fight was staged from. */
+  encounterPlan?: EncounterPlan;
 }

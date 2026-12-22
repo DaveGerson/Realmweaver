@@ -366,6 +366,7 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
                     const parsedHp = parseHpFromStats(npc.stats);
                     return {
                         id: crypto.randomUUID(),
+                        npcId: npc.id,
                         name: npc.name,
                         type: 'npc' as CombatantType,
                         initiative: 0,

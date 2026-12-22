@@ -242,11 +242,11 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
   // fresh array literals inline on every render defeats that memo entirely,
   // so `findMatches` would re-run on every keystroke (finding #50).
   const npcCandidates = useMemo<EntityCandidate[]>(
-    () => allNpcs.map((n): EntityCandidate => ({ id: n.id, name: n.name, type: 'npc' })),
+    () => allNpcs.map((n): EntityCandidate => ({ id: n.id, name: n.name, type: 'npc', aliases: n.aliases })),
     [allNpcs],
   );
   const locationCandidates = useMemo<EntityCandidate[]>(
-    () => allLocations.map((l): EntityCandidate => ({ id: l.id, name: l.name, type: 'location' })),
+    () => allLocations.map((l): EntityCandidate => ({ id: l.id, name: l.name, type: 'location', aliases: l.aliases })),
     [allLocations],
   );
   const allLinkCandidates = useMemo<EntityCandidate[]>(

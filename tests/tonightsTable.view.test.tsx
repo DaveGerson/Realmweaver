@@ -43,6 +43,7 @@ import type { Campaign, SessionLog } from '../types/index';
 import { ENTITY_TYPE_CONFIG } from '../utils/entityUtils';
 import { ToastProvider } from '../hooks/useToast';
 import { ConfirmDialogProvider } from '../hooks/useConfirmDialog';
+import { learnedLog } from './helpers/partyKnowledge';
 
 const h = vi.hoisted(() => ({
   wizardProps: [] as Record<string, unknown>[],
@@ -143,23 +144,24 @@ const full = makeCampaign({
       plannedNpcIds: ['npc-serah'],
       plannedLocationIds: ['loc-gate'],
     }),
+    learnedLog('sec-spent'),
   ],
   secrets: [
     {
       id: 'sec-serah', title: 'Serah sold the seal', content: 'She took coin from the Vault.',
-      category: 'secret', isRevealed: false, linkedEntityIds: ['npc-serah'], createdAt: '2026-01-01T00:00:00.000Z',
+      category: 'secret', linkedEntityIds: ['npc-serah'], createdAt: '2026-01-01T00:00:00.000Z',
     },
     {
       id: 'sec-gate', title: 'The gate remembers its dead', content: 'It counts them by name.',
-      category: 'clue', isRevealed: false, linkedEntityIds: ['loc-gate'], createdAt: '2026-01-01T00:00:00.000Z',
+      category: 'clue', linkedEntityIds: ['loc-gate'], createdAt: '2026-01-01T00:00:00.000Z',
     },
     {
       id: 'sec-spent', title: 'The seal was already broken', content: 'Told at the table in session two.',
-      category: 'revelation', isRevealed: true, linkedEntityIds: ['npc-serah'], createdAt: '2026-01-01T00:00:00.000Z',
+      category: 'revelation', linkedEntityIds: ['npc-serah'], createdAt: '2026-01-01T00:00:00.000Z',
     },
     {
       id: 'sec-ivet', title: 'Ivet is waiting somewhere else', content: 'Far from tonight.',
-      category: 'clue', isRevealed: false, linkedEntityIds: ['npc-ivet'], createdAt: '2026-01-01T00:00:00.000Z',
+      category: 'clue', linkedEntityIds: ['npc-ivet'], createdAt: '2026-01-01T00:00:00.000Z',
     },
   ],
 });

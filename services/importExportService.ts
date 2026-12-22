@@ -1,6 +1,7 @@
 // FIX: Updated type import path to use the barrel file 'types/index.ts'.
 import type { Campaign, Article, SessionLog, NPC, Location, Plot, Scene } from '../types/index';
 import { parseStrongStartPrepNotes } from '../utils/strongStartFormat';
+import { isPlayableSession, unlearnedSecrets } from '@/utils/partyKnowledge';
 
 // ---------------------------------------------------------------------------
 // Version constants
@@ -743,9 +744,10 @@ const generateMarkdownForCampaign = (campaign: Campaign): string => {
     }
 
     // Session Logs
-    if (campaign.sessionLogs && campaign.sessionLogs.length > 0) {
+    const sessions = (campaign.sessionLogs ?? []).filter(isPlayableSession);
+    if (sessions.length > 0) {
         md += `## Session Logs\n\n`;
-        campaign.sessionLogs.sort((a, b) => new Date(a.sessionDate).getTime() - new Date(b.sessionDate).getTime()).forEach(log => {
+        sessions.sort((a, b) => new Date(a.sessionDate).getTime() - new Date(b.sessionDate).getTime()).forEach(log => {
             md += `### ${log.title} (${new Date(log.sessionDate).toLocaleDateString()})\n\n`;
             if (log.recap) md += `**Recap:**\n${log.recap}\n\n`;
             if (log.notableEvents) md += `**Notable Events:**\n${log.notableEvents}\n\n`;
@@ -1056,9 +1058,8 @@ export const generateSessionPrepSheetMarkdown = (
 
   // ---- Secrets & Clues (unrevealed, linked to tonight's cast/locations) ----
   const rosterSet = new Set<string>([...rosterNpcIds, ...rosterLocationIds]);
-  const campSecrets = camp.secrets ?? [];
-  const relevantSecrets = campSecrets.filter(
-    s => s && !s.isRevealed && (s.linkedEntityIds ?? []).some(id => rosterSet.has(id)),
+  const relevantSecrets = unlearnedSecrets(camp).filter(
+    s => (s.linkedEntityIds ?? []).some(id => rosterSet.has(id)),
   );
 
   if (relevantSecrets.length > 0) {

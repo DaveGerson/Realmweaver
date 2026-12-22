@@ -735,7 +735,7 @@
         <tr><td><code>PlayerCharacter</code></td><td>No cross-references — flat character sheet data</td></tr>
         <tr><td><code>Plot</code></td><td><code>relatedEntityIds[]</code> (any entity)</td></tr>
         <tr><td><code>Note</code></td><td>No cross-references; <code>tags[]</code> freeform</td></tr>
-        <tr><td><code>Secret</code></td><td><code>linkedEntityIds[]</code> (any entity); <code>revealedInSessionId</code> (→ SessionLog)</td></tr>
+        <tr><td><code>Secret</code></td><td><code>linkedEntityIds[]</code> (any entity), qualified by <code>linkedEntityRefs[]</code>; <code>revealsSecretId</code> (→ Secret). Reveals are <code>discovery</code> entries on SessionLog</td></tr>
         <tr><td><code>Encounter</code></td><td><code>sessionId</code>/<code>sceneId</code> provenance; <code>combatants[]</code> (owned)</td></tr>
       </tbody>
     </table>

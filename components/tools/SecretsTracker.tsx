@@ -1,6 +1,6 @@
 
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import type { Campaign, Secret, Scene } from '@/types/index';
+import type { Campaign, PlayerCharacter, Secret, Scene } from '@/types/index';
 import { Icons } from '@/components/common/Icons';
 import { Button } from '@/components/common/Button';
 import { twMerge } from 'tailwind-merge';
@@ -9,6 +9,7 @@ import { generateSecretBatch, type SecretDraft } from '@/services/aiService';
 import { buildCampaignContext } from '@/services/contextBuilder';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { getEntityTypeConfig } from '@/utils/entityUtils';
+import { readPartyKnowledge } from '@/utils/partyKnowledge';
 
 // --- Types ---
 
@@ -28,6 +29,9 @@ interface SecretsTrackerProps {
 }
 
 // --- Constants ---
+
+const NO_HOLDERS: { characterId: string; where: string }[] = [];
+const NO_CHARACTERS: PlayerCharacter[] = [];
 
 const CATEGORY_CONFIG: Record<SecretCategory, {
   label: string;
@@ -286,15 +290,20 @@ const EntityPicker: React.FC<EntityPickerProps> = ({
 
 interface SecretCardProps {
   secret: Secret;
-  sessionName?: string;
+  /** Where the party learned it; undefined while they have not. */
+  learnedWhere?: string;
+  /** Characters who learned it on their own. */
+  holders: { characterId: string; where: string }[];
+  playerCharacters: PlayerCharacter[];
   activeSessionId?: string;
   allEntities: PickableEntity[];
   /** E1/E2 mystery edges: every `category: 'revelation'` secret in the campaign, for the "Supports revelation" picker. */
   revelations: Secret[];
   /** E1/E2: count of secrets whose `revealsSecretId` equals this card's id (self-reference excluded); 0 for a non-revelation. */
   inboundClueCount: number;
-  onReveal: (id: string, sessionId?: string) => void;
-  onUnreveal: (id: string) => void;
+  /** With a `characterId`, that character alone learned it. */
+  onReveal: (id: string, sessionId?: string, characterId?: string) => void;
+  onUnreveal: (id: string, scope?: 'party' | 'alone') => void;
   onDelete: (id: string) => void;
   onLinkEntity: (secretId: string, entityId: string) => void;
   onUnlinkEntity: (secretId: string, entityId: string) => void;
@@ -303,7 +312,9 @@ interface SecretCardProps {
 
 const SecretCard: React.FC<SecretCardProps> = ({
   secret,
-  sessionName,
+  learnedWhere,
+  holders,
+  playerCharacters,
   activeSessionId,
   allEntities,
   revelations,
@@ -321,6 +332,9 @@ const SecretCard: React.FC<SecretCardProps> = ({
   const { confirm } = useConfirmDialog();
 
   const config = CATEGORY_CONFIG[secret.category];
+  const isLearned = learnedWhere !== undefined;
+  const characterName = (id: string) =>
+    playerCharacters.find(pc => pc.id === id)?.characterSocial.characterName || 'Unnamed character';
   const linkedIds = secret.linkedEntityIds ?? [];
 
   // Map linked IDs to entity objects for chip display
@@ -357,7 +371,7 @@ const SecretCard: React.FC<SecretCardProps> = ({
   };
 
   const handleRevealToggle = () => {
-    if (secret.isRevealed) {
+    if (isLearned) {
       onUnreveal(secret.id);
     } else {
       onReveal(secret.id, activeSessionId);
@@ -394,7 +408,7 @@ const SecretCard: React.FC<SecretCardProps> = ({
       className={twMerge(
         'bg-slate-800 border border-slate-700 rounded-lg border-l-2 pl-3 pr-3 py-3 transition-opacity',
         config.borderColor,
-        secret.isRevealed && 'opacity-60'
+        isLearned && 'opacity-60'
       )}
     >
       {/* Header row */}
@@ -438,16 +452,16 @@ const SecretCard: React.FC<SecretCardProps> = ({
           {/* Reveal toggle */}
           <button
             onClick={handleRevealToggle}
-            title={secret.isRevealed ? 'Mark as unrevealed' : 'Reveal to players'}
-            aria-label={secret.isRevealed ? 'Mark as unrevealed' : 'Reveal to players'}
+            title={isLearned ? 'Mark as unrevealed' : 'Reveal to players'}
+            aria-label={isLearned ? 'Mark as unrevealed' : 'Reveal to players'}
             className={twMerge(
               'p-1.5 rounded-md transition-colors',
-              secret.isRevealed
+              isLearned
                 ? 'text-green-400 hover:text-green-300 hover:bg-green-500/10'
                 : 'text-slate-500 hover:text-slate-300 hover:bg-slate-700'
             )}
           >
-            {secret.isRevealed
+            {isLearned
               ? <Icons.Eye className="w-4 h-4" />
               : <Icons.EyeOff className="w-4 h-4" />
             }
@@ -492,12 +506,18 @@ const SecretCard: React.FC<SecretCardProps> = ({
         </div>
       )}
 
-      {/* Revealed status */}
-      {secret.isRevealed && (
+      {/* What the party, or single characters, learned and where */}
+      {isLearned && (
         <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-green-400/70">
           <Icons.Eye className="w-3 h-3" />
+          <span>Party knows: {learnedWhere}</span>
+        </div>
+      )}
+      {holders.length > 0 && (
+        <div className="mt-1.5 flex items-start gap-1.5 text-[11px] text-teal-300/80">
+          <Icons.PlayerCharacters className="w-3 h-3 mt-0.5 flex-shrink-0" />
           <span>
-            Revealed{sessionName ? ` in ${sessionName}` : ''}
+            Known by {holders.map(h => `${characterName(h.characterId)} (${h.where})`).join(', ')}
           </span>
         </div>
       )}
@@ -514,6 +534,28 @@ const SecretCard: React.FC<SecretCardProps> = ({
               <p className="text-xs text-slate-400 italic leading-relaxed whitespace-pre-wrap">
                 {secret.notes}
               </p>
+            </div>
+          )}
+
+          {/* One character may know what the party does not */}
+          {playerCharacters.length > 0 && (
+            <div className="border-t border-slate-700 pt-2 flex items-center gap-2">
+              <select
+                aria-label="Learned by one character"
+                value=""
+                onChange={e => onReveal(secret.id, activeSessionId, e.target.value)}
+                className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-md px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
+              >
+                <option value="" disabled>Learned by one character…</option>
+                {playerCharacters
+                  .filter(pc => !holders.some(h => h.characterId === pc.id))
+                  .map(pc => <option key={pc.id} value={pc.id}>{characterName(pc.id)}</option>)}
+              </select>
+              {holders.length > 0 && (
+                <Button variant="ghost" size="sm" onClick={() => onUnreveal(secret.id, 'alone')}>
+                  Take back
+                </Button>
+              )}
             </div>
           )}
 
@@ -657,7 +699,6 @@ const AddSecretForm: React.FC<AddSecretFormProps> = ({ campaign, onAdd, onCancel
       title: title.trim(),
       content: content.trim(),
       category,
-      isRevealed: false,
       notes: notes.trim() || undefined,
       linkedEntityIds,
     });
@@ -853,7 +894,6 @@ const GenerateTenPanel: React.FC<GenerateTenPanelProps> = ({ campaign, isMockMod
         title: draft.title,
         content: draft.content,
         category: draft.category,
-        isRevealed: false,
         ...(draft.notes ? { notes: draft.notes } : {}),
       });
     });
@@ -995,18 +1035,11 @@ export const SecretsTracker: React.FC<SecretsTrackerProps> = ({
     return ids;
   }, [activeScene]);
 
-  // Build a session name lookup for revealed secrets
-  const sessionNameMap = useMemo(() => {
-    const map: Record<string, string> = {};
-    (campaign.sessionLogs || []).forEach(log => {
-      map[log.id] = log.title;
-    });
-    return map;
-  }, [campaign.sessionLogs]);
+  const { learned, provenance, heldBy } = useMemo(() => readPartyKnowledge(campaign), [campaign]);
 
   const filteredSecrets = useMemo(() => {
     return secrets.filter(s => {
-      if (!showRevealed && s.isRevealed) return false;
+      if (!showRevealed && learned.has(s.id)) return false;
       if (categoryFilter !== 'all' && s.category !== categoryFilter) return false;
       if (hereNowOnly && hereNowIds) {
         const linked = s.linkedEntityIds ?? [];
@@ -1014,13 +1047,12 @@ export const SecretsTracker: React.FC<SecretsTrackerProps> = ({
       }
       return true;
     });
-  }, [secrets, showRevealed, categoryFilter, hereNowOnly, hereNowIds]);
+  }, [secrets, learned, showRevealed, categoryFilter, hereNowOnly, hereNowIds]);
 
   const counts = useMemo(() => {
-    const hidden = secrets.filter(s => !s.isRevealed).length;
-    const revealed = secrets.filter(s => s.isRevealed).length;
-    return { total: secrets.length, hidden, revealed };
-  }, [secrets]);
+    const revealed = secrets.filter(s => learned.has(s.id)).length;
+    return { total: secrets.length, hidden: secrets.length - revealed, revealed };
+  }, [secrets, learned]);
 
   // E1/E2 mystery edges — the revelation roster for the "Supports revelation"
   // picker, and each revelation's inbound-clue count for its badge. Shared
@@ -1048,12 +1080,12 @@ export const SecretsTracker: React.FC<SecretsTrackerProps> = ({
     setShowAddForm(false);
   }, []);
 
-  const handleReveal = useCallback((id: string, sessionId?: string) => {
-    campaignService.revealSecret(id, sessionId);
+  const handleReveal = useCallback((id: string, sessionId?: string, characterId?: string) => {
+    campaignService.recordPartyLearned(id, sessionId, characterId);
   }, []);
 
-  const handleUnreveal = useCallback((id: string) => {
-    campaignService.updateSecret(id, { isRevealed: false, revealedInSessionId: undefined });
+  const handleUnreveal = useCallback((id: string, scope?: 'party' | 'alone') => {
+    campaignService.takeBackDiscovery(id, scope);
   }, []);
 
   const handleDelete = useCallback((id: string) => {
@@ -1196,7 +1228,9 @@ export const SecretsTracker: React.FC<SecretsTrackerProps> = ({
           <SecretCard
             key={secret.id}
             secret={secret}
-            sessionName={secret.revealedInSessionId ? sessionNameMap[secret.revealedInSessionId] : undefined}
+            learnedWhere={provenance[secret.id]}
+            holders={heldBy[secret.id] ?? NO_HOLDERS}
+            playerCharacters={campaign.playerCharacters ?? NO_CHARACTERS}
             activeSessionId={activeSessionId}
             allEntities={allEntities}
             revelations={revelations}

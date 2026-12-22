@@ -95,7 +95,6 @@ function richTemplate(): Record<string, unknown> {
         title: 'Brea works for the crown',
         content: 'She reports weekly.',
         category: 'secret',
-        isRevealed: false,
         linkedEntityIds: ['npc-2'],
         createdAt: '2026-01-01T00:00:00.000Z',
       },

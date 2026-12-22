@@ -107,7 +107,7 @@ Realmweaver/
 │           ├── anthropic-api.ts # Anthropic REST API (stub)
 │           └── retry.ts        # Transient failure retry logic
 │
-├── types/                      # TypeScript type definitions (24 files, barrel via index.ts)
+├── types/                      # TypeScript type definitions (29 files, barrel via index.ts)
 └── utils/                      # Utility functions (10 files)
 ```
 
@@ -250,7 +250,8 @@ field through the ordinary updater — `updateNpc(id, { factionId })`,
 internally:
 
 - **Bidirectional sync:** `_synchronizeNpcFactionLink()` runs inside `createNpc`/`updateNpc`/`deleteNpc`
-  and keeps the NPC's `factionId` and the Faction's `memberIds` in step. `_synchronizeLocationHierarchy()`
+  and keeps the NPC's `factionId` and the Faction's `memberIds` in step; writing `memberIds` through
+  `createFaction`/`updateFaction` moves the NPCs it names (`_applyFactionMembers`). `_synchronizeLocationHierarchy()`
   and `_synchronizeArticleHierarchy()` do the same for `parentLocationId` ↔ `subLocationIds` and
   `parentArticleId` ↔ `subArticleIds`.
 - **Cascade deletion:** Deleting a faction removes `factionId` from all linked NPCs; every delete path
@@ -259,6 +260,19 @@ internally:
   `_isArticleParentingAllowed()` *before* applying the patch and abort the whole update (logging an
   error, leaving state untouched) if the new parent would close a cycle.
 - **Scene linking:** Scenes reference NPCs and locations; deletion cascades to these references
+
+- **Item holder:** `holderId` and `holderKind` are one link in two fields; clearing the id clears the kind.
+
+#### Party knowledge
+
+`SessionLog.structuredNotes` holds what the party learned: `discovery` tags the Secrets, `discovery-alone` tags exactly
+one Secret and one player character, `discovery-withdrawn` is a taken-back receipt from an AI-run session and counts for
+nothing. `readPartyKnowledge(campaign)` returns the learned ids, where each was learned, and who holds what alone.
+Learning a clue never marks its revelation as learned.
+
+`migrateRevealFlags` runs on load, JSON import and template import. A Secret with the old `isRevealed: true` gets a
+`discovery` entry in the session `revealedInSessionId` named, or in the "Outside a session" log, and both flags are
+removed. It is one-way: an older build of this app that opens a migrated save shows those Secrets as unrevealed.
 
 ### 4.5 deleteAdventure Cascade
 

@@ -24,6 +24,7 @@ interface LinkableNpc {
   id: string;
   name: string;
   factionId?: string;
+  mentionedEntityIds?: string[];
   description?: string;
   backstory?: string;
 }
@@ -31,15 +32,13 @@ interface LinkableNpc {
 interface LinkableFaction {
   id: string;
   name: string;
-  /** Mutated in place: a linked NPC's id is pushed here so the
-   * NPC↔Faction bidirectional invariant holds (see services/CLAUDE.md). */
-  memberIds?: string[];
+  aliases?: string[];
 }
 
 export function autoLinkScenes(
   scenes: LinkableScene[],
-  npcs: Array<{ id: string; name: string }>,
-  locations: Array<{ id: string; name: string }>,
+  npcs: Array<{ id: string; name: string; aliases?: string[] }>,
+  locations: Array<{ id: string; name: string; aliases?: string[] }>,
   minConfidence = 0.9,
 ): { scenesUpdated: number; npcsAdded: number; locationsSet: number } {
   const engine = getMatchingEngine();
@@ -48,12 +47,14 @@ export function autoLinkScenes(
     id: n.id,
     name: n.name,
     type: 'npc',
+    aliases: n.aliases,
   }));
 
   const locationCandidates: EntityCandidate[] = locations.map(l => ({
     id: l.id,
     name: l.name,
     type: 'location',
+    aliases: l.aliases,
   }));
 
   let scenesUpdated = 0;
@@ -99,7 +100,12 @@ export function autoLinkScenes(
   return { scenesUpdated, npcsAdded, locationsSet };
 }
 
-export function autoLinkNpcFactions(
+/**
+ * Records the factions an NPC's prose names as mentions. A name is a reference, not a membership:
+ * an NPC written as hunting the Emerald Claw is not one of them. Membership comes only from
+ * `factionId` / `memberIds`.
+ */
+export function linkFactionMentions(
   npcs: LinkableNpc[],
   factions: LinkableFaction[],
   minConfidence = 0.9,
@@ -110,33 +116,21 @@ export function autoLinkNpcFactions(
     id: f.id,
     name: f.name,
     type: 'faction',
+    aliases: f.aliases,
   }));
 
   let npcsUpdated = 0;
 
   for (const npc of npcs) {
-    if (npc.factionId) continue;
-
-    const text = `${npc.description ?? ''} ${npc.backstory ?? ''}`;
-    const matches = engine
-      .findMatches(text, factionCandidates)
-      .filter(m => isConfidentUnambiguous(m, minConfidence));
-
-    // Deduplicate by entityId (engine may return the same entity multiple times)
-    const uniqueIds = [...new Set(matches.map(m => m.entityId))];
-
-    // Only link when exactly one faction was mentioned
-    if (uniqueIds.length === 1) {
-      npc.factionId = uniqueIds[0];
-      // Maintain the reverse half of the link — FactionEditor's member roster
-      // and deleteFaction's member unlinking both walk memberIds only.
-      const faction = factions.find(f => f.id === uniqueIds[0]);
-      if (faction) {
-        if (!faction.memberIds) faction.memberIds = [];
-        if (!faction.memberIds.includes(npc.id)) faction.memberIds.push(npc.id);
-      }
-      npcsUpdated++;
-    }
+    const mentioned = npc.mentionedEntityIds ?? [];
+    const named = engine
+      .findMatches(`${npc.description ?? ''} ${npc.backstory ?? ''}`, factionCandidates)
+      .filter(m => isConfidentUnambiguous(m, minConfidence))
+      .map(m => m.entityId)
+      .filter(id => id !== npc.factionId && !mentioned.includes(id));
+    if (named.length === 0) continue;
+    npc.mentionedEntityIds = [...mentioned, ...new Set(named)];
+    npcsUpdated++;
   }
 
   return { npcsUpdated };

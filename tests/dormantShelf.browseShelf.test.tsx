@@ -143,7 +143,6 @@ function makeCampaign(over: Record<string, unknown> = {}): Campaign {
         title: 'The Ashen Key',
         content: 'The clerk keeps it.',
         category: 'secret',
-        isRevealed: false,
         createdAt: '2026-01-01',
         linkedEntityIds: ['npc-here'],
       },

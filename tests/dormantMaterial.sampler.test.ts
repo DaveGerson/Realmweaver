@@ -74,6 +74,7 @@ import {
   sampleDormantMaterial,
 } from '../utils/dormantMaterial';
 import type { DormantPiece } from '../utils/dormantMaterial';
+import { learnedLog } from './helpers/partyKnowledge';
 
 // --- fixtures -------------------------------------------------------------
 
@@ -116,7 +117,6 @@ function secret(over: Record<string, unknown>) {
   return {
     content: 'Something the party does not know.',
     category: 'secret',
-    isRevealed: false,
     createdAt: '2026-01-01',
     linkedEntityIds: [],
     ...over,
@@ -206,6 +206,7 @@ const WORLD = makeCampaign({
     session({ id: 's2', sessionDate: '2026-02-01', plannedNpcIds: ['npc-brannock'] }),
     session({ id: 's3', sessionDate: '2026-03-01', plannedSceneIds: ['scene-1'], plotProgressions: { 'plot-salt': 'advanced' } }),
     session({ id: 's4', sessionDate: '2026-04-01', status: 'planned', plannedNpcIds: ['npc-brannock'] }),
+    learnedLog('sec-spent'),
   ],
   plots: [
     { id: 'plot-hollow', title: 'The Hollow Crown', description: '', status: 'active', relatedEntityIds: [] },
@@ -218,7 +219,7 @@ const WORLD = makeCampaign({
     secret({ id: 'sec-key', title: 'The Ashen Key', linkedEntityIds: ['npc-torvald'] }),
     secret({ id: 'sec-oath', title: 'The Drowned Oath', linkedEntityIds: ['loc-gate'] }),
     secret({ id: 'sec-debt', title: 'The Brannock Debt', linkedEntityIds: ['npc-brannock'] }),
-    secret({ id: 'sec-spent', title: 'Spent Powder', isRevealed: true, linkedEntityIds: ['npc-torvald'] }),
+    secret({ id: 'sec-spent', title: 'Spent Powder', linkedEntityIds: ['npc-torvald'] }),
     secret({ id: 'sec-loose', title: 'The Silent Ledger', linkedEntityIds: [] }),
     secret({ id: 'sec-far', title: 'Nowhere Near', linkedEntityIds: ['npc-ivet'] }),
   ],
@@ -474,9 +475,9 @@ describe('sampleDormantMaterial — 2 to 3 pieces, at most one per kind', () => 
   it('returns nothing for a campaign whose only material is already spent', () => {
     const spent = makeCampaign({
       npcs: [{ id: 'npc-a', name: 'Aldis' }],
-      sessionLogs: [session({ id: 'z1', sessionDate: '2026-01-01', structuredNotes: [note('n', ['npc-a'])] })],
+      sessionLogs: [session({ id: 'z1', sessionDate: '2026-01-01', structuredNotes: [note('n', ['npc-a'])] }), learnedLog('s-r')],
       plots: [{ id: 'p-r', title: 'Done', description: '', status: 'resolved', relatedEntityIds: [] }],
-      secrets: [secret({ id: 's-r', title: 'Told', isRevealed: true, linkedEntityIds: ['npc-a'] })],
+      secrets: [secret({ id: 's-r', title: 'Told', linkedEntityIds: ['npc-a'] })],
     });
     expect(sampleDormantMaterial({ campaign: spent, random: () => 0 })).toEqual([]);
   });

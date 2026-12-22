@@ -11,6 +11,7 @@
 import type { Campaign, SessionLog, Scene, Secret, Adventure, PlayerCharacter } from '../types/index';
 import { getMatchingEngine } from '../services/linking/engineRegistry';
 import type { EntityCandidate } from '../services/linking/matchingEngine';
+import { unlearnedSecrets } from './partyKnowledge';
 
 // ---------------------------------------------------------------------------
 // Scene lookup — a session may pull scenes from ANY adventure (the scene
@@ -317,7 +318,7 @@ function unionOnStageIds(campaign: Campaign, sessions: SessionLog[]): Set<string
  * `'recent'` when both apply. Sorted `'planned'` first, then by title.
  */
 export function deriveLoadedGuns(campaign: Campaign): LoadedGun[] {
-  const unrevealed = (campaign.secrets ?? []).filter((s) => !s.isRevealed);
+  const unrevealed = unlearnedSecrets(campaign);
   if (unrevealed.length === 0) return [];
 
   const upcomingSessions = (campaign.sessionLogs ?? []).filter(

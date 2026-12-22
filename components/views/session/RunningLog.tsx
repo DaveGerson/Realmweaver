@@ -14,6 +14,12 @@ import { resolveSceneById } from '@/utils/storyDerivations';
 
 const NOTE_TAG_OPTIONS = ['Combat', 'NPC', 'Decision', 'Loot', 'Discovery'] as const;
 
+const DISCOVERY_STYLE = {
+    text: 'text-fuchsia-300',
+    border: 'border-l-2 border-l-fuchsia-500 pl-2',
+    icon: <Icons.Eye className="w-3.5 h-3.5 text-fuchsia-400 flex-shrink-0" />,
+};
+
 const ENTRY_TYPE_STYLES: Record<string, { text: string; border: string; icon: React.ReactNode }> = {
     'scene-transition': {
         text: 'text-blue-300',
@@ -53,6 +59,9 @@ const ENTRY_TYPE_STYLES: Record<string, { text: string; border: string; icon: Re
         border: 'border-l-2 border-l-yellow-500 pl-2',
         icon: <Icons.Clock className="w-3.5 h-3.5 text-yellow-400 flex-shrink-0" />,
     },
+    // What the party, or one character, learned (fuchsia: the secret accent).
+    'discovery': DISCOVERY_STYLE,
+    'discovery-alone': DISCOVERY_STYLE,
 };
 
 interface RunningLogProps {
