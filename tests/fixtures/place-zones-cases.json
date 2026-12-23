@@ -1,0 +1,988 @@
+{
+ "about": "A place's zones and which lead where, and the roads that lead to a place: read one way (utils/placeZones.ts, utils/placeWays.ts). A zone's leadsTo holds [the zone it leads to, whether that zone is written as leading back, the GM's words for the way as typed on this side, their words typed on the other side], and its reachedFrom holds [a zone that leads here and is not led back to, the words there]. A row of roads is [the other place it is written on, its words there, whether the place asked about has a road of its own to that place]. Names are invented.",
+ "zones": [
+  {
+   "why": "two zones that lead to each other",
+   "place": {
+    "zones": [
+     {
+      "id": "near",
+      "label": "Near ledge",
+      "tags": [
+       "high ground"
+      ],
+      "adjacent": [
+       "bridge"
+      ],
+      "seen": false
+     },
+     {
+      "id": "bridge",
+      "label": "Rope bridge",
+      "tags": [
+       "chokepoint",
+       "over a drop"
+      ],
+      "adjacent": [
+       "near"
+      ],
+      "seen": true
+     }
+    ]
+   },
+   "zones": [
+    {
+     "at": 0,
+     "id": "near",
+     "label": "Near ledge",
+     "tags": [
+      "high ground"
+     ],
+     "ground": "",
+     "leadsTo": [
+      [
+       "bridge",
+       true,
+       "",
+       ""
+      ]
+     ],
+     "reachedFrom": []
+    },
+    {
+     "at": 1,
+     "id": "bridge",
+     "label": "Rope bridge",
+     "tags": [
+      "chokepoint",
+      "over a drop"
+     ],
+     "ground": "",
+     "leadsTo": [
+      [
+       "near",
+       true,
+       "",
+       ""
+      ]
+     ],
+     "reachedFrom": []
+    }
+   ]
+  },
+  {
+   "why": "a drop is written from its upper side alone",
+   "place": {
+    "zones": [
+     {
+      "id": "bridge",
+      "label": "Rope bridge",
+      "tags": [],
+      "adjacent": [
+       "river"
+      ],
+      "seen": false
+     },
+     {
+      "id": "river",
+      "label": "River below",
+      "tags": [],
+      "adjacent": [],
+      "seen": false
+     }
+    ]
+   },
+   "zones": [
+    {
+     "at": 0,
+     "id": "bridge",
+     "label": "Rope bridge",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [
+      [
+       "river",
+       false,
+       "",
+       ""
+      ]
+     ],
+     "reachedFrom": []
+    },
+    {
+     "at": 1,
+     "id": "river",
+     "label": "River below",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [],
+     "reachedFrom": [
+      [
+       "bridge",
+       ""
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "why": "a way to a zone that is gone, to itself or written twice is no second way",
+   "place": {
+    "zones": [
+     {
+      "id": "near",
+      "label": "Near ledge",
+      "tags": [],
+      "adjacent": [
+       "gone",
+       "near",
+       "bridge",
+       "bridge",
+       "",
+       7,
+       null
+      ],
+      "seen": false
+     },
+     {
+      "id": "bridge",
+      "label": "Rope bridge",
+      "tags": [],
+      "adjacent": [
+       "near"
+      ],
+      "seen": false
+     }
+    ]
+   },
+   "zones": [
+    {
+     "at": 0,
+     "id": "near",
+     "label": "Near ledge",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [
+      [
+       "bridge",
+       true,
+       "",
+       ""
+      ]
+     ],
+     "reachedFrom": []
+    },
+    {
+     "at": 1,
+     "id": "bridge",
+     "label": "Rope bridge",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [
+      [
+       "near",
+       true,
+       "",
+       ""
+      ]
+     ],
+     "reachedFrom": []
+    }
+   ]
+  },
+  {
+   "why": "a zone nobody has named yet is left out, with the ways to it",
+   "place": {
+    "zones": [
+     {
+      "id": "draft",
+      "label": "  ",
+      "tags": [
+       "chokepoint"
+      ],
+      "adjacent": [
+       "near"
+      ],
+      "seen": false
+     },
+     {
+      "id": "near",
+      "label": " Near\nledge ",
+      "tags": [],
+      "adjacent": [
+       "draft"
+      ],
+      "seen": false
+     }
+    ]
+   },
+   "zones": [
+    {
+     "at": 1,
+     "id": "near",
+     "label": "Near ledge",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [],
+     "reachedFrom": []
+    }
+   ]
+  },
+  {
+   "why": "a way written only on the later zone leaves from the later zone",
+   "place": {
+    "zones": [
+     {
+      "id": "cellar",
+      "label": "Cellar",
+      "tags": [],
+      "adjacent": null,
+      "seen": false
+     },
+     {
+      "id": "hatch",
+      "label": "Coal hatch",
+      "tags": [],
+      "adjacent": [
+       "cellar"
+      ],
+      "seen": false
+     }
+    ]
+   },
+   "zones": [
+    {
+     "at": 0,
+     "id": "cellar",
+     "label": "Cellar",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [],
+     "reachedFrom": [
+      [
+       "hatch",
+       ""
+      ]
+     ]
+    },
+    {
+     "at": 1,
+     "id": "hatch",
+     "label": "Coal hatch",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [
+      [
+       "cellar",
+       false,
+       "",
+       ""
+      ]
+     ],
+     "reachedFrom": []
+    }
+   ]
+  },
+  {
+   "why": "zones with one name are numbered, and a number the GM has used is passed over",
+   "place": {
+    "zones": [
+     {
+      "id": "north",
+      "label": "Ledge",
+      "tags": [],
+      "adjacent": [
+       "bridge"
+      ],
+      "seen": false
+     },
+     {
+      "id": "bridge",
+      "label": "Rope bridge",
+      "tags": [],
+      "adjacent": [
+       "north",
+       "south"
+      ],
+      "seen": false
+     },
+     {
+      "id": "south",
+      "label": " ledge",
+      "tags": [],
+      "adjacent": [
+       "bridge",
+       "low"
+      ],
+      "seen": false
+     },
+     {
+      "id": "low",
+      "label": "Ledge (2)",
+      "tags": [],
+      "adjacent": [],
+      "seen": false
+     },
+     {
+      "id": "far",
+      "label": "Ledge",
+      "tags": [],
+      "adjacent": [],
+      "seen": false
+     }
+    ]
+   },
+   "zones": [
+    {
+     "at": 0,
+     "id": "north",
+     "label": "Ledge",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [
+      [
+       "bridge",
+       true,
+       "",
+       ""
+      ]
+     ],
+     "reachedFrom": []
+    },
+    {
+     "at": 1,
+     "id": "bridge",
+     "label": "Rope bridge",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [
+      [
+       "north",
+       true,
+       "",
+       ""
+      ],
+      [
+       "south",
+       true,
+       "",
+       ""
+      ]
+     ],
+     "reachedFrom": []
+    },
+    {
+     "at": 2,
+     "id": "south",
+     "label": "ledge (3)",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [
+      [
+       "bridge",
+       true,
+       "",
+       ""
+      ],
+      [
+       "low",
+       false,
+       "",
+       ""
+      ]
+     ],
+     "reachedFrom": []
+    },
+    {
+     "at": 3,
+     "id": "low",
+     "label": "Ledge (2)",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [],
+     "reachedFrom": [
+      [
+       "south",
+       ""
+      ]
+     ]
+    },
+    {
+     "at": 4,
+     "id": "far",
+     "label": "Ledge (4)",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [],
+     "reachedFrom": []
+    }
+   ]
+  },
+  {
+   "why": "one id twice is the first zone that has it",
+   "place": {
+    "zones": [
+     {
+      "id": "near",
+      "label": "Near ledge",
+      "tags": [],
+      "adjacent": [],
+      "seen": false
+     },
+     {
+      "id": "near",
+      "label": "Another ledge",
+      "tags": [
+       "chokepoint"
+      ],
+      "adjacent": [],
+      "seen": false
+     }
+    ]
+   },
+   "zones": [
+    {
+     "at": 0,
+     "id": "near",
+     "label": "Near ledge",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [],
+     "reachedFrom": []
+    }
+   ]
+  },
+  {
+   "why": "tags are read as a record's are: one line, once each, blanks dropped",
+   "place": {
+    "zones": [
+     {
+      "id": "near",
+      "label": "Near ledge",
+      "tags": [
+       " Chokepoint ",
+       "chokepoint",
+       "",
+       4,
+       "high\nground"
+      ],
+      "adjacent": [],
+      "seen": false
+     }
+    ]
+   },
+   "zones": [
+    {
+     "at": 0,
+     "id": "near",
+     "label": "Near ledge",
+     "tags": [
+      "Chokepoint",
+      "high ground"
+     ],
+     "ground": "",
+     "leadsTo": [],
+     "reachedFrom": []
+    }
+   ]
+  },
+  {
+   "why": "rows of an import that are not zones",
+   "place": {
+    "zones": [
+     "Rope bridge",
+     null,
+     3,
+     {},
+     {
+      "id": 4,
+      "label": "Four"
+     },
+     {
+      "id": "x"
+     },
+     {
+      "id": "near",
+      "label": "Near ledge"
+     },
+     {
+      "id": "far",
+      "label": "Far ledge",
+      "tags": "chokepoint",
+      "adjacent": "near"
+     }
+    ]
+   },
+   "zones": [
+    {
+     "at": 6,
+     "id": "near",
+     "label": "Near ledge",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [],
+     "reachedFrom": []
+    },
+    {
+     "at": 7,
+     "id": "far",
+     "label": "Far ledge",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [],
+     "reachedFrom": []
+    }
+   ]
+  },
+  {
+   "why": "each end of a way has the words typed there, and reads the other's",
+   "place": {
+    "zones": [
+     {
+      "id": "loft",
+      "label": "The loft",
+      "tags": [],
+      "adjacent": [
+       "hall"
+      ],
+      "seen": false,
+      "ground": " Up 15 ft,\nslick. ",
+      "ways": [
+       {
+        "to": "hall",
+        "words": " a 15 ft\ndrop "
+       }
+      ]
+     },
+     {
+      "id": "hall",
+      "label": "The hall",
+      "tags": [],
+      "adjacent": [
+       "loft",
+       "yard"
+      ],
+      "seen": false,
+      "ground": "  ",
+      "ways": [
+       {
+        "to": "loft",
+        "words": "a 15 ft climb"
+       }
+      ]
+     },
+     {
+      "id": "yard",
+      "label": "The yard",
+      "tags": [],
+      "adjacent": [
+       "hall"
+      ],
+      "seen": false,
+      "ways": [
+       {
+        "to": "hall",
+        "words": "30 ft of mud"
+       }
+      ]
+     }
+    ]
+   },
+   "zones": [
+    {
+     "at": 0,
+     "id": "loft",
+     "label": "The loft",
+     "tags": [],
+     "ground": "Up 15 ft, slick.",
+     "leadsTo": [
+      [
+       "hall",
+       true,
+       "a 15 ft drop",
+       "a 15 ft climb"
+      ]
+     ],
+     "reachedFrom": []
+    },
+    {
+     "at": 1,
+     "id": "hall",
+     "label": "The hall",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [
+      [
+       "loft",
+       true,
+       "a 15 ft climb",
+       "a 15 ft drop"
+      ],
+      [
+       "yard",
+       true,
+       "",
+       "30 ft of mud"
+      ]
+     ],
+     "reachedFrom": []
+    },
+    {
+     "at": 2,
+     "id": "yard",
+     "label": "The yard",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [
+      [
+       "hall",
+       true,
+       "30 ft of mud",
+       ""
+      ]
+     ],
+     "reachedFrom": []
+    }
+   ]
+  },
+  {
+   "why": "the foot of a drop reads the words typed at its top",
+   "place": {
+    "zones": [
+     {
+      "id": "river",
+      "label": "River below",
+      "tags": [],
+      "adjacent": [],
+      "seen": false
+     },
+     {
+      "id": "bridge",
+      "label": "Rope bridge",
+      "tags": [],
+      "adjacent": [
+       "river"
+      ],
+      "seen": false,
+      "ways": [
+       {
+        "to": "river",
+        "words": "40 ft down"
+       }
+      ]
+     }
+    ]
+   },
+   "zones": [
+    {
+     "at": 0,
+     "id": "river",
+     "label": "River below",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [],
+     "reachedFrom": [
+      [
+       "bridge",
+       "40 ft down"
+      ]
+     ]
+    },
+    {
+     "at": 1,
+     "id": "bridge",
+     "label": "Rope bridge",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [
+      [
+       "river",
+       false,
+       "40 ft down",
+       ""
+      ]
+     ],
+     "reachedFrom": []
+    }
+   ]
+  },
+  {
+   "why": "words for a way that is not there, blank words and rows that are not words are nobody's, and the first of two are kept",
+   "place": {
+    "zones": [
+     {
+      "id": "loft",
+      "label": "The loft",
+      "tags": [],
+      "adjacent": [
+       "hall"
+      ],
+      "seen": false,
+      "ground": 15,
+      "ways": [
+       null,
+       "hall",
+       {
+        "words": "no end"
+       },
+       {
+        "to": 4,
+        "words": "x"
+       },
+       {
+        "to": "hall"
+       },
+       {
+        "to": "hall",
+        "words": "  "
+       },
+       {
+        "to": "hall",
+        "words": "a drop"
+       },
+       {
+        "to": "hall",
+        "words": "another drop"
+       },
+       {
+        "to": "yard",
+        "words": "a long jump"
+       },
+       {
+        "to": "gone",
+        "words": "a stair"
+       }
+      ]
+     },
+     {
+      "id": "hall",
+      "label": "The hall",
+      "tags": [],
+      "adjacent": [],
+      "seen": false,
+      "ways": [
+       {
+        "to": "loft",
+        "words": "a climb nobody can make"
+       }
+      ]
+     },
+     {
+      "id": "yard",
+      "label": "The yard",
+      "tags": [],
+      "adjacent": [],
+      "seen": false,
+      "ways": {
+       "to": "hall",
+       "words": "x"
+      }
+     }
+    ]
+   },
+   "zones": [
+    {
+     "at": 0,
+     "id": "loft",
+     "label": "The loft",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [
+      [
+       "hall",
+       false,
+       "a drop",
+       ""
+      ]
+     ],
+     "reachedFrom": []
+    },
+    {
+     "at": 1,
+     "id": "hall",
+     "label": "The hall",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [],
+     "reachedFrom": [
+      [
+       "loft",
+       "a drop"
+      ]
+     ]
+    },
+    {
+     "at": 2,
+     "id": "yard",
+     "label": "The yard",
+     "tags": [],
+     "ground": "",
+     "leadsTo": [],
+     "reachedFrom": []
+    }
+   ]
+  },
+  {
+   "why": "a place with no zones",
+   "place": {},
+   "zones": []
+  },
+  {
+   "why": "zones that are not a list",
+   "place": {
+    "zones": {
+     "id": "near",
+     "label": "Near ledge"
+    }
+   },
+   "zones": []
+  }
+ ],
+ "roadsIn": [
+  {
+   "why": "a road typed on one place is heard of at its other end, and no road back is claimed",
+   "place": "marsh",
+   "places": [
+    {
+     "id": "town",
+     "connections": [
+      {
+       "id": "c1",
+       "targetLocationId": "marsh",
+       "description": " A causeway through the reeds. "
+      }
+     ]
+    },
+    {
+     "id": "marsh",
+     "connections": []
+    }
+   ],
+   "roads": [
+    [
+     "town",
+     [
+      "A causeway through the reeds."
+     ],
+     false
+    ]
+   ]
+  },
+  {
+   "why": "a road typed on both places leads back",
+   "place": "marsh",
+   "places": [
+    {
+     "id": "town",
+     "connections": [
+      {
+       "id": "c1",
+       "targetLocationId": "marsh",
+       "description": "A causeway."
+      }
+     ]
+    },
+    {
+     "id": "marsh",
+     "connections": [
+      {
+       "id": "c2",
+       "targetLocationId": "town",
+       "description": "A boardwalk."
+      }
+     ]
+    }
+   ],
+   "roads": [
+    [
+     "town",
+     [
+      "A causeway."
+     ],
+     true
+    ]
+   ]
+  },
+  {
+   "why": "two roads from one place keep both their words, and one with no words is still a road",
+   "place": "marsh",
+   "places": [
+    {
+     "id": "town",
+     "connections": [
+      {
+       "id": "c1",
+       "targetLocationId": "marsh",
+       "description": "A causeway."
+      },
+      {
+       "id": "c2",
+       "targetLocationId": "marsh",
+       "description": "The ferry."
+      }
+     ]
+    },
+    {
+     "id": "mill",
+     "connections": [
+      {
+       "id": "c3",
+       "targetLocationId": "marsh",
+       "description": " "
+      }
+     ]
+    },
+    {
+     "id": "marsh"
+    }
+   ],
+   "roads": [
+    [
+     "town",
+     [
+      "A causeway.",
+      "The ferry."
+     ],
+     false
+    ],
+    [
+     "mill",
+     [],
+     false
+    ]
+   ]
+  },
+  {
+   "why": "a road that goes elsewhere, nowhere yet, or back to its own place leads to no other place",
+   "place": "marsh",
+   "places": [
+    {
+     "id": "town",
+     "connections": [
+      {
+       "id": "c1",
+       "targetLocationId": "mill",
+       "description": "A lane."
+      },
+      {
+       "id": "c2",
+       "targetLocationId": "",
+       "description": "Not yet chosen."
+      }
+     ]
+    },
+    {
+     "id": "marsh",
+     "connections": [
+      {
+       "id": "c3",
+       "targetLocationId": "marsh",
+       "description": "Round and round."
+      }
+     ]
+    }
+   ],
+   "roads": []
+  }
+ ]
+}

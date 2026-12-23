@@ -67,6 +67,7 @@ Every variable is optional; copy `.env.local.example` to `.env.local` to start. 
 | `CLAUDE_CLI_PATH` | `claude` | **No** | Path to the `claude` binary, used by the Vite proxy middleware |
 | `ANTHROPIC_API_KEY` | — | **No** | Deliberately never injected into the client bundle |
 | `REALMWEAVER_DEV_HOST` | `127.0.0.1` | **No** | Opt into a wider dev-server bind (see the security note below) |
+| `REALMWEAVER_PICTURES_DIR` | `~/.realmweaver/pictures` | **No** | Where the pictures of places are kept. Exports hold only links to them, so back this folder up too |
 | `VITE_RUN_SMOKE_TESTS` | unset | Yes | Opt in to `smokeTest.ts` on startup — it wipes local storage keys and, with Mock Mode off, fires live AI calls |
 
 **Runtime / deploy story:** `npm run dev` (or `npm run preview` after `npm run build`) *is* the

@@ -46,6 +46,7 @@ import type { Campaign, Secret, SessionLog } from '../types/index';
 import {
   getPlayedSessionsInOrder,
   getLastCompletedSession,
+  getLastRecappedSession,
   getSessionAppearanceIds,
   getSessionOnStageIds,
   deriveNpcLastAppearances,
@@ -183,6 +184,21 @@ describe('getPlayedSessionsInOrder — what the table has actually sat down for'
 
 // --- 2. previously on -----------------------------------------------------
 
+describe('getLastRecappedSession', () => {
+  const nights = (...over: Array<Partial<SessionLog> & { id: string }>) =>
+    makeCampaign({ sessionLogs: over.map((night, i) => session({ sessionDate: `2026-0${i + 1}-01`, ...night })) });
+
+  it('looks past a newer session that ended without a recap, whatever it left open', () => {
+    const campaign = nights({ id: 'written', recap: 'They sailed.' }, { id: 'blank', recap: '  ', looseEnds: 'We owe Sal a sail' });
+    expect(getLastRecappedSession(campaign)?.id).toBe('written');
+  });
+
+  it('never takes a planned or live session, and finds nothing when nothing is written', () => {
+    const campaign = nights({ id: 'blank' }, { id: 'plan', status: 'planned', recap: 'x' }, { id: 'live', status: 'active', looseEnds: 'x' });
+    expect(getLastRecappedSession(campaign)).toBeNull();
+  });
+});
+
 describe('getLastCompletedSession — the one the recap comes from', () => {
   it('picks the newest completed session', () => {
     const campaign = makeCampaign({
@@ -296,17 +312,21 @@ describe('getSessionAppearanceIds — logged appearances', () => {
 });
 
 describe('getSessionOnStageIds — the wider net secrets are checked against', () => {
-  it('adds planned locations, related threads, and each planned scene\'s place', () => {
-    const s = session({
-      id: 's', status: 'planned',
-      structuredNotes: [note('n1', ['npc-serah'])],
-      plannedNpcIds: ['npc-brannock'],
-      plannedLocationIds: ['loc-stair'],
-      plannedSceneIds: ['scene-1'],
-      relatedPlotIds: ['plot-crown'],
-    });
+  const planned = (over: Partial<SessionLog>) => session({
+    id: 's', status: 'planned', structuredNotes: [note('n1', ['npc-serah'])],
+    plannedSceneIds: ['scene-1'], relatedPlotIds: ['plot-crown'], ...over,
+  });
+
+  it('adds related threads, and each planned scene\'s people and place', () => {
+    expect(Array.from(getSessionOnStageIds(played, planned({}))).sort()).toEqual(
+      ['loc-gate', 'npc-serah', 'npc-torvald', 'plot-crown'].sort(),
+    );
+  });
+
+  it('follows the people and places kept in prep, so one taken out of a scene stays out', () => {
+    const s = planned({ plannedNpcIds: ['npc-brannock'], plannedLocationIds: ['loc-stair'] });
     expect(Array.from(getSessionOnStageIds(played, s)).sort()).toEqual(
-      ['loc-gate', 'loc-stair', 'npc-brannock', 'npc-serah', 'npc-torvald', 'plot-crown'].sort()
+      ['loc-stair', 'npc-brannock', 'npc-serah', 'plot-crown'].sort(),
     );
   });
 

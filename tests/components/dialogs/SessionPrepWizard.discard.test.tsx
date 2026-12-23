@@ -75,18 +75,21 @@ beforeEach(() => {
     draft.appStatus = 'editing';
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear(); // the wizard remembers Lazy prep here
+});
 
 describe('closing SessionPrepWizard', () => {
   it.each([
     ['nothing was done', () => {}],
     ['only an adventure was picked', () => click(/The Silent Bell/)],
     ['only lazy prep was turned on', () => click(/lazy prep/i)],
-    ['a planned session was resumed and left alone', () => click(/resume/i)],
+    ['a planned session was resumed and left alone', () => click(/keep prepping/i)],
     ['the picked adventure was picked again', () => { click(/The Silent Bell/); click(/The Silent Bell/); }],
     ['a resumed beat has no title', () => {
       act(() => editPlanned((log) => { log.beats = [{ id: 'beat-1', isCompleted: false } as unknown as Beat]; }));
-      click(/resume/i);
+      click(/keep prepping/i);
     }],
     ['the words typed were cleared again', () => { writeNotes(); type(/prep notes/i, ' '); }],
   ])('closes at once when %s', async (_, prepare) => {
@@ -309,6 +312,13 @@ describe('closing SessionPrepWizard', () => {
     expect(campaignService.getActiveCampaign()!.sessionLogs[0].beats).toMatchObject([{ id: 'beat-1', notes: 'At the quay.' }]);
   });
 
+  it('opens a session set free of its adventure on steps that have something in them', () => {
+    editPlanned((log) => { log.adventureId = ''; });
+    open({ draftSessionId: 'log-planned' });
+    const steps = within(screen.getByRole('navigation', { name: /wizard steps/i })).getAllByRole('button').map((step) => step.textContent);
+    expect(steps.join()).not.toContain('Scenes');
+  });
+
   it('asks about a change to a resumed session', async () => {
     const onClose = open({ draftSessionId: 'log-planned' });
     writeNotes('Bring the map and the key.');
@@ -317,19 +327,19 @@ describe('closing SessionPrepWizard', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('asks before Resume replaces unsaved prep', async () => {
+  it('asks before another session’s prep replaces unsaved prep', async () => {
     open();
     writeNotes();
     step(/^Adventure/);
     await settle();
-    fireEvent.click(screen.getByRole('button', { name: /resume/i }));
+    fireEvent.click(screen.getByRole('button', { name: /keep prepping/i }));
     await settle();
     expect(question()).toBeTruthy();
     await press('Keep working');
     step(/^Go Live/);
     expect((screen.getByRole('textbox', { name: /prep notes/i }) as HTMLTextAreaElement).value).toBe('The bell is a lure.');
     step(/^Adventure/);
-    fireEvent.click(screen.getByRole('button', { name: /resume/i }));
+    fireEvent.click(screen.getByRole('button', { name: /keep prepping/i }));
     await settle();
     await press('Discard');
     step(/^Go Live/);
@@ -411,7 +421,7 @@ describe('scenes picked by hand, when the GM looks at another adventure', () => 
     open();
     dropLoft();
     pick(/The Salt Road/);
-    click(/resume/i);
+    click(/keep prepping/i);
     await settle();
     await press('Discard');
     pick(/The Silent Bell/);
@@ -472,7 +482,7 @@ describe('scenes picked by hand, when the GM looks at another adventure', () => 
   it('come back as a session resumed from the list has them, with nothing to ask', async () => {
     editPlanned((log) => { log.adventureId = 'adv-1'; log.plannedSceneIds = ['sc-2']; });
     const onClose = open();
-    click(/resume/i);
+    click(/keep prepping/i);
     pick(/The Salt Road/);
     pick(/The Silent Bell/);
     expect(picked()).toEqual([expect.stringContaining('The Rope Loft')]);

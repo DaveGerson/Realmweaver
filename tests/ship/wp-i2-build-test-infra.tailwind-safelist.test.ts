@@ -46,10 +46,13 @@ beforeAll(() => {
     stdio: 'pipe',
   });
   const assetsDir = join(outDir, 'assets');
-  const cssFile = readdirSync(assetsDir).find((f) => f.endsWith('.css'));
-  expect(cssFile, 'build did not emit a CSS asset').toBeDefined();
-  builtCss = readFileSync(join(assetsDir, cssFile!), 'utf8');
-}, 120_000);
+  // A lazy view with a stylesheet of its own (a map's pins) has its own file, so all of them are read.
+  const cssFiles = readdirSync(assetsDir).filter((f) => f.endsWith('.css'));
+  expect(cssFiles, 'build did not emit a CSS asset').not.toHaveLength(0);
+  builtCss = cssFiles.map((f) => readFileSync(join(assetsDir, f), 'utf8')).join('\n');
+  // A real build: 46 s on its own at load ~22, and past 120 s with the suite's other files
+  // running beside it (load ~25), so its bound is for a loaded machine.
+}, 300_000);
 
 afterAll(() => {
   if (outDir) rmSync(outDir, { recursive: true, force: true });

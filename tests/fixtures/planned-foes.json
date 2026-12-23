@@ -1,0 +1,181 @@
+{
+ "about": "How a prepared fight's words name a record (utils/plannedFight.ts). records: every record the words could mean.",
+ "cases": [
+  {
+   "why": "a plain name, whatever the case and spaces",
+   "npcs": [
+    {
+     "id": "guard-1",
+     "name": "Dock Guard",
+     "stats": "AC 15, HP 19"
+    },
+    {
+     "id": "vesk-9",
+     "name": "Vesk",
+     "stats": "AC 17, HP 65"
+    }
+   ],
+   "template": " dock guard ",
+   "records": [
+    "guard-1"
+   ]
+  },
+  {
+   "why": "the id an older plan stored",
+   "npcs": [
+    {
+     "id": "guard-1",
+     "name": "Dock Guard",
+     "stats": "AC 15, HP 19"
+    }
+   ],
+   "template": "npc.dock-guard",
+   "records": [
+    "guard-1"
+   ]
+  },
+  {
+   "why": "a name with accents",
+   "npcs": [
+    {
+     "id": "fjorn",
+     "name": "Señor Fjörn",
+     "stats": "AC 12, HP 9"
+    }
+   ],
+   "template": "señor fjörn",
+   "records": [
+    "fjorn"
+   ]
+  },
+  {
+   "why": "a name longer than an id can be",
+   "npcs": [
+    {
+     "id": "keeper",
+     "name": "The Keeper of the Drowned Lamp and the Last Ledger of Saltmere",
+     "stats": "AC 12, HP 40"
+    }
+   ],
+   "template": "The Keeper of the Drowned Lamp and the Last Ledger of Saltmere",
+   "records": [
+    "keeper"
+   ]
+  },
+  {
+   "why": "one name for two records is never guessed",
+   "npcs": [
+    {
+     "id": "guard-1",
+     "name": "Dock Guard",
+     "stats": "AC 15, HP 19"
+    },
+    {
+     "id": "guard-2",
+     "name": "Dock Guard",
+     "stats": "AC 12, HP 11"
+    }
+   ],
+   "template": "Dock Guard",
+   "records": [
+    "guard-1",
+    "guard-2"
+   ]
+  },
+  {
+   "why": "the second of two, as the rosters number them",
+   "npcs": [
+    {
+     "id": "guard-1",
+     "name": "Dock Guard",
+     "stats": "AC 15, HP 19"
+    },
+    {
+     "id": "guard-2",
+     "name": "Dock Guard",
+     "stats": "AC 12, HP 11"
+    }
+   ],
+   "template": "Dock Guard #2",
+   "records": [
+    "guard-2"
+   ]
+  },
+  {
+   "why": "the second of two, when the first has no numbers and so no creature",
+   "npcs": [
+    {
+     "id": "guard-1",
+     "name": "Dock Guard",
+     "stats": ""
+    },
+    {
+     "id": "guard-2",
+     "name": "Dock Guard",
+     "stats": "AC 12, HP 11"
+    }
+   ],
+   "template": "Dock Guard #2",
+   "records": [
+    "guard-2"
+   ]
+  },
+  {
+   "why": "the older id that carries the record's own id",
+   "npcs": [
+    {
+     "id": "guard-1",
+     "name": "Dock Guard",
+     "stats": "AC 15, HP 19"
+    },
+    {
+     "id": "guard-2",
+     "name": "Dock Guard",
+     "stats": "AC 12, HP 11"
+    }
+   ],
+   "template": "npc.dock-guard-guard-2",
+   "records": [
+    "guard-2"
+   ]
+  },
+  {
+   "why": "a record with no numbers on file",
+   "npcs": [
+    {
+     "id": "pell",
+     "name": "Old Pell",
+     "stats": ""
+    }
+   ],
+   "template": "Old Pell",
+   "records": [
+    "pell"
+   ]
+  },
+  {
+   "why": "words that name nobody",
+   "npcs": [
+    {
+     "id": "guard-1",
+     "name": "Dock Guard",
+     "stats": "AC 15, HP 19"
+    }
+   ],
+   "template": "town thug",
+   "records": []
+  },
+  {
+   "why": "a blank box, beside a record with no name",
+   "npcs": [
+    {
+     "id": "nameless",
+     "name": "",
+     "stats": "AC 10, HP 4"
+    }
+   ],
+   "template": "  ",
+   "records": []
+  }
+ ]
+}

@@ -2,22 +2,17 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useId } from 'react';
 import { Icons } from '@/components/common/Icons';
 import { DialogShell } from '@/components/common/DialogShell';
-import type { NPC, Location, Faction, Item, Adventure, Article, SessionLog, Plot, PlayerCharacter, Note } from '@/types/index';
+import type { NPC, Location, Faction, Item, Adventure, Article, SessionLog, Plot, PlayerCharacter, Note, Secret } from '@/types/index';
 import { ENTITY_TYPE_CONFIG } from '@/utils/entityUtils';
 import { pcSummary } from '@/utils/build5e/pcSummary';
-import { documentSearchText, type DocumentSearchKind } from '@/utils/documentSearch';
+import { documentSearchText, matchedLine, type DocumentSearchKind } from '@/utils/documentSearch';
 import { leaveHeld } from '@/utils/leaveGuard';
+import { placeZones } from '@/utils/placeZones';
+import { UNTITLED_LEAD, whoKnowsLead } from '@/utils/leadTies';
+import { readSecrets } from '@/utils/secretAdapter';
+import { askForZone } from '@/hooks/useAskedZone';
 
 // Scene result type for palette (scenes are derived from adventures, not passed as a separate prop)
-interface SceneResult {
-  type: 'scene';
-  id: string;
-  name: string;
-  subtitle?: string;
-  adventureId: string;
-  adventureTitle: string;
-}
-
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -33,7 +28,8 @@ export type CommandPaletteEntityType =
   | 'plot'
   | 'player-character'
   | 'scene'
-  | 'note';
+  | 'note'
+  | 'secret';
 
 export interface RecentItem {
   type: CommandPaletteEntityType;
@@ -41,12 +37,19 @@ export interface RecentItem {
   name: string;
 }
 
+/** What a result can be: a record, or a zone of a place, which opens its place. */
+type ResultType = CommandPaletteEntityType | 'zone';
+
 interface EntityResult {
-  type: CommandPaletteEntityType;
+  type: ResultType;
   id: string;
   name: string;
   subtitle?: string;
   searchText: string;
+  /** The record itself, to say which of its lines matched. A zone's own preview already holds all it is found by. */
+  record?: unknown;
+  /** A zone's place and its id there. */
+  zone?: { placeId: string; zoneId: string };
 }
 
 interface ActionResult {
@@ -57,6 +60,10 @@ interface ActionResult {
   icon?: keyof typeof Icons;
   /** The document page it opens, spelled as in the address. */
   view?: string;
+  /** Other words a GM may look for it by, never shown. */
+  words?: string;
+  /** Offered only once words are typed, so the empty palette stays short. */
+  typedOnly?: boolean;
   onSelect: () => void;
 }
 
@@ -67,6 +74,8 @@ type PaletteResult =
 interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
+  /** The words it opens with, from a search box that looked at names only. */
+  initialQuery?: string;
   // Entity lists from active campaign
   npcs: NPC[];
   locations: Location[];
@@ -78,6 +87,8 @@ interface CommandPaletteProps {
   plots: Plot[];
   playerCharacters: PlayerCharacter[];
   notes: Note[];
+  /** The leads. Whether the party knows one is read from the session logs, as Leads & Lore reads it. */
+  secrets?: Secret[];
   // Recent items (session-level, maintained by App.tsx)
   recentItems: RecentItem[];
   // Navigation callbacks
@@ -92,6 +103,7 @@ interface CommandPaletteProps {
   onSelectPlayerCharacter: (id: string) => void;
   onSelectScene: (id: string) => void;
   onSelectNote: (id: string) => void;
+  onSelectSecret?: (id: string) => void;
   // Action callbacks
   onNavigateTo: (view: string) => void;
   onOpenCoach: () => void;
@@ -115,7 +127,7 @@ function makePaletteConfig(type: CommandPaletteEntityType): { label: string; col
   };
 }
 
-const ENTITY_CONFIG: Record<CommandPaletteEntityType, { label: string; colorClass: string; textClass: string; icon: keyof typeof Icons }> = {
+const ENTITY_CONFIG: Record<ResultType, { label: string; colorClass: string; textClass: string; icon: keyof typeof Icons }> = {
   npc:              makePaletteConfig('npc'),
   location:         makePaletteConfig('location'),
   faction:          makePaletteConfig('faction'),
@@ -128,21 +140,26 @@ const ENTITY_CONFIG: Record<CommandPaletteEntityType, { label: string; colorClas
   // Derived from ENTITY_TYPE_CONFIG.scene (color: 'blue') like every other
   // entry — no more hardcoded literal here (finding #99).
   scene:            makePaletteConfig('scene'),
+  zone:             { ...makePaletteConfig('location'), label: 'Zone' },
   note:             makePaletteConfig('note'),
+  secret:           { ...makePaletteConfig('secret'), label: 'Lead' },
 };
 
 /**
  * Global cap on rendered entity results (roadmap N4). A broad query over a
  * large campaign (150+ NPCs, 80+ locations…) used to render every match as a
  * live option on every keystroke. Beyond this many matches the palette
- * renders the first N (in the usual type-grouped order) plus a
- * "N more — refine your search" row. Quick actions are never capped.
+ * renders N of them (those named by the words typed before those that mention
+ * them, in the usual type-grouped order) plus a "N more — refine your search"
+ * row. Quick actions are never capped.
  */
 export const MAX_ENTITY_RESULTS = 50;
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+const noop = () => {};
 
 function fuzzyMatch(haystack: string, needle: string): boolean {
   if (!needle) return true;
@@ -151,6 +168,10 @@ function fuzzyMatch(haystack: string, needle: string): boolean {
   // Simple substring match — fast enough for <500 entities, readable results
   return h.includes(n);
 }
+
+/** Whether an action goes by each word typed, or by how it begins, rather than only mentioning them in what it says of itself. */
+const isCalled = ({ label, words = '' }: ActionResult, typed: string): boolean =>
+  typed.split(/\s+/).every(word => fuzzyMatch(` ${label} ${words}`, ` ${word}`));
 
 function getEntityName(type: CommandPaletteEntityType, entity: NPC | Location | Faction | Item | Adventure | Article | SessionLog | Plot | PlayerCharacter | Note): string {
   if (type === 'player-character') {
@@ -386,13 +407,79 @@ const OverflowRow: React.FC<{ count: number }> = ({ count }) => (
   </div>
 );
 
-const COACH_ACTION = 'open-coach';
+/** The zones of a place, which are parts of it, not records: each is found by its own name and tags. */
+function zoneResults(place: Location): EntityResult[] {
+  return placeZones(place).map(zone => ({
+    type: 'zone',
+    id: `${place.id}/${zone.id}`,
+    name: zone.label,
+    subtitle: [place.name || 'Unnamed location', zone.tags.join(', ')].filter(Boolean).join(': '),
+    searchText: documentSearchText('zone', zone),
+    zone: { placeId: place.id, zoneId: zone.id },
+  }));
+}
+
+/** The result with the line that matched as its preview, when neither its name nor its usual preview holds the words typed. */
+function withMatchedLine(result: EntityResult, words: string): EntityResult {
+  if (!result.record || fuzzyMatch(result.name, words) || fuzzyMatch(result.subtitle ?? '', words)) return result;
+  const line = matchedLine(result.type, result.record, words);
+  return line ? { ...result, subtitle: line.label ? `${line.label}: ${line.text}` : line.text } : result;
+}
+
+/** The leads, each with who knows it and how it opens. */
+function leadResults(secrets: Secret[] | undefined, sessionLogs: SessionLog[], playerCharacters: PlayerCharacter[]): EntityResult[] {
+  if (!secrets?.length) return [];
+  const view = readSecrets({ secrets, sessionLogs, playerCharacters });
+  return view.items.map(lead => ({
+    type: 'secret',
+    id: lead.id,
+    name: lead.title || UNTITLED_LEAD,
+    subtitle: [whoKnowsLead(view, lead.id), snippet(lead.content)].filter(Boolean).join(' · '),
+    searchText: documentSearchText('secret', lead),
+    record: lead,
+  }));
+}
+
+/** When more match than are shown, the records named by the words typed come before those that only mention them. */
+function shownFirst(results: EntityResult[], words: string): EntityResult[] {
+  if (results.length <= MAX_ENTITY_RESULTS) return results;
+  const isNamed = (result: EntityResult) => fuzzyMatch(result.name, words);
+  const shown = new Set([...results.filter(isNamed), ...results.filter(result => !isNamed(result))].slice(0, MAX_ENTITY_RESULTS));
+  return results.filter(result => shown.has(result));
+}
+
+/** The results by kind, under each kind's heading, in the order they came. */
+function groupedByKind(entityResults: PaletteResult[]) {
+  const groups = new Map<ResultType, PaletteResult[]>();
+  for (const result of entityResults) {
+    if (result.kind !== 'entity') continue;
+    const { type } = result.data;
+    groups.set(type, [...(groups.get(type) ?? []), result]);
+  }
+  return [...groups].map(([type, results]) => ({ type, label: `${ENTITY_CONFIG[type].label}s`, results }));
+}
+
+/** What opens over the page, where the document has it. */
+const COACH_ACTION = { id: 'open-coach', label: 'Open DM Coach', description: 'AI-powered in-session assistance', icon: 'Coach' } as const;
+const OVER_THE_PAGE: ReadonlySet<string> = new Set([COACH_ACTION.id]);
+
+/** The pages a GM looks for by name, by the sidebar's own labels. The empty palette lists none of them. A plural is found by its singular too. */
+const TYPED_PAGES: (Pick<ActionResult, 'label' | 'description' | 'icon' | 'words'> & { view: string })[] = [
+  { view: 'bestiary', label: 'Bestiary', description: 'Creatures and their stat blocks', icon: 'NPCs', words: 'monsters creatures stat blocks statblocks beasts' },
+  { view: 'secrets', label: 'Leads & Lore', description: 'Clues, secrets and rumors, and who has learned them', icon: 'Lock', words: 'clues secrets rumors revelations' },
+  { view: 'notes', label: 'Campaign Notes', description: 'Your notes, and questions about past sessions', icon: 'Notes' },
+  { view: 'plots', label: 'Plots & Arcs', description: 'Storylines and their clocks', icon: 'Plot', words: 'storylines threads clocks' },
+  { view: 'lorebook', label: 'Lorebook', description: 'Lore articles, and a search of your records and books', icon: 'FileCode', words: 'articles history research books rules' },
+  { view: 'session-logs', label: 'Session Timeline', description: 'Past and planned sessions', icon: 'SessionLog', words: 'sessions session logs recaps' },
+  { view: 'player-characters', label: 'Party & Characters', description: 'The player characters', icon: 'PlayerCharacters', words: 'players pcs heroes character sheets' },
+  { view: 'setting', label: 'Setting Overview', description: 'The world your campaign is set in', icon: 'Setting', words: 'campaign settings' },
+];
 
 /** Whether a result leaves the page alone: the DM Coach opens over it, and the page already showing stays. */
 function staysHere(result: PaletteResult): boolean {
   if (result.kind !== 'action') return false;
   const { id, view } = result.data;
-  return id === COACH_ACTION || (view !== undefined && window.location.pathname.endsWith(`/${view}`));
+  return OVER_THE_PAGE.has(id) || (view !== undefined && window.location.pathname.endsWith(`/${view}`));
 }
 
 /** Opens a result. A screen with unsaved work under the palette asks first; the palette makes way for the question. */
@@ -431,6 +518,7 @@ function KeyHints() {
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
   isOpen,
   onClose,
+  initialQuery = '',
   npcs,
   locations,
   factions,
@@ -443,6 +531,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   // Runtime default: older prop spreads (e.g. test scaffolding) predate notes
   // support and may omit the list.
   notes = [],
+  secrets,
   recentItems,
   onSelectNpc,
   onSelectLocation,
@@ -455,6 +544,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onSelectPlayerCharacter,
   onSelectScene,
   onSelectNote,
+  onSelectSecret = noop,
   onNavigateTo,
   onOpenCoach,
 }) => {
@@ -466,14 +556,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   // Focus input when opened
   useEffect(() => {
     if (isOpen) {
-      setQuery('');
+      setQuery(initialQuery);
       setActiveIndex(0);
       // Small delay to ensure modal is rendered before focusing
       requestAnimationFrame(() => {
         inputRef.current?.focus();
       });
     }
-  }, [isOpen]);
+  }, [isOpen, initialQuery]);
 
   // Build action shortcuts (always available, shown when no query)
   const actions: ActionResult[] = useMemo(() => {
@@ -487,9 +577,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       go('factions', { id: 'browse-factions', label: 'Browse factions', description: 'Find or create groups' }),
       go('items', { id: 'browse-items', label: 'Browse items', description: 'Find or create items' }),
       go('adventures', { id: 'browse-adventures', label: 'Browse adventures', description: 'Find or create stories' }),
-      { id: COACH_ACTION, label: 'Open DM Coach', description: 'AI-powered in-session assistance', icon: 'Coach', onSelect: () => { onOpenCoach(); onClose(); } },
+      { ...COACH_ACTION, onSelect: () => { onOpenCoach(); onClose(); } },
       go('relationships', { id: 'view-relationships', label: 'World Graph', description: 'View entity relationship graph', icon: 'WorldGraph' }),
       go('combat', { id: 'view-combat', label: 'Combat Tracker', description: 'Open the combat tracker', icon: 'Combat' }),
+      ...TYPED_PAGES.map(({ view, ...page }) => go(view, { ...page, id: view, typedOnly: true })),
     ];
   }, [onNavigateTo, onOpenCoach, onClose]);
 
@@ -505,6 +596,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           name: getEntityName(type, entity),
           subtitle: getEntitySubtitle(type, entity),
           searchText: documentSearchText(type as DocumentSearchKind, entity),
+          record: entity,
         });
       }
     };
@@ -519,6 +611,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     push('plot', plots);
     push('player-character', playerCharacters);
     push('note', notes);
+    results.push(...leadResults(secrets, sessionLogs, playerCharacters));
 
     // Scenes are derived from adventures, not passed as a separate prop
     for (const adv of adventures) {
@@ -529,15 +622,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           name: scene.title,
           subtitle: `${adv.title} — ${scene.type}`,
           searchText: `${adv.title} ${documentSearchText('scene', scene)}`,
+          record: scene,
         });
       }
     }
 
-    return results;
-  }, [npcs, locations, factions, items, adventures, articles, sessionLogs, plots, playerCharacters, notes]);
+    return results.concat(locations.flatMap(zoneResults));
+  }, [npcs, locations, factions, items, adventures, articles, sessionLogs, plots, playerCharacters, notes, secrets]);
 
   // Filter results based on query
-  const { recentResults, entityResults, actionResults, hiddenEntityCount } = useMemo(() => {
+  const { recentResults, entityResults, actionResults, hiddenEntityCount, actionsFirst } = useMemo(() => {
     const trimmed = query.trim();
 
     if (!trimmed) {
@@ -557,8 +651,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         })
         .filter((r): r is PaletteResult => r !== null); // drop deleted entities
 
-      const actionResults: PaletteResult[] = actions.map(a => ({ kind: 'action' as const, data: a }));
-      return { recentResults, entityResults: [], actionResults, hiddenEntityCount: 0 };
+      const actionResults: PaletteResult[] = actions.filter(a => !a.typedOnly).map(a => ({ kind: 'action' as const, data: a }));
+      return { recentResults, entityResults: [], actionResults, hiddenEntityCount: 0, actionsFirst: false };
     }
 
     // With query: search entities + actions
@@ -568,21 +662,21 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
     // Global cap (N4): keep the DOM bounded however broad the query is.
     const hiddenEntityCount = Math.max(0, filteredEntities.length - MAX_ENTITY_RESULTS);
-    const entityResults: PaletteResult[] = filteredEntities
+    const entityResults: PaletteResult[] = shownFirst(filteredEntities, trimmed)
       .slice(0, MAX_ENTITY_RESULTS)
-      .map(e => ({ kind: 'entity' as const, data: e }));
+      .map(e => ({ kind: 'entity' as const, data: withMatchedLine(e, trimmed) }));
 
-    const filteredActions: PaletteResult[] = actions
-      .filter(a => fuzzyMatch(`${a.label} ${a.description || ''}`, trimmed))
-      .map(a => ({ kind: 'action' as const, data: a }));
+    const found = actions.filter(a => isCalled(a, trimmed) || fuzzyMatch(`${a.label} ${a.description || ''}`, trimmed));
+    // A page that goes by these words comes before records that only mention them, never before one named by them.
+    const actionsFirst = found.some(a => isCalled(a, trimmed)) && !filteredEntities.some(e => fuzzyMatch(e.name, trimmed));
 
-    return { recentResults: [], entityResults, actionResults: filteredActions, hiddenEntityCount };
+    return { recentResults: [], entityResults, actionResults: found.map(a => ({ kind: 'action' as const, data: a })), hiddenEntityCount, actionsFirst };
   }, [query, allEntities, recentItems, actions]);
 
   // Build flat list for keyboard navigation
   const flatResults = useMemo(() => {
-    return [...recentResults, ...entityResults, ...actionResults];
-  }, [recentResults, entityResults, actionResults]);
+    return actionsFirst ? [...actionResults, ...entityResults] : [...recentResults, ...entityResults, ...actionResults];
+  }, [recentResults, entityResults, actionResults, actionsFirst]);
 
   // Clamp activeIndex when result count changes
   useEffect(() => {
@@ -593,23 +687,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     if (result.kind === 'action') {
       result.data.onSelect();
     } else {
-      const { type, id } = result.data;
-      switch (type) {
-        case 'npc': onSelectNpc(id); break;
-        case 'location': onSelectLocation(id); break;
-        case 'faction': onSelectFaction(id); break;
-        case 'item': onSelectItem(id); break;
-        case 'adventure': onSelectAdventure(id); break;
-        case 'article': onSelectArticle(id); break;
-        case 'session-log': onSelectSessionLog(id); break;
-        case 'plot': onSelectPlot(id); break;
-        case 'player-character': onSelectPlayerCharacter(id); break;
-        case 'scene': onSelectScene(id); break;
-        case 'note': onSelectNote(id); break;
-      }
+      const { type, id, zone } = result.data;
+      const select: Record<ResultType, (recordId: string) => void> = {
+        npc: onSelectNpc, location: onSelectLocation, faction: onSelectFaction, item: onSelectItem,
+        adventure: onSelectAdventure, article: onSelectArticle, 'session-log': onSelectSessionLog, plot: onSelectPlot,
+        'player-character': onSelectPlayerCharacter, scene: onSelectScene, note: onSelectNote, secret: onSelectSecret,
+        zone: onSelectLocation,
+      };
+      if (zone) askForZone(zone.placeId, zone.zoneId);
+      select[type](zone?.placeId ?? id);
       onClose();
     }
-  }, [onSelectNpc, onSelectLocation, onSelectFaction, onSelectItem, onSelectAdventure, onSelectArticle, onSelectSessionLog, onSelectPlot, onSelectPlayerCharacter, onSelectScene, onSelectNote, onClose]);
+  }, [onSelectNpc, onSelectLocation, onSelectFaction, onSelectItem, onSelectAdventure, onSelectArticle, onSelectSessionLog, onSelectPlot, onSelectPlayerCharacter, onSelectScene, onSelectNote, onSelectSecret, onClose]);
   const handleSelect = useAskFirst(openResult, onClose);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
@@ -636,47 +725,24 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   }, [flatResults, activeIndex, handleSelect, onClose]);
 
   // Group entity results by type for display
-  const groupedEntityResults = useMemo(() => {
-    if (!entityResults.length) return [];
-    const groups: Record<string, PaletteResult[]> = {};
-    const order: string[] = [];
-    for (const result of entityResults) {
-      if (result.kind !== 'entity') continue;
-      const type = result.data.type;
-      if (!groups[type]) {
-        groups[type] = [];
-        order.push(type);
-      }
-      groups[type].push(result);
-    }
-    return order.map(type => ({
-      type: type as CommandPaletteEntityType,
-      label: ENTITY_CONFIG[type as CommandPaletteEntityType].label + 's',
-      results: groups[type],
-    }));
-  }, [entityResults]);
+  const groupedEntityResults = useMemo(() => groupedByKind(entityResults), [entityResults]);
 
   // Compute offsets for keyboard navigation across groups
   const groupOffsets = useMemo(() => {
-    const offsets: { label: string; results: PaletteResult[]; offset: number }[] = [];
+    const offsets: { label: string; results: PaletteResult[]; offset: number; notShown: number }[] = [];
     let cursor = 0;
+    const actionGroup = { label: 'Actions', results: actionResults, notShown: 0 };
+    const recordGroups = [{ label: 'Recent', results: recentResults }, ...groupedEntityResults]
+      .map((group, index, all) => ({ ...group, notShown: index === all.length - 1 ? hiddenEntityCount : 0 }));
 
-    if (recentResults.length > 0) {
-      offsets.push({ label: 'Recent', results: recentResults, offset: cursor });
-      cursor += recentResults.length;
-    }
-
-    for (const group of groupedEntityResults) {
-      offsets.push({ label: group.label, results: group.results, offset: cursor });
+    for (const group of actionsFirst ? [actionGroup, ...recordGroups] : [...recordGroups, actionGroup]) {
+      if (group.results.length === 0) continue;
+      offsets.push({ ...group, offset: cursor });
       cursor += group.results.length;
     }
 
-    if (actionResults.length > 0) {
-      offsets.push({ label: 'Actions', results: actionResults, offset: cursor });
-    }
-
     return offsets;
-  }, [recentResults, groupedEntityResults, actionResults]);
+  }, [recentResults, groupedEntityResults, actionResults, actionsFirst, hiddenEntityCount]);
 
   const isEmpty = flatResults.length === 0;
   const hasQuery = query.trim().length > 0;
@@ -715,8 +781,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             value={query}
             onChange={e => { setQuery(e.target.value); setActiveIndex(0); }}
             onKeyDown={handleKeyDown}
-            aria-label={"Search this campaign"}
-            placeholder={"Search this campaign..."}
+            aria-label="Search this campaign"
+            placeholder="Search this campaign..."
             className="flex-1 bg-transparent text-slate-100 placeholder-slate-500 text-base outline-hidden min-w-0"
             autoComplete="off"
             autoCorrect="off"
@@ -759,14 +825,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             </div>
           )}
 
-          {groupOffsets.map(({ label, results, offset }) => (
+          {groupOffsets.map(({ label, results, offset, notShown }) => (
             <React.Fragment key={label}>
-              {/* The overflow row sits after the last entity group, before
-                  Actions. role="presentation" keeps it out of the option
-                  list, so arrow-key navigation skips it. */}
-              {label === 'Actions' && hiddenEntityCount > 0 && (
-                <OverflowRow count={hiddenEntityCount} />
-              )}
               <ResultGroup
                 label={label}
                 results={results}
@@ -776,11 +836,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 onSelect={handleSelect}
                 onSetActive={setActiveIndex}
               />
+              {/* The overflow row follows the last entity group. role="presentation" keeps it
+                  out of the option list, so arrow-key navigation skips it. */}
+              {notShown > 0 && <OverflowRow count={notShown} />}
             </React.Fragment>
           ))}
-          {hiddenEntityCount > 0 && actionResults.length === 0 && (
-            <OverflowRow count={hiddenEntityCount} />
-          )}
         </div>
 
         {/* Footer hint */}

@@ -98,7 +98,10 @@ function prepUpToLeads(campaignId: string, withCast: boolean) {
 }
 
 beforeEach(seed);
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear(); // the wizard remembers Lazy prep here
+});
 
 describe('SessionPrepWizard — jotting a clue on Leads for tonight', () => {
   it('lists the clue under "For any scene" at once, keeps the step, and leaves the Strong Start and beats alone', () => {

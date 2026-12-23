@@ -119,7 +119,7 @@ export const NpcDashboard: React.FC<NpcDashboardProps> = ({
     else setInternalBestiaryOnly(next);
   };
   const listed = React.useMemo(() => (bestiaryOnly ? npcs.filter((npc) => npc.kind === 'creature') : npcs), [npcs, bestiaryOnly]);
-  const { filteredEntities: filteredNpcs, searchTerm, setSearchTerm } = useEntitySearch(listed, ['name', 'description', 'traits']);
+  const { filteredEntities: filteredNpcs, searchTerm, setSearchTerm } = useEntitySearch(listed, ['name', 'aliases', 'description', 'traits']);
   const incremental = useIncrementalList(filteredNpcs, { resetKey: searchTerm });
   const { getRovingProps } = useRovingTabIndex({
     direction: 'both', columns: { base: 1, md: 2, xl: 3 },

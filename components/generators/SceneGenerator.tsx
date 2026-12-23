@@ -19,6 +19,9 @@ interface SceneGeneratorProps {
   allNpcs?: NPC[];
   allLocations?: Location[];
   campaignContext?: string;
+  /** The words in "Your idea", when the page around the form keeps them. */
+  idea?: string;
+  onIdeaChange?: (words: string) => void;
 }
 
 const PROMPT_CHIPS = [
@@ -36,6 +39,8 @@ export const SceneGenerator: React.FC<SceneGeneratorProps> = ({
   allNpcs = [],
   allLocations = [],
   campaignContext,
+  idea,
+  onIdeaChange,
 }) => {
   const effectiveContext = useMemo(
     () => ensureSceneLinksContext(campaign, campaignContext),
@@ -65,6 +70,8 @@ export const SceneGenerator: React.FC<SceneGeneratorProps> = ({
       placeholder="e.g., A tense negotiation with a goblin chief"
       rows={5}
       promptChips={PROMPT_CHIPS}
+      idea={idea}
+      onIdeaChange={onIdeaChange}
       isMockMode={isMockMode}
       campaignContext={effectiveContext}
       generate={(prompt, signal) => generateScene(prompt, isMockMode, effectiveContext, signal)}

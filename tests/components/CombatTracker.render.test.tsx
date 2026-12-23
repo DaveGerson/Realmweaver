@@ -2,14 +2,16 @@
 /**
  * CombatTracker — structured combat essentials (roadmap X7 + L5 calculator):
  * AC display/edit, HP delta (damage/heal), condition chips with round
- * durations, and the encounter-difficulty readout.
+ * durations, and the encounter-difficulty readout. Taking someone out of the
+ * fight is one press, away from the row's More and Less, and can be undone.
  */
 import React, { useState } from 'react';
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, render, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Combatant, Encounter, NPC, PlayerCharacter } from '../../types/index';
 import { CombatTracker } from '../../components/tools/CombatTracker';
 import { ConfirmDialogProvider } from '../../hooks/useConfirmDialog';
+import { WAIT } from '../helpers/waits';
 
 const makeCombatant = (id: string, over: Partial<Combatant> = {}): Combatant => ({
     id,
@@ -191,8 +193,8 @@ describe('encounter difficulty readout', () => {
             makeCombatant('Goblin 3', { cr: '1/4' }),
         ]));
         const readout = screen.getByRole('region', { name: 'Encounter difficulty' });
-        expect(within(readout).getByTestId('encounter-difficulty-rating').textContent).toBe('Medium');
-        expect(readout.textContent).toContain('700');
+    expect(within(readout).getByTestId('encounter-difficulty-rating').textContent).toBe('Low');
+    expect(readout.textContent).toContain('350');
         expect(readout.textContent).toContain('4 PCs');
         // All PCs have levels → no fallback level input.
         expect(within(readout).queryByLabelText('Party level')).toBeNull();
@@ -201,16 +203,16 @@ describe('encounter difficulty readout', () => {
     it('uses the party size / level inputs when no PCs are in the fight', () => {
         renderTracker(encounterOf([makeCombatant('Ogre', { cr: '2' })]));
         const readout = screen.getByRole('region', { name: 'Encounter difficulty' });
-        // Default party: 4 × level 1 → deadly threshold 400, ogre = 450 XP.
-        expect(within(readout).getByTestId('encounter-difficulty-rating').textContent).toBe('Deadly');
+    // Default party: 4 × level 1 → High budget 400, ogre = 450 XP.
+    expect(within(readout).getByTestId('encounter-difficulty-rating').textContent).toBe('Beyond High');
 
         fireEvent.change(within(readout).getByLabelText('Party level'), { target: { value: '5' } });
-        expect(within(readout).getByTestId('encounter-difficulty-rating').textContent).toBe('Trivial');
+    expect(within(readout).getByTestId('encounter-difficulty-rating').textContent).toBe('Low');
 
         fireEvent.change(within(readout).getByLabelText('Party level'), { target: { value: '2' } });
         fireEvent.change(within(readout).getByLabelText('Party size'), { target: { value: '2' } });
-        // 2 × level 2: medium 200 / hard 300 / deadly 400; 450 × 1.5 (small party) = 675 → deadly
-        expect(within(readout).getByTestId('encounter-difficulty-rating').textContent).toBe('Deadly');
+    // 2 × level 2: Low 200, Moderate 300, High 400; the ogre alone is 450 XP.
+    expect(within(readout).getByTestId('encounter-difficulty-rating').textContent).toBe('Beyond High');
     });
 
     it('updates when a CR is typed on a combatant', () => {
@@ -231,8 +233,8 @@ describe("encounter difficulty readout: the party's side", () => {
     const rating = () => within(readout()).getByTestId('encounter-difficulty-rating').textContent;
     const foes = () => within(readout()).getByTestId('encounter-difficulty-foes').textContent;
     const leftOut = () => within(readout()).queryByTestId('encounter-difficulty-left-out')?.textContent ?? null;
-    // Default party of 4 at level 1 (deadly 400): both counted, 550 XP × 1.5 → Deadly.
-    expect(rating()).toBe('Deadly');
+    // Default party of 4 at level 1 (High 400): both counted, 550 XP.
+    expect(rating()).toBe('Beyond High');
     expect(foes()).toContain('Sentry (CR 1/2), Watchkeeper (CR 2)');
     expect(leftOut()).toBeNull();
 
@@ -240,8 +242,8 @@ describe("encounter difficulty readout: the party's side", () => {
     fireEvent.click(mark);
     expect(latest().combatants[1].ally).toBe(true);
     expect(mark.checked).toBe(true);
-    // Only the sentry: 100 XP, easy for four level-1 characters.
-    expect(rating()).toBe('Easy');
+    // Only the sentry: 100 XP, Low for four level-1 characters.
+    expect(rating()).toBe('Low');
     expect(foes()).toContain('Sentry (CR 1/2)');
     expect(foes()).not.toContain('Watchkeeper');
     expect(leftOut()).toContain('Watchkeeper');
@@ -259,6 +261,15 @@ describe("encounter difficulty readout: the party's side", () => {
     fireEvent.click(screen.getByLabelText("Party's side: Watchkeeper"));
     expect(latest().combatants[1].ally).toBeUndefined();
     expect(leftOut()).toBeNull();
+  });
+
+  it('names the foes it could not count', () => {
+    renderTracker(encounterOf([makeCombatant('Vesk', { cr: '2' }), makeCombatant('Thug'), makeCombatant('Mara', { type: 'npc', ally: true })]));
+    const uncounted = () => screen.queryByTestId('encounter-difficulty-uncounted')?.textContent ?? null;
+    expect(uncounted()).toContain('Thug');
+    expect(uncounted()).not.toMatch(/Vesk|Mara/);
+    fireEvent.change(screen.getByLabelText('Challenge rating for Thug'), { target: { value: '1/2' } });
+    expect(uncounted()).toBeNull();
   });
 
   it("offers the party's side mark on NPCs and monsters, not on player characters", () => {
@@ -293,6 +304,90 @@ describe('roster add', () => {
         expect(latest().combatants[0]).toMatchObject({ name: 'Captain Vex', hp: 58, maxHp: 58, ac: 16, cr: '3' });
         expect((screen.getByLabelText('Armor class for Captain Vex') as HTMLInputElement).value).toBe('16');
     });
+
+  it('says when a person has no HP on file, and adds them without inventing any', () => {
+    const { latest } = renderTracker(encounterOf([]), [{ id: 'n1', name: 'Old Pell', stats: '' } as NPC]);
+    fireEvent.click(screen.getByRole('button', { name: /add combatant/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roster' }));
+    fireEvent.click(screen.getByRole('button', { name: /old pell.*hp not on file/i }));
+    expect(latest().combatants[0]).toMatchObject({ npcId: 'n1', hp: 0, maxHp: 0 });
+  });
+});
+
+describe('taking someone out of the fight', () => {
+  const crowd = (...names: string[]) => encounterOf(names.map(name => makeCombatant(name)));
+  const row = (name: string) => screen.getByDisplayValue(name).closest('li') as HTMLElement;
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const names = (encounter: Encounter) => encounter.combatants.map(one => one.name);
+
+  it('keeps More and Less at the end of the row, so a second press there never removes anyone', () => {
+    const { updates } = renderTracker(crowd('Rat', 'Guard', 'Vesk', 'Pell'));
+    const lastOfNameLine = () => {
+      const fold = within(row('Vesk')).getByRole('button', { name: /^(More|Less) about Vesk$/ });
+      return fold.parentElement?.lastElementChild === fold;
+    };
+    expect(lastOfNameLine()).toBe(true);
+    press('More about Vesk');
+    expect(within(row('Vesk')).getByRole('button', { name: 'Remove Vesk' })).toBeTruthy();
+    expect(lastOfNameLine()).toBe(true);
+    expect(updates).toHaveLength(0);
+  });
+
+  it('puts them back where they were, in the fight as it is now', () => {
+    const guard = makeCombatant('Guard', { hp: 7, notes: 'limps', conditions: [{ name: 'Prone' }] });
+    const { latest } = renderTracker(encounterOf([makeCombatant('Rat'), guard, makeCombatant('Vesk')]));
+    press('Remove Guard');
+    expect(names(latest())).toEqual(['Rat', 'Vesk']);
+    fireEvent.change(screen.getByLabelText('HP change amount for Vesk'), { target: { value: '6' } });
+    press('Apply damage to Vesk');
+    press('Undo');
+    expect(names(latest())).toEqual(['Rat', 'Guard', 'Vesk']);
+    expect(latest().combatants[1]).toEqual(guard);
+    expect(latest().combatants[2].hp).toBe(14);
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('gives several back one at a time, the last one out first', () => {
+    const { latest } = renderTracker(crowd('Rat', 'Guard', 'Vesk'));
+    press('Remove Guard');
+    press('Remove Rat');
+    press('Undo');
+    expect(names(latest())).toEqual(['Rat', 'Vesk']);
+    press('Undo');
+    expect(names(latest())).toEqual(['Rat', 'Guard', 'Vesk']);
+  });
+
+  it('gives the turn back to whoever was up, unless the fight has moved on', () => {
+    const up = (encounter: Encounter) => encounter.combatants[encounter.turnIndex].name;
+    const { latest } = renderTracker(encounterOf([makeCombatant('Rat'), makeCombatant('Guard'), makeCombatant('Vesk')], { turnIndex: 1 }));
+    press('Remove Guard');
+    expect(up(latest())).toBe('Vesk');
+    press('Undo');
+    expect(up(latest())).toBe('Guard');
+    press('Remove Guard');
+    press('Next Turn');
+    expect(up(latest())).toBe('Rat');
+    press('Undo');
+    expect([up(latest()), latest().round]).toEqual(['Rat', 2]);
+  });
+
+  it('offers it for ten seconds, and never for a board that was reset', async () => {
+    vi.useFakeTimers();
+    try {
+      renderTracker(crowd('Rat', 'Guard'));
+      press('Remove Guard');
+      act(() => void vi.advanceTimersByTime(9_000));
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+      act(() => void vi.advanceTimersByTime(2_000));
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+    press('Remove Rat');
+    press('Reset');
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull(), WAIT);
+  });
 });
 
 describe('zones and tactics brief panel', () => {

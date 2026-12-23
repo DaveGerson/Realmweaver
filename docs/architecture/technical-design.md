@@ -78,8 +78,8 @@ Realmweaver/
 │   │                           #   ContinuityChecker, DmCoach, EvocationWizard, ExportModal,
 │   │                           #   SessionEndWizard, SessionPrepWizard, WorldSimulationWizard
 │   ├── characterLibrary/       # Characters across campaigns
-│   ├── tools/                  # Gameplay tools: CombatTracker, EncounterZonesPanel, PlannedFightBar, DiceRoller, SecretsTracker
-│   ├── visualizers/            # Data viz: RelationshipGraph (D3), PlotTimeline
+│   ├── tools/                  # Gameplay tools: CombatTracker (+ combat/), EncounterZonesPanel, DiceRoller, SecretsTracker
+│   ├── visualizers/            # Data viz: WorldGraphView (RelationshipGraph, D3; PlaceMap), PlotTimeline
 │   └── RealmChat/              # Floating chat widget (indigo accent only)
 │
 ├── services/                   # Business logic layer
@@ -982,6 +982,10 @@ exists in both; what is left out, and why, is in [session-parity.md](session-par
   a 5.5e build and stat block. `tests/fixtures/readerCases/` holds the cases both apps' readers must pass.
 - **Character import without AI.** `vite-plugin-sheet-reader.ts` serves `POST /api/sheets/ddb` (a public D&D Beyond
   character, by numeric id only) and `POST /api/sheets/pdf-pages` (`pdftotext`). Both use the AI proxy's local-request gate.
+- **A place's pictures are files.** `vite-plugin-pictures.ts` serves `POST /api/pictures` and `GET /api/pictures/<name>`
+  behind the same gate. A picture is named by the SHA-256 of its bytes, checked to be PNG, JPEG or WebP, at most 8 MB, and
+  kept in `~/.realmweaver/pictures` (or `REALMWEAVER_PICTURES_DIR`). The page makes it at most 3000px wide first, which
+  also drops a photo's location data. The campaign holds the link alone, so an export leaves the file behind and says so.
 - **Ending a session is one write.** `endSession(review)` saves the wrap-up and closes the session together, so a failure
   cannot leave a finished session without its recap.
 - **Copies start unplayed.** `startTable` and `copyModules` carry preparation and drop play. A new field that records play

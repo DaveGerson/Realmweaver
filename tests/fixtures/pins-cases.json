@@ -1,0 +1,427 @@
+{
+  "cases": [
+    {
+      "name": "a pin goes by the GM's name for it, else by the record's own",
+      "rows": [
+        {
+          "id": "a",
+          "label": " The  old keep ",
+          "x": 12.5,
+          "y": 40,
+          "target": {
+            "type": "location",
+            "id": "keep"
+          },
+          "playerLabel": " A ruin ",
+          "playersMaySee": true
+        },
+        {
+          "id": "b",
+          "label": "",
+          "x": 0,
+          "y": 100,
+          "target": {
+            "type": "npc",
+            "id": "mira"
+          },
+          "playersMaySee": false
+        },
+        {
+          "id": "c",
+          "label": "Here be wyverns",
+          "x": 70,
+          "y": 8,
+          "playersMaySee": false
+        }
+      ],
+      "names": [
+        {
+          "type": "location",
+          "id": "keep",
+          "name": "Saltmarsh Keep"
+        },
+        {
+          "type": "npc",
+          "id": "mira",
+          "name": "Mira Vell"
+        }
+      ],
+      "read": [
+        {
+          "id": "a",
+          "label": "The old keep",
+          "x": 12.5,
+          "y": 40,
+          "target": {
+            "type": "location",
+            "id": "keep"
+          },
+          "playerLabel": "A ruin",
+          "playersMaySee": true
+        },
+        {
+          "id": "b",
+          "label": "",
+          "x": 0,
+          "y": 100,
+          "target": {
+            "type": "npc",
+            "id": "mira"
+          },
+          "playersMaySee": false
+        },
+        {
+          "id": "c",
+          "label": "Here be wyverns",
+          "x": 70,
+          "y": 8,
+          "playersMaySee": false
+        }
+      ],
+      "called": [
+        "The old keep",
+        "Mira Vell",
+        "Here be wyverns"
+      ]
+    },
+    {
+      "name": "only a plain yes from the GM lets players see it",
+      "rows": [
+        {
+          "id": "a",
+          "label": "Mill",
+          "x": 1,
+          "y": 1
+        },
+        {
+          "id": "b",
+          "label": "Well",
+          "x": 2,
+          "y": 2,
+          "playersMaySee": "true"
+        },
+        {
+          "id": "c",
+          "label": "Barn",
+          "x": 3,
+          "y": 3,
+          "playersMaySee": 1
+        }
+      ],
+      "names": [],
+      "read": [
+        {
+          "id": "a",
+          "label": "Mill",
+          "x": 1,
+          "y": 1,
+          "playersMaySee": false
+        },
+        {
+          "id": "b",
+          "label": "Well",
+          "x": 2,
+          "y": 2,
+          "playersMaySee": false
+        },
+        {
+          "id": "c",
+          "label": "Barn",
+          "x": 3,
+          "y": 3,
+          "playersMaySee": false
+        }
+      ],
+      "called": [
+        "Mill",
+        "Well",
+        "Barn"
+      ]
+    },
+    {
+      "name": "one that marks something gone is called nothing, whatever the GM named it, and so is one nobody named",
+      "rows": [
+        {
+          "id": "a",
+          "label": "The lair",
+          "x": 1,
+          "y": 1,
+          "target": {
+            "type": "location",
+            "id": "gone"
+          },
+          "playersMaySee": false
+        },
+        {
+          "id": "b",
+          "label": "  ",
+          "x": 2,
+          "y": 2,
+          "playersMaySee": false
+        },
+        {
+          "id": "c",
+          "label": "",
+          "x": 3,
+          "y": 3,
+          "target": {
+            "type": "item",
+            "id": "sword"
+          },
+          "playersMaySee": false
+        },
+        {
+          "id": "d",
+          "label": "",
+          "x": 4,
+          "y": 4,
+          "target": {
+            "type": "npc",
+            "id": "sword"
+          },
+          "playersMaySee": false
+        }
+      ],
+      "names": [
+        {
+          "type": "item",
+          "id": "sword",
+          "name": " "
+        }
+      ],
+      "read": [
+        {
+          "id": "a",
+          "label": "The lair",
+          "x": 1,
+          "y": 1,
+          "target": {
+            "type": "location",
+            "id": "gone"
+          },
+          "playersMaySee": false
+        },
+        {
+          "id": "b",
+          "label": "",
+          "x": 2,
+          "y": 2,
+          "playersMaySee": false
+        },
+        {
+          "id": "c",
+          "label": "",
+          "x": 3,
+          "y": 3,
+          "target": {
+            "type": "item",
+            "id": "sword"
+          },
+          "playersMaySee": false
+        },
+        {
+          "id": "d",
+          "label": "",
+          "x": 4,
+          "y": 4,
+          "target": {
+            "type": "npc",
+            "id": "sword"
+          },
+          "playersMaySee": false
+        }
+      ],
+      "called": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "name": "a target of a kind this version does not know, or with no id, is none",
+      "rows": [
+        {
+          "id": "a",
+          "label": "Lamp",
+          "x": 1,
+          "y": 1,
+          "target": {
+            "type": "landmark",
+            "id": "lamp"
+          }
+        },
+        {
+          "id": "b",
+          "label": "Post",
+          "x": 2,
+          "y": 2,
+          "target": {
+            "type": "npc",
+            "id": " "
+          }
+        },
+        {
+          "id": "c",
+          "label": "Gate",
+          "x": 3,
+          "y": 3,
+          "target": "gate"
+        },
+        {
+          "id": "d",
+          "label": "Arch",
+          "x": 4,
+          "y": 4,
+          "target": {
+            "type": [
+              "npc"
+            ],
+            "id": "arch"
+          }
+        }
+      ],
+      "names": [],
+      "read": [
+        {
+          "id": "a",
+          "label": "Lamp",
+          "x": 1,
+          "y": 1,
+          "playersMaySee": false
+        },
+        {
+          "id": "b",
+          "label": "Post",
+          "x": 2,
+          "y": 2,
+          "playersMaySee": false
+        },
+        {
+          "id": "c",
+          "label": "Gate",
+          "x": 3,
+          "y": 3,
+          "playersMaySee": false
+        },
+        {
+          "id": "d",
+          "label": "Arch",
+          "x": 4,
+          "y": 4,
+          "playersMaySee": false
+        }
+      ],
+      "called": [
+        "Lamp",
+        "Post",
+        "Gate",
+        "Arch"
+      ]
+    },
+    {
+      "name": "a spot past an edge is at the edge",
+      "rows": [
+        {
+          "id": "a",
+          "label": "Reef",
+          "x": -4,
+          "y": 130.5
+        }
+      ],
+      "names": [],
+      "read": [
+        {
+          "id": "a",
+          "label": "Reef",
+          "x": 0,
+          "y": 100,
+          "playersMaySee": false
+        }
+      ],
+      "called": [
+        "Reef"
+      ]
+    },
+    {
+      "name": "rows that are not pins, and an id given twice",
+      "rows": [
+        null,
+        "a",
+        7,
+        [],
+        {
+          "label": "No id",
+          "x": 1,
+          "y": 1
+        },
+        {
+          "id": " ",
+          "label": "Blank id",
+          "x": 1,
+          "y": 1
+        },
+        {
+          "id": "a",
+          "label": "No spot",
+          "x": 1
+        },
+        {
+          "id": "b",
+          "label": "Words for a spot",
+          "x": "1",
+          "y": 1
+        },
+        {
+          "id": "c",
+          "label": "Yes for a spot",
+          "x": true,
+          "y": 1
+        },
+        {
+          "id": "d",
+          "label": 7,
+          "x": 1,
+          "y": 1
+        },
+        {
+          "id": "d",
+          "label": "Again",
+          "x": 2,
+          "y": 2
+        }
+      ],
+      "names": [],
+      "read": [
+        {
+          "id": "d",
+          "label": "",
+          "x": 1,
+          "y": 1,
+          "playersMaySee": false
+        }
+      ],
+      "called": [
+        null
+      ]
+    },
+    {
+      "name": "not a list",
+      "rows": {
+        "id": "a",
+        "x": 1,
+        "y": 1
+      },
+      "names": [],
+      "read": [],
+      "called": []
+    },
+    {
+      "name": "none",
+      "rows": null,
+      "names": [],
+      "read": [],
+      "called": []
+    }
+  ]
+}

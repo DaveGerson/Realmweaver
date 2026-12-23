@@ -6,6 +6,7 @@ import { CatalogueLine } from '../front/CatalogueLine';
 import { counted, sentenceStart } from '../front/countWords';
 import { TextSelect } from '../front/TextSelect';
 import { LIBRARY_SORT_OPTIONS, type LibrarySort } from '@/utils/lastOpened';
+import { dayWords } from '@/utils/sessionDates';
 import { campaignWords } from './campaignWords';
 import { useDeleteCampaignConfirm } from './useDeleteCampaignConfirm';
 import type { LibraryLayoutProps } from './useLibraryListing';
@@ -13,13 +14,15 @@ import type { LibraryLayoutProps } from './useLibraryListing';
 const PANEL = 'rounded-2xl border border-rw-rule bg-rw-plate/45 p-5 shadow-2xs @min-[60rem]:p-7';
 const MORE_ACTION = 'min-h-[44px] rounded-md px-2.5 hover:bg-rw-plate';
 
-/** "three sessions, the last on 12 Nov", or when it was last opened. */
+/** "three sessions, the last on 12 November", or when it was last opened. */
 function lastTouched(campaign: Campaign, openedAt?: number): string | null {
-  const { sessions, lastSession, opened } = campaignWords(campaign, openedAt);
+  const { sessions, lastDay, opened } = campaignWords(campaign, openedAt);
   if (sessions === 0) return opened;
   const count = counted(sessions, 'session');
-  if (!lastSession) return count;
-  return sessions === 1 ? `${count}, on ${lastSession}` : `${count}, the last on ${lastSession}`;
+  if (!lastDay) return count;
+  const thisYear = lastDay.startsWith(`${new Date().getFullYear()}-`);
+  const day = dayWords(lastDay, { day: 'numeric', month: 'long', ...(thisYear ? {} : { year: 'numeric' }) });
+  return sessions === 1 ? `${count}, on ${day}` : `${count}, the last on ${day}`;
 }
 
 interface CampaignLineProps {

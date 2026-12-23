@@ -351,10 +351,10 @@ export const Header: React.FC<HeaderProps> = ({
                 />
                 <ToolButton
                   onClick={onToggleCoach}
-                  ariaLabel="Toggle Session Weaver"
-                  title="Session Weaver"
+                  ariaLabel="Open or close DM Coach"
+                  title="DM Coach"
                   icon={<Icons.Coach className="w-4 h-4" />}
-                  label="Session Weaver"
+                  label="DM Coach"
                 />
               </div>
               {onShowShortcutsHelp && showKeyboardShortcuts && (
@@ -405,9 +405,9 @@ export const Header: React.FC<HeaderProps> = ({
                         {continuityIssueCount > 0 && <CountBubble count={continuityIssueCount} className="ml-auto" />}
                       </button>
                     )}
-                    <button type="button" role="menuitem" aria-label="Toggle Session Weaver" onClick={choose(onToggleCoach)} className={menuItemClasses}>
+                    <button type="button" role="menuitem" aria-label="Open or close DM Coach" onClick={choose(onToggleCoach)} className={menuItemClasses}>
                       <Icons.Coach className="w-4 h-4 text-slate-400" aria-hidden="true" />
-                      <span>Session Weaver</span>
+                      <span>DM Coach</span>
                     </button>
                     <Separator />
                     <button type="button" role="menuitem" onClick={choose(() => setSettingsOpen(true))} className={menuItemClasses}>

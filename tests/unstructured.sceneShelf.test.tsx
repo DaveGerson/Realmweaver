@@ -84,7 +84,6 @@ const renderMenu = (
             activeSceneId={activeSceneId}
             campaign={campaign}
             sessionLog={session}
-            previousSessionRecap={null}
             mobileTab="scenes"
             onSelectScene={h.onSelectScene}
             onAddScene={h.onAddScene}
@@ -185,7 +184,6 @@ describe('7. Legacy surface', () => {
                 activeSceneId={null}
                 campaign={campaign}
                 sessionLog={makeSession({ beats: [{ id: 'b1', title: 'A beat', isCompleted: false }] })}
-                previousSessionRecap={null}
                 mobileTab="scenes"
                 onSelectScene={() => {}}
             />

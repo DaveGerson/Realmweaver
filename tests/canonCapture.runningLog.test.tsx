@@ -4,11 +4,10 @@
  *
  * Monte Cook's improv-canon-capture posture: a MANUAL running-log note gets
  * a "Make this canon" action that opens the shared CanonCapturePicker and,
- * on Save, calls the matching campaignService.create* — for an NPC, linking
- * it to the active scene (resolved across ALL adventures, the way
- * QuickNpcGenerator does) or, with no active scene, putting it on the
- * Stage. Every create is followed by an auto-log line and a toast. Cancel
- * is a no-op: nothing is ever auto-promoted.
+ * on Save, calls the matching campaignService.create*. Every record gets one
+ * "created" line, tied to it: `bringIntoScene` writes an NPC's as it brings
+ * them into the scene, and the log writes the others'. A toast follows.
+ * Cancel is a no-op: nothing is ever auto-promoted.
  *
  * campaignService is mocked wholesale (as wp-e-app-shell.session-runner-a11y
  * does for the same component tree) so these assertions pin the exact
@@ -35,14 +34,12 @@ const h = vi.hoisted(() => {
     createLocation: vi.fn((_data: Record<string, unknown>) => 'new-loc-id'),
     createItem: vi.fn((_data: Record<string, unknown>) => 'new-item-id'),
     createNote: vi.fn((_data: Record<string, unknown>) => 'new-note-id'),
-    updateScene: vi.fn((_adventureId: string, _sceneId: string, _data: Record<string, unknown>) => {}),
-    addNpcToStage: vi.fn((_npcId: string) => true),
-    addAutoEvent: vi.fn((_type: string, _content: string) => true),
+    bringIntoScene: vi.fn((_npcId: string, _met: boolean) => {}),
     addSessionRunnerNote: vi.fn(),
     deleteSessionNote: vi.fn(),
     toggleNoteImportance: vi.fn(),
     updateSessionNoteContent: vi.fn(),
-    getActiveCampaign: vi.fn(),
+    tagSessionNote: vi.fn(),
     getState: vi.fn(() => mockState),
   };
 });
@@ -53,14 +50,12 @@ vi.mock('@/services/campaignService', () => ({
     createLocation: h.createLocation,
     createItem: h.createItem,
     createNote: h.createNote,
-    updateScene: h.updateScene,
-    addNpcToStage: h.addNpcToStage,
-    addAutoEvent: h.addAutoEvent,
+    bringIntoScene: h.bringIntoScene,
     addSessionRunnerNote: h.addSessionRunnerNote,
     deleteSessionNote: h.deleteSessionNote,
     toggleNoteImportance: h.toggleNoteImportance,
     updateSessionNoteContent: h.updateSessionNoteContent,
-    getActiveCampaign: h.getActiveCampaign,
+    tagSessionNote: h.tagSessionNote,
     getState: h.getState,
   },
 }));
@@ -73,6 +68,8 @@ afterEach(() => {
 });
 
 const MANUAL_NOTE_CONTENT = 'Borin, the one-eyed innkeeper, mentions a hidden door.';
+
+const CAMPAIGN = { id: 'camp-1', npcs: [], locations: [], items: [], notes: [] } as unknown as Campaign;
 
 function makeSessionLog(): SessionLog {
   return {
@@ -98,7 +95,7 @@ function makeSessionLog(): SessionLog {
 function renderLog() {
   return render(
     <ToastProvider>
-      <RunningLog sessionLog={makeSessionLog()} mobileTab="active" />
+      <RunningLog campaign={CAMPAIGN} sessionLog={makeSessionLog()} mobileTab="active" />
     </ToastProvider>
   );
 }
@@ -113,16 +110,7 @@ describe('RunningLog — Make this canon', () => {
     expect(screen.getAllByRole('button', { name: 'Make this canon' })).toHaveLength(1);
   });
 
-  it('creates an NPC and links it to the active scene, resolved across all adventures', () => {
-    h.getActiveCampaign.mockReturnValue({
-      id: 'camp-1',
-      activeSceneId: 'scene-1',
-      adventures: [
-        { id: 'adv-other', scenes: [{ id: 'scene-elsewhere', npcIds: [] }] },
-        { id: 'adv-1', scenes: [{ id: 'scene-1', npcIds: ['npc-existing'] }] },
-      ],
-    } as unknown as Campaign);
-
+  it('creates an NPC, ties the note to them, and brings them into the scene, which writes their line', () => {
     renderLog();
     openPicker();
     // Default kind is already "New NPC" — save immediately.
@@ -134,32 +122,28 @@ describe('RunningLog — Make this canon', () => {
     expect(payload.description).toBe('the one-eyed innkeeper, mentions a hidden door.');
     expect(payload).not.toHaveProperty('id');
 
-    expect(h.updateScene).toHaveBeenCalledWith('adv-1', 'scene-1', { npcIds: ['npc-existing', 'new-npc-id'] });
-    expect(h.addNpcToStage).not.toHaveBeenCalled();
-    expect(h.addAutoEvent).toHaveBeenCalledWith('npc-created', 'NPC created: Borin');
+    expect(h.tagSessionNote.mock.calls).toEqual([['note-1', 'new-npc-id']]);
+    // Nothing says the party met them until the GM ticks it.
+    expect(h.bringIntoScene.mock.calls).toEqual([['new-npc-id', false]]);
+    expect(h.addSessionRunnerNote).not.toHaveBeenCalled();
 
     // The picker closes after a successful save.
     expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 
-  it('puts the NPC on the Stage instead when no scene is active', () => {
-    h.getActiveCampaign.mockReturnValue({
-      id: 'camp-1',
-      activeSceneId: undefined,
-      adventures: [],
-    } as unknown as Campaign);
-
+  it('says the party met them when the GM ticks it, and asks that only of an NPC', () => {
     renderLog();
     openPicker();
+    const asked = () => screen.queryByRole('checkbox', { name: 'The party met them in this session' });
+    fireEvent.click(screen.getByRole('radio', { name: 'New Item' }));
+    expect(asked()).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'New NPC' }));
+    fireEvent.click(asked()!);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-
-    expect(h.createNpc).toHaveBeenCalledTimes(1);
-    expect(h.updateScene).not.toHaveBeenCalled();
-    expect(h.addNpcToStage).toHaveBeenCalledWith('new-npc-id');
-    expect(h.addAutoEvent).toHaveBeenCalledWith('npc-created', 'NPC created: Borin');
+    expect(h.bringIntoScene.mock.calls).toEqual([['new-npc-id', true]]);
   });
 
-  it('creates a Location with an entity-created auto-log line and no scene/Stage calls', () => {
+  it('creates a Location with one entity-created line tied to it, and brings nobody into the scene', () => {
     renderLog();
     openPicker();
     fireEvent.click(screen.getByRole('radio', { name: 'New Location' }));
@@ -169,22 +153,21 @@ describe('RunningLog — Make this canon', () => {
     const [payload] = h.createLocation.mock.calls[0];
     expect(payload.name).toBe('Borin');
     expect(payload).not.toHaveProperty('id');
-    expect(h.updateScene).not.toHaveBeenCalled();
-    expect(h.addNpcToStage).not.toHaveBeenCalled();
-    expect(h.getActiveCampaign).not.toHaveBeenCalled();
+    expect(h.bringIntoScene).not.toHaveBeenCalled();
     // An AUTO entry, never `manual` — a manual note would be offered
     // "Make this canon" again, and a promotion record must not be re-promotable.
-    expect(h.addAutoEvent).toHaveBeenCalledWith('entity-created', 'Location created: Borin');
+    expect(h.addSessionRunnerNote.mock.calls).toEqual([['Location created: Borin', ['new-loc-id'], 'entity-created']]);
+    expect(h.tagSessionNote.mock.calls).toEqual([['note-1', 'new-loc-id']]);
   });
 
-  it('creates an Item with an entity-created auto-log line', () => {
+  it('creates an Item with one entity-created line tied to it', () => {
     renderLog();
     openPicker();
     fireEvent.click(screen.getByRole('radio', { name: 'New Item' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(h.createItem).toHaveBeenCalledTimes(1);
-    expect(h.addAutoEvent).toHaveBeenCalledWith('entity-created', 'Item created: Borin');
+    expect(h.addSessionRunnerNote.mock.calls).toEqual([['Item created: Borin', ['new-item-id'], 'entity-created']]);
   });
 
   it('creates a Note that keeps the full note text, tagged Canon', () => {
@@ -196,7 +179,7 @@ describe('RunningLog — Make this canon', () => {
     expect(h.createNote).toHaveBeenCalledTimes(1);
     const [payload] = h.createNote.mock.calls[0];
     expect(payload).toEqual({ title: 'Borin', content: MANUAL_NOTE_CONTENT, tags: ['Canon'] });
-    expect(h.addAutoEvent).toHaveBeenCalledWith('entity-created', 'Note created: Borin');
+    expect(h.addSessionRunnerNote.mock.calls).toEqual([['Note created: Borin', ['new-note-id'], 'entity-created']]);
   });
 
   it('Cancel is a no-op — nothing is created, nothing is logged', () => {
@@ -208,13 +191,12 @@ describe('RunningLog — Make this canon', () => {
     expect(h.createLocation).not.toHaveBeenCalled();
     expect(h.createItem).not.toHaveBeenCalled();
     expect(h.createNote).not.toHaveBeenCalled();
-    expect(h.addAutoEvent).not.toHaveBeenCalled();
-    expect(h.getActiveCampaign).not.toHaveBeenCalled();
+    expect(h.bringIntoScene).not.toHaveBeenCalled();
+    expect(h.addSessionRunnerNote).not.toHaveBeenCalled();
     expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 
   it('lets the DM edit the suggested name before saving', () => {
-    h.getActiveCampaign.mockReturnValue({ id: 'camp-1', activeSceneId: undefined, adventures: [] } as unknown as Campaign);
     renderLog();
     openPicker();
     fireEvent.change(screen.getByLabelText('Canon entity name'), { target: { value: 'Old One-Eyed Borin' } });
@@ -222,6 +204,5 @@ describe('RunningLog — Make this canon', () => {
 
     const [payload] = h.createNpc.mock.calls[0];
     expect(payload.name).toBe('Old One-Eyed Borin');
-    expect(h.addAutoEvent).toHaveBeenCalledWith('npc-created', 'NPC created: Old One-Eyed Borin');
   });
 });

@@ -1,6 +1,7 @@
 /** The zones, tactics brief and prepared plan on a fight in the combat tracker. */
 
 import type { Combatant, Encounter, EncounterPlan, Zone } from '@/types/index';
+import { withoutZone } from './placeZones';
 
 export const UNASSIGNED_ZONE_ID = '__unassigned__';
 
@@ -79,9 +80,9 @@ export function addZoneToEncounter(encounter: Encounter, label: string, seen = t
   return { ...encounter, combatants: safeCombatants(encounter), zones: [...zones, nextZone] };
 }
 
-/** Remove a Zone from an Encounter and clear `zoneId` on any combatant assigned to it. */
+/** Remove a Zone from an Encounter, with every way to it, and clear `zoneId` on any combatant assigned to it. */
 export function removeZoneFromEncounter(encounter: Encounter, zoneId: string): Encounter {
-  const zones = safeZones(encounter).filter((z) => z.id !== zoneId);
+  const zones = withoutZone(safeZones(encounter), zoneId);
   const combatants = safeCombatants(encounter).map((c) =>
     c.zoneId === zoneId ? { ...c, zoneId: undefined } : c,
   );

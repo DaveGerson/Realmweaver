@@ -1,29 +1,29 @@
 
 import React, { useState, useMemo, useCallback, useEffect, useRef, Suspense } from 'react';
-import type { Campaign, Scene, SessionLog, NPC, Combatant, CombatantType, Encounter, PlotSessionStatus, SessionStage, Beat } from '@/types';
+import type { Campaign, Scene, SessionLog, NPC, PlotSessionStatus, SessionStage, Beat } from '@/types';
 import { Icons } from '@/components/common/Icons';
 import { Button } from '@/components/common/Button';
 import { twMerge } from 'tailwind-merge';
 import { campaignService } from '@/services/campaignService';
-import { CombatTracker } from '@/components/tools/CombatTracker';
-import { PlannedFightBar } from '@/components/tools/PlannedFightBar';
-import { buildCombatant, combatantDataFromNpc } from '@/utils/combatants';
 import { DialogShell } from '@/components/common/DialogShell';
 import { DialogPanel, DialogHeader, DialogBody, DialogFooter } from '@/components/common/DialogFrame';
-import { inputBaseClasses } from '@/components/common/Textarea';
 // Lazy-loaded — only bundled when the session end flow is triggered
 const SessionEndWizard = React.lazy(() => import('@/components/dialogs/SessionEndWizard').then(m => ({ default: m.SessionEndWizard })));
-import { estimatePcHp, createDefaultLocation } from '@/utils/entityUtils';
+import { createDefaultLocation, createDefaultNpc } from '@/utils/entityUtils';
 import { isFeatureVisible } from '@/utils/dmStyleUtils';
-import { resolveSceneById, countPcSpotlightInSession } from '@/utils/storyDerivations';
+import { getLastRecappedSession, resolveSceneById, countPcSpotlightInSession } from '@/utils/storyDerivations';
 import type { QuickCardEntityType } from '@/components/common/EntityQuickCard';
 import { SceneListPanel } from './session/SceneListPanel';
 import type { SpotlightTonightEntry } from './session/SceneListPanel';
 import { ActiveScenePanel } from './session/ActiveScenePanel';
+import { CombatDrawer } from './session/CombatDrawer';
+import { PreparedFightPanel } from './session/PreparedFightPanel';
+import { useSessionFight } from './session/useSessionFight';
 import { QuickToolsPanel } from './session/QuickToolsPanel';
 import { RunningLog } from './session/RunningLog';
-import { newId } from '@/utils/newId';
+import { WorldResearchView } from './session/WorldResearchView';
 import { linkedPlotIds, sessionPlotIds } from '@/utils/sessionPlots';
+import { expectedTonight, notShownInScene, peopleHere, sceneCastHere, sceneRoster } from '@/utils/sessionRoster';
 
 /** A session log written before the Stage existed reads as an empty Stage. */
 const EMPTY_STAGE: SessionStage = { npcIds: [] };
@@ -44,191 +44,7 @@ function buildStageSummary(
     return parts.length > 0 ? parts.join(' ') : undefined;
 }
 
-function handleQuickMenuKeyDown(
-    e: React.KeyboardEvent<HTMLDivElement>,
-    closeMenu: () => void
-): void {
-    if (e.key === 'Escape') {
-        e.preventDefault();
-        closeMenu();
-        return;
-    }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    e.preventDefault();
-    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
-    if (items.length === 0) return;
-    const currentIdx = items.indexOf(document.activeElement as HTMLElement);
-    const nextIdx =
-        currentIdx < 0
-            ? e.key === 'ArrowDown'
-                ? 0
-                : items.length - 1
-            : (currentIdx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-    items[nextIdx]?.focus();
-}
-
-export interface WorldResearchViewProps {
-    campaign: Campaign;
-    presentLocationName?: string | null;
-    presentNpcs?: NPC[];
-    onNavigate?: (entityType: QuickCardEntityType, entityId: string) => void;
-}
-
-export const WorldResearchView: React.FC<WorldResearchViewProps> = ({
-    campaign,
-    presentLocationName,
-    presentNpcs = [],
-    onNavigate,
-}) => {
-    const [query, setQuery] = useState('');
-
-    const loreEntries = useMemo(() => {
-        const items: { id: string; type: QuickCardEntityType; entityId: string; kind: string; title: string; summary: string }[] = [];
-        for (const article of campaign.articles ?? []) {
-            items.push({
-                id: `article:${article.id}`,
-                type: 'article',
-                entityId: article.id,
-                kind: 'Lore Article',
-                title: article.title,
-                summary: article.content || '',
-            });
-        }
-        for (const faction of campaign.factions ?? []) {
-            items.push({
-                id: `faction:${faction.id}`,
-                type: 'faction',
-                entityId: faction.id,
-                kind: 'Faction',
-                title: faction.name,
-                summary: [faction.description, faction.goals].filter(Boolean).join(' · '),
-            });
-        }
-        for (const npc of campaign.npcs ?? []) {
-            items.push({
-                id: `npc:${npc.id}`,
-                type: 'npc',
-                entityId: npc.id,
-                kind: 'NPC',
-                title: npc.name,
-                summary: [npc.description, npc.motivations, npc.traits].filter(Boolean).join(' · '),
-            });
-        }
-        for (const loc of campaign.locations ?? []) {
-            items.push({
-                id: `location:${loc.id}`,
-                type: 'location',
-                entityId: loc.id,
-                kind: 'Location',
-                title: loc.name,
-                summary: loc.description || '',
-            });
-        }
-        for (const item of campaign.items ?? []) {
-            items.push({
-                id: `item:${item.id}`,
-                type: 'item',
-                entityId: item.id,
-                kind: 'Item',
-                title: item.name,
-                summary: [item.description, item.properties].filter(Boolean).join(' · '),
-            });
-        }
-        return items;
-    }, [campaign.articles, campaign.factions, campaign.npcs, campaign.locations, campaign.items]);
-
-    const filteredEntries = useMemo(() => {
-        const q = query.trim().toLowerCase();
-        if (!q) return loreEntries.slice(0, 8);
-        return loreEntries
-            .filter(entry => entry.title.toLowerCase().includes(q) || entry.summary.toLowerCase().includes(q) || entry.kind.toLowerCase().includes(q))
-            .slice(0, 12);
-    }, [loreEntries, query]);
-
-    const quickPrompts = useMemo(() => {
-        const chips: string[] = [];
-        if (presentLocationName) chips.push(presentLocationName);
-        for (const npc of presentNpcs.slice(0, 4)) {
-            if (npc.name && !chips.includes(npc.name)) chips.push(npc.name);
-        }
-        return chips;
-    }, [presentLocationName, presentNpcs]);
-
-    return (
-        <section aria-label="Lore Research" className="space-y-4">
-            <div className="space-y-2">
-                <label className="block text-xs font-semibold uppercase tracking-[0.16em] text-amber-300/90" htmlFor="session-lore-search">
-                    Search campaign lore
-                </label>
-                <div className="relative">
-                    <Icons.Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-                    <input
-                        id="session-lore-search"
-                        type="search"
-                        value={query}
-                        onChange={e => setQuery(e.target.value)}
-                        placeholder="Search NPCs, places, factions, lore articles…"
-                        aria-label="Search campaign lore"
-                        className={twMerge(inputBaseClasses, 'w-full pl-9 pr-3 py-2 text-sm')}
-                    />
-                </div>
-                {quickPrompts.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                        <span className="text-xs text-slate-400">On stage:</span>
-                        {quickPrompts.map(label => (
-                            <Button
-                                key={label}
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setQuery(label)}
-                                className="h-7 px-2.5 text-xs text-amber-200 hover:text-amber-100"
-                            >
-                                {label}
-                            </Button>
-                        ))}
-                    </div>
-                )}
-            </div>
-
-            {filteredEntries.length > 0 ? (
-                <ul className="space-y-2" aria-label="Campaign lore matches">
-                    {filteredEntries.map(entry => (
-                        <li key={entry.id} className="rounded-xl border border-white/[0.08] bg-slate-800/60 p-3 space-y-1">
-                            <div className="flex items-center justify-between gap-2">
-                                <h4 className="font-serif text-base font-semibold text-amber-100">
-                                    {onNavigate ? (
-                                        <button
-                                            type="button"
-                                            onClick={() => onNavigate(entry.type, entry.entityId)}
-                                            className="rounded text-left underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-amber-400/60"
-                                        >
-                                            {entry.title}
-                                        </button>
-                                    ) : entry.title}
-                                </h4>
-                                <span className="rounded-full border border-white/10 bg-slate-900/70 px-2 py-0.5 text-[11px] font-medium text-slate-300">
-                                    {entry.kind}
-                                </span>
-                            </div>
-                            {entry.summary && (
-                                <p className="text-sm text-slate-300 leading-relaxed line-clamp-3">{entry.summary}</p>
-                            )}
-                        </li>
-                    ))}
-                </ul>
-            ) : (
-                <p className="text-sm italic text-slate-400">
-                    {query.trim() ? `No campaign entries match "${query.trim()}".` : 'No lore entries written in this campaign yet.'}
-                </p>
-            )}
-
-        </section>
-    );
-};
-
 interface SessionRunnerProps {
-    canRecordDiscovery?: boolean;
     campaign: Campaign;
     sessionLog: SessionLog;
     isMockMode: boolean;
@@ -242,7 +58,6 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
     sessionLog,
     isMockMode,
     onEndSession,
-    canRecordDiscovery = true,
     onOpenCoach,
     onNavigate,
 }) => {
@@ -287,52 +102,8 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
 
     // Top-level UI state
     const [showEndWizard, setShowEndWizard] = useState(false);
-    const [showCombatPanel, setShowCombatPanel] = useState(false);
     const [showLoreDrawer, setShowLoreDrawer] = useState(false);
     const [mobileTab, setMobileTab] = useState<'scenes' | 'active' | 'tools'>('active');
-    const [fabOpen, setFabOpen] = useState(false);
-    const fabMenuRef = useRef<HTMLDivElement>(null);
-    const fabButtonRef = useRef<HTMLButtonElement>(null);
-
-    // Finding #57: the FAB menu's arrow-key/Escape handler lives on the menu
-    // <div> itself, so it only fires once focus is already inside the menu.
-    // Nothing moved focus there on open — mirror Header's requestAnimationFrame
-    // pattern here, and return focus to the FAB button when the menu closes.
-    useEffect(() => {
-        if (!fabOpen) return;
-        const frame = requestAnimationFrame(() => {
-            const first = fabMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
-            first?.focus();
-        });
-        return () => {
-            cancelAnimationFrame(frame);
-            fabButtonRef.current?.focus();
-        };
-    }, [fabOpen]);
-
-    // Finding #56: the Combat Tracker slide-out is a full modal but had no
-    // Escape handling. DialogShell's own Escape handler only fires when the
-    // event bubbles up through its own subtree; a document-level listener
-    // (mirroring DmCoach's pattern) also catches an Escape dispatched
-    // directly at `document`.
-    //
-    // Verifier follow-up: this listener fired for ANY Escape while
-    // showCombatPanel was true, with no defaultPrevented check — bypassing
-    // DialogShell's own cross-package guard (a child that already consumed
-    // Escape marks it defaultPrevented, and the dialog must stay open) and
-    // closing the combat panel out from under a modal opened on top of it
-    // (e.g. Escape dismissing the SessionEndWizard would also close the
-    // combat tracker underneath). Guard it the same way DialogShell does.
-    useEffect(() => {
-        if (!showCombatPanel) return;
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape') return;
-            if (e.defaultPrevented) return;
-            setShowCombatPanel(false);
-        };
-        document.addEventListener('keydown', handleKeyDown);
-        return () => document.removeEventListener('keydown', handleKeyDown);
-    }, [showCombatPanel]);
 
     // Plot session status tracking (persisted on sessionLog)
     const plotSessionStatus = sessionLog.plotProgressions || {};
@@ -369,25 +140,24 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
             ? activeSceneResolved.adventure.title
             : null;
 
-    // Finding #26: the prep wizard's step-3 curation is persisted as
-    // plannedNpcIds / plannedLocationIds on the session log. When present
-    // (arrays — an empty one is a deliberate all-removed curation) they are
-    // the session cast and win over the scene-linked sets; logs created
-    // before these fields existed leave them undefined and keep the pure
-    // scene-derived behavior.
-    const activeSceneLocation = useMemo(() => {
-        if (!activeScene?.locationId) return null;
-        if (sessionLog.plannedLocationIds && !sessionLog.plannedLocationIds.includes(activeScene.locationId)) return null;
-        return campaign.locations.find(l => l.id === activeScene.locationId) || null;
-    }, [activeScene, campaign.locations, sessionLog.plannedLocationIds]);
-
-    const activeSceneNpcs = useMemo(() => {
-        if (!activeScene) return [];
-        const castIds = sessionLog.plannedNpcIds ?? activeScene.npcIds;
-        return castIds
-            .map(id => campaign.npcs.find(n => n.id === id))
-            .filter((n): n is NPC => !!n);
-    }, [activeScene, campaign.npcs, sessionLog.plannedNpcIds]);
+  // The scene's own people and place, less anyone taken out of tonight in prep or made up in it and not
+  // met yet. The Stage's pickers offer whoever that leaves out first, then whoever is planned but in no scene.
+  const activeSceneRoster = useMemo(
+    () => activeScene && { ...sceneRoster(sessionLog, activeScene), npcIds: sceneCastHere(campaign, sessionLog, activeScene) },
+    [activeScene, campaign, sessionLog],
+  );
+  const leftOut = useMemo(() => notShownInScene(campaign, sessionLog, activeScene), [campaign, sessionLog, activeScene]);
+  const expected = useMemo(() => expectedTonight(campaign, sessionLog), [campaign, sessionLog]);
+  const activeSceneLocation = useMemo(
+    () => campaign.locations.find(l => l.id === activeSceneRoster?.locationId) ?? null,
+    [activeSceneRoster, campaign.locations],
+  );
+  const activeSceneNpcs = useMemo(
+    () => (activeSceneRoster?.npcIds ?? [])
+      .map(id => campaign.npcs.find(n => n.id === id))
+      .filter((n): n is NPC => !!n),
+    [activeSceneRoster, campaign.npcs],
+  );
 
     // --- The Stage (unstructured play) ---
     // The live where/who/what of the table, layered over the scene: the
@@ -406,16 +176,7 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
         [campaign.npcs, stage.npcIds]
     );
 
-    const presentNpcs = useMemo(() => {
-        const seen = new Set<string>();
-        const out: NPC[] = [];
-        for (const npc of [...activeSceneNpcs, ...stageNpcs]) {
-            if (seen.has(npc.id)) continue;
-            seen.add(npc.id);
-            out.push(npc);
-        }
-        return out;
-    }, [activeSceneNpcs, stageNpcs]);
+  const presentNpcs = useMemo(() => peopleHere(campaign, sessionLog, activeScene), [campaign, sessionLog, activeScene]);
 
     const presentNpcIds = useMemo(() => presentNpcs.map(n => n.id), [presentNpcs]);
 
@@ -478,12 +239,7 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
   );
   const activePlotsFromCampaign = activePlotIds.length > 0 && linkedPlotIds(sessionLog, campaign.plots).length === 0;
 
-    const previousSession = useMemo(() => {
-        const completed = campaign.sessionLogs
-            .filter(s => s.status === 'completed')
-            .sort((a, b) => new Date(b.sessionDate).getTime() - new Date(a.sessionDate).getTime());
-        return completed[0] || null;
-    }, [campaign.sessionLogs]);
+  const previousSession = useMemo(() => getLastRecappedSession(campaign), [campaign]);
 
     // --- Handlers ---
 
@@ -525,16 +281,23 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
         campaignService.addNpcToStage(npcId);
     }, []);
 
-    const handleRemoveNpcFromStage = useCallback((npcId: string) => {
-        campaignService.removeNpcFromStage(npcId);
-    }, []);
+  const handleNameNpc = useCallback((name: string) => {
+    const { id: _unusedId, ...defaults } = createDefaultNpc();
+    void _unusedId;
+    campaignService.bringIntoScene(campaignService.createNpc({ ...defaults, name }));
+  }, []);
+
+  const handleRemoveNpcFromStage = useCallback((npcId: string) => {
+    campaignService.removeNpcFromStage(npcId);
+  }, []);
 
     const handleSetStageFocus = useCallback((focus: string) => {
         campaignService.setStageFocus(focus);
     }, []);
 
     // Improv becomes canon: a place typed at the table turns into a Location
-    // the party can come back to, and the Stage now points at it.
+  // the party can come back to, and the Stage now points at it. What is happening there is
+  // tonight's moment and stays on the Stage and in the log.
     const handleSaveFreeformPlace = useCallback(() => {
         const place = stage.place?.trim();
         if (!place) return;
@@ -543,16 +306,9 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
         const locationId = campaignService.createLocation({
             ...defaults,
             name: place,
-            description: stage.focus?.trim() ?? '',
         });
         campaignService.setStageLocation(locationId);
-    }, [stage.place, stage.focus]);
-
-    // A Quick NPC made with no scene active walks straight onto the Stage;
-    // with a scene active the generator already linked them to the scene.
-    const handleNpcCreated = useCallback((npcId: string) => {
-        if (!activeScene) campaignService.addNpcToStage(npcId);
-    }, [activeScene]);
+  }, [stage.place]);
 
     const handleTickPlotClock = useCallback((plotId: string) => {
         campaignService.tickPlotClock(plotId);
@@ -562,57 +318,7 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
         setShowEndWizard(true);
     };
 
-    const handleOpenCombat = useCallback(() => {
-        const encounter = campaign.activeEncounter;
-        if (!encounter || encounter.combatants.length === 0) {
-            const autoCombatants: Combatant[] = [
-        // The tracker's own reading of a person or creature: stat block first, then the stats text.
-        ...presentNpcs.map(npc => ({ ...buildCombatant(combatantDataFromNpc(npc)), notes: npc.traits || '' })),
-                ...(campaign.playerCharacters || []).map(pc => {
-                    const pcHp = estimatePcHp(pc);
-                    return {
-                        id: newId(),
-                        name: pc.characterSocial.characterName,
-                        type: 'pc' as CombatantType,
-                        initiative: 0,
-                        hp: pcHp,
-                        maxHp: pcHp,
-                        notes: '',
-                    };
-                })
-            ];
-            const newEncounter: Encounter = {
-                id: encounter ? encounter.id : newId(),
-                round: encounter ? encounter.round : 1,
-                turnIndex: 0,
-                combatants: autoCombatants,
-                sessionId: sessionLog.id,
-                sceneId: campaign.activeSceneId || undefined,
-            };
-            campaignService.updateEncounter(newEncounter);
-        }
-        setShowCombatPanel(true);
-    }, [presentNpcs, campaign.activeEncounter, campaign.playerCharacters, campaign.activeSceneId, sessionLog.id]);
-
-    const handleUpdateEncounter = useCallback((updatedEncounter: Encounter) => {
-        campaignService.updateEncounter(updatedEncounter);
-    }, []);
-
-    const handleEndCombat = useCallback(() => {
-        const encounter = campaign.activeEncounter;
-        if (!encounter) return;
-        const combatantCount = encounter.combatants.length;
-        const rounds = encounter.round;
-        campaignService.addAutoEvent(
-            'combat',
-            `Combat ended. ${combatantCount} combatant${combatantCount !== 1 ? 's' : ''}, ${rounds} round${rounds !== 1 ? 's' : ''}.`
-        );
-        // Archive the full fight (combatants/HP/rounds) onto this session's
-        // encounterLog before resetting, so ending one fight mid-session no
-        // longer discards it (X6).
-        campaignService.endCombat(campaign.id, sessionLog.id);
-        setShowCombatPanel(false);
-    }, [campaign.activeEncounter, campaign.id, sessionLog.id]);
+  const fight = useSessionFight({ campaign, sessionLog, activeScene });
 
     const cyclePlotStatus = useCallback((plotId: string) => {
         const current = plotSessionStatus[plotId] || 'unchanged';
@@ -623,21 +329,8 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
         campaignService.updatePlotProgression(plotId, next);
     }, [plotSessionStatus]);
 
-    // One item in the phone header's Quick tools menu.
-    const quickMenuItemClass =
-        'w-full flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-lg text-left text-sm text-slate-200 transition-colors hover:bg-white/[0.06] focus:outline-none focus:bg-white/[0.08]';
-
     return (
         <section aria-label="Live session workspace" className="@container/runner relative flex h-full min-w-0 flex-col">
-            {/* Clicking anywhere outside the phone Quick tools menu closes it. */}
-            {fabOpen && (
-                <div
-                    aria-hidden="true"
-                    className="fixed inset-0 z-30 @min-[60rem]/runner:hidden"
-                    onClick={() => setFabOpen(false)}
-                />
-            )}
-
             {/* Give the title its own line when the runner shares a narrow workspace with the app sidebar. */}
             <div className="surface-glass relative z-40 grid shrink-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 border-b border-white/[0.07] px-3 py-2 @2xl/runner:flex @min-[60rem]/runner:gap-3 @min-[60rem]/runner:px-6 @min-[60rem]/runner:py-3">
                 <h1 className="col-span-2 min-w-0 break-words font-display text-xl font-semibold leading-tight text-slate-50 @2xl/runner:order-2 @2xl/runner:truncate @min-[60rem]/runner:text-2xl">{sessionLog.title}</h1>
@@ -677,74 +370,6 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
                         </Button>
                     )}
 
-                    {/* Quick tools — a phone's shortcut menu, docked here in the header.
-                        It used to float over the bottom-right corner, right on top of
-                        the note composer's Add button. */}
-                    <div className="relative @min-[60rem]/runner:hidden">
-                        <Button
-                            ref={fabButtonRef}
-                            variant="icon"
-                            onClick={() => setFabOpen(p => !p)}
-                            aria-haspopup="menu"
-                            aria-expanded={fabOpen}
-                            aria-label="Quick tools"
-                            className={twMerge(
-                                'h-10 w-10 border border-white/10 bg-white/[0.06] text-amber-200 hover:bg-white/[0.1] hover:text-amber-100',
-                                fabOpen && 'border-amber-300/40 bg-white/[0.1]'
-                            )}
-                        >
-                            <Icons.Sparkles className="w-[18px] h-[18px]" aria-hidden="true" />
-                        </Button>
-                        {fabOpen && (
-                            <div
-                                ref={fabMenuRef}
-                                className="absolute right-0 top-full mt-2 w-60 rounded-xl border border-white/10 bg-slate-900 p-1.5 shadow-float animate-in fade-in slide-in-from-top-2"
-                                role="menu"
-                                aria-label="Quick tools"
-                                onKeyDown={e => handleQuickMenuKeyDown(e, () => setFabOpen(false))}
-                            >
-                                {onOpenCoach && (
-                                    <button
-                                        role="menuitem"
-                                        onClick={() => { onOpenCoach(); setFabOpen(false); }}
-                                        className={quickMenuItemClass}
-                                    >
-                                        <Icons.Coach className="w-4 h-4 text-amber-300 flex-shrink-0" aria-hidden="true" />
-                                        DM Coach
-                                    </button>
-                                )}
-                                <button
-                                    role="menuitem"
-                                    onClick={() => { setMobileTab('tools'); setFabOpen(false); }}
-                                    className={quickMenuItemClass}
-                                >
-                                    <Icons.Dice className="w-4 h-4 text-amber-300 flex-shrink-0" aria-hidden="true" />
-                                    Dice Roller
-                                </button>
-                                {canShowCombatTracker && (
-                                    <button
-                                        role="menuitem"
-                                        onClick={() => { handleOpenCombat(); setMobileTab('tools'); setFabOpen(false); }}
-                                        className={quickMenuItemClass}
-                                    >
-                                        <Icons.Combat className="w-4 h-4 text-red-300 flex-shrink-0" aria-hidden="true" />
-                                        Combat Tracker
-                                    </button>
-                                )}
-                                {canShowSecretsTracker && (
-                                    <button
-                                        role="menuitem"
-                                        onClick={() => { setMobileTab('tools'); setFabOpen(false); }}
-                                        className={quickMenuItemClass}
-                                    >
-                                        <Icons.Lock className="w-4 h-4 text-amber-300 flex-shrink-0" aria-hidden="true" />
-                                        Leads & Lore
-                                    </button>
-                                )}
-                            </div>
-                        )}
-                    </div>
-
                     <Button
                         variant="secondary"
                         size="sm"
@@ -754,7 +379,7 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
                         className="h-10 @min-[60rem]/runner:h-auto"
                     >
                         <Icons.Stop className="w-4 h-4" aria-hidden="true" />
-                        <span className="hidden @md/runner:inline ml-1.5">End Session</span>
+            <span className="ml-1.5 hidden @min-[21rem]/runner:inline">End Session</span>
                     </Button>
                 </div>
             </div>
@@ -794,7 +419,6 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
                     activeSceneId={campaign.activeSceneId}
                     campaign={campaign}
                     sessionLog={sessionLog}
-                    previousSessionRecap={previousSession?.recap ?? null}
                     mobileTab={mobileTab}
                     onSelectScene={handleSelectScene}
                     onNavigate={onNavigate}
@@ -812,6 +436,7 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
                     castDynamicsSummary={castDynamicsSummary}
                     campaign={campaign}
                     previousSession={previousSession}
+          sessionLog={sessionLog}
                     mobileTab={mobileTab}
                     onAdvanceScene={handleAdvanceScene}
                     onNavigate={onNavigate}
@@ -819,46 +444,46 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
                     stageNpcs={stageNpcs}
                     presentNpcs={presentNpcs}
                     presentLocation={presentLocation}
+          leftOut={leftOut}
+          expected={expected}
                     activeSceneAdventureTitle={activeSceneAdventureTitle}
                     hasNextScene={hasNextScene}
                     onFinishScene={handleFinishScene}
                     onSetAsideScene={handleSetAsideScene}
                     onSetStageLocation={handleSetStageLocation}
                     onAddNpcToStage={handleAddNpcToStage}
+          onNameNpc={handleNameNpc}
                     onRemoveNpcFromStage={handleRemoveNpcFromStage}
                     onSetStageFocus={handleSetStageFocus}
                     onSaveFreeformPlace={handleSaveFreeformPlace}
+          preparedFight={activeScene?.encounter && fight.prepared && (
+            <PreparedFightPanel plan={activeScene.encounter} prepared={fight.prepared} zones={fight.preparedZones} />
+          )}
                 />
 
                 <QuickToolsPanel
                     campaign={campaign}
                     sessionLog={sessionLog}
                     activeScene={activeScene}
-                    adventure={activeSceneResolved?.adventure ?? adventure}
                     activeSceneNpcs={presentNpcs}
                     plotSessionStatus={plotSessionStatus}
                     isMockMode={isMockMode}
                     mobileTab={mobileTab}
                     canShowCombatTracker={canShowCombatTracker}
                     canShowSecretsTracker={canShowSecretsTracker}
-                    canRecordDiscovery={canRecordDiscovery}
                     onOpenCoach={onOpenCoach}
-                    onOpenCombat={handleOpenCombat}
+          onOpenCombat={fight.open}
                     onCyclePlotStatus={cyclePlotStatus}
                     onNavigate={onNavigate}
                     stageSummary={stageSummary}
                     presentNpcIds={presentNpcIds}
-                    onNpcCreated={handleNpcCreated}
                     onTickPlotClock={handleTickPlotClock}
                     activePlotIds={activePlotIds}
                     activePlotsFromCampaign={activePlotsFromCampaign}
                 />
             </div>
 
-            <RunningLog
-                sessionLog={sessionLog}
-                mobileTab={mobileTab}
-            />
+      <RunningLog campaign={campaign} sessionLog={sessionLog} mobileTab={mobileTab} onNavigate={onNavigate} />
 
             {/* Session End Wizard */}
             {showEndWizard && (
@@ -873,75 +498,21 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
                 </Suspense>
             )}
 
-            {/* Combat Tracker Slide-out Panel — Finding #56: previously raw divs
-                with no role="dialog"/aria-modal/focus trap/scroll lock/Escape
-                handling. DialogShell provides all of that; the panel keeps its
-                slide-out look via `fixed` positioning (which escapes
-                DialogShell's centering flex layout) and gains a responsive
-                max-width instead of a hard-coded 500px. */}
-            {canShowCombatTracker && (
-                <DialogShell
-                    isOpen={showCombatPanel}
-                    onClose={() => setShowCombatPanel(false)}
-                    ariaLabel="Combat Tracker"
-                    className="fixed inset-y-0 right-0 flex w-full max-w-[520px] flex-col border-l border-white/[0.08] bg-slate-900 shadow-float animate-in slide-in-from-right"
-                >
-                    <DialogHeader
-                        icon="Combat"
-                        // One line beside End Combat on a phone; the full display size from sm up.
-                        title={<span className="text-xl sm:text-2xl">Combat Tracker</span>}
-                        onClose={() => setShowCombatPanel(false)}
-                        closeLabel="Close combat tracker"
-                        className="px-4 py-3 sm:px-5"
-                        actions={campaign.activeEncounter && campaign.activeEncounter.combatants.length > 0 ? (
-                            <Button
-                                variant="danger"
-                                size="sm"
-                                onClick={handleEndCombat}
-                                title="End combat and log summary"
-                                className="h-9"
-                            >
-                                <Icons.Stop className="w-4 h-4 mr-1.5" aria-hidden="true" />
-                                End Combat
-                            </Button>
-                        ) : undefined}
-                    />
-                    {/* The drawer body scrolls; the tracker's turn bar sticks to its foot. */}
-                    <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto">
-                        {campaign.activeEncounter && activeScene?.encounter && (
-                            <PlannedFightBar
-                                plan={activeScene.encounter}
-                                encounter={campaign.activeEncounter}
-                                npcs={campaign.npcs}
-                                zones={presentLocation?.zones}
-                                onUpdate={handleUpdateEncounter}
-                            />
-                        )}
-                        {campaign.activeEncounter && (
-                            <CombatTracker
-                                compact
-                                encounter={campaign.activeEncounter}
-                                onUpdate={handleUpdateEncounter}
-                                campaignNpcs={campaign.npcs}
-                                campaignPcs={campaign.playerCharacters || []}
-                            />
-                        )}
-                    </div>
-                </DialogShell>
-            )}
+      <CombatDrawer campaign={campaign} fight={fight} onStage={presentNpcs} />
 
             {/* In-Place Lore Lookup Drawer */}
             <DialogShell
                 isOpen={showLoreDrawer}
                 onClose={() => setShowLoreDrawer(false)}
                 ariaLabel="Look up lore"
+        fitKeyboard
             >
                 <DialogPanel size="xl">
                     <DialogHeader
                         icon="Search"
                         eyebrow="Session Reference"
                         title="Look up lore"
-                        description="Search campaign lore without leaving the table."
+            description="Search what you wrote and what came up in play, without leaving the table."
                         onClose={() => setShowLoreDrawer(false)}
                         closeLabel="Close lore lookup"
                     />

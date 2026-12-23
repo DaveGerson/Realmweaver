@@ -6,7 +6,7 @@ import { ToastProvider } from '@/hooks/useToast';
 import { ConfirmDialogProvider } from '@/hooks/useConfirmDialog';
 import { StatBlockEditor } from '@/components/editors/StatBlockEditor';
 import { NpcDashboard } from '@/components/dashboards/NpcDashboard';
-import { combatantDataFromNpc } from '@/utils/combatants';
+import { combatantDataFromNpc } from '@/utils/plannedFight';
 import { NpcEditor } from '@/components/editors/NpcEditor';
 import { createDefaultNpc } from '@/utils/entityUtils';
 import { STAT_BLOCK_FORMAT } from '@/utils/statBlock5e/readStatBlock';

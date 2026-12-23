@@ -9,6 +9,7 @@ import { Button } from '../common/Button';
 import { ClockPips } from '../common/ClockPips';
 import { inputBaseClasses } from '../common/Textarea';
 import { normalizePlotClock, isPlotClockExpired } from '../../utils/plotClock';
+import { getPlayedSessionsInOrder } from '../../utils/storyDerivations';
 import { DashboardFrame } from './DashboardFrame';
 // Lazy-loaded — only bundled when the timeline panel is expanded
 const PlotTimeline = React.lazy(() => import('../visualizers/PlotTimeline').then(m => ({ default: m.PlotTimeline })));
@@ -94,11 +95,11 @@ const PlotCreator: React.FC<{ onPlotCreated: (data: Omit<Plot, 'id'>) => void; }
 };
 
 export const PlotDashboard: React.FC<PlotDashboardProps> = ({ plots, sessionLogs: allSessionLogs, onPlotCreated, onSelectPlot, onSelectSession }) => {
-  // The "Outside a session" log is never a session: filtered once, so
-  // the header's count and the timeline's columns agree, and the undated log never sorts last as
-  // a column that takes every resolved plot's mark or joins a dormancy window.
+  // Only what was played: a plan has not moved a plot yet, and the "Outside a session" log is
+  // never a session. Worked out once, so the header's count and the
+  // timeline's columns agree.
   const sessionLogs = useMemo(
-    () => (allSessionLogs ?? []).filter(log => log?.status !== 'outside-session'),
+    () => getPlayedSessionsInOrder({ sessionLogs: allSessionLogs }),
     [allSessionLogs],
   );
   // Normalize: plot uses `title`, hook needs `name`

@@ -1,0 +1,1286 @@
+{
+ "note": "What a session's record says happened (utils/sessionFacts.ts, utils/sessionRoster.ts for `tonight`, utils/preparedSessions.ts for `next`, utils/sessionPlots.ts for `plots`). A row of `open` is [the line, the first session that wrote it, the session whose list it stands on]; `off` and `also` are [collection, id]; a row of `sights` is [record type, id, relation, label].",
+ "stillOpen": [
+  {
+   "why": "a line on the newest list stands since the first session that wrote it; a line only an older list holds claims nothing",
+   "sessions": [
+    {
+     "id": "s1",
+     "status": "completed",
+     "sessionDate": "2026-09-01",
+     "recap": "a",
+     "looseEnds": "Who paid the thug?\nPromised Bram a new net"
+    },
+    {
+     "id": "s2",
+     "status": "completed",
+     "sessionDate": "2026-09-08",
+     "recap": "b",
+     "looseEnds": "- The ring\n* who paid  the THUG?\n\n"
+    }
+   ],
+   "open": [
+    [
+     "The ring",
+     "s2",
+     "s2"
+    ],
+    [
+     "who paid  the THUG?",
+     "s1",
+     "s2"
+    ]
+   ]
+  },
+  {
+   "why": "a reworded line starts again from the session that reworded it",
+   "sessions": [
+    {
+     "id": "s1",
+     "status": "completed",
+     "sessionDate": "2026-09-01",
+     "looseEnds": "Who paid the thug?"
+    },
+    {
+     "id": "s2",
+     "status": "completed",
+     "sessionDate": "2026-09-08",
+     "looseEnds": "Who hired the thug?"
+    }
+   ],
+   "open": [
+    [
+     "Who hired the thug?",
+     "s2",
+     "s2"
+    ]
+   ]
+  },
+  {
+   "why": "a session ended with nothing written hides nothing; one with a recap and no loose ends leaves none open",
+   "sessions": [
+    {
+     "id": "s1",
+     "status": "completed",
+     "sessionDate": "2026-09-01",
+     "looseEnds": "The bell"
+    },
+    {
+     "id": "s2",
+     "status": "completed",
+     "sessionDate": "2026-09-08",
+     "recap": " ",
+     "looseEnds": ""
+    }
+   ],
+   "open": [
+    [
+     "The bell",
+     "s1",
+     "s1"
+    ]
+   ]
+  },
+  {
+   "why": "the same, with a recap",
+   "sessions": [
+    {
+     "id": "s1",
+     "status": "completed",
+     "sessionDate": "2026-09-01",
+     "looseEnds": "The bell"
+    },
+    {
+     "id": "s2",
+     "status": "completed",
+     "sessionDate": "2026-09-08",
+     "recap": "Quiet.",
+     "looseEnds": ""
+    }
+   ],
+   "open": []
+  },
+  {
+   "why": "planned and live sessions are not written up; no date sorts first; one day keeps the saved order",
+   "sessions": [
+    {
+     "id": "s0",
+     "status": "completed",
+     "sessionDate": "",
+     "looseEnds": "Undated"
+    },
+    {
+     "id": "s1",
+     "status": "completed",
+     "sessionDate": "2026-09-08",
+     "looseEnds": "First that day"
+    },
+    {
+     "id": "s2",
+     "status": "completed",
+     "sessionDate": "2026-09-08",
+     "looseEnds": "Second that day"
+    },
+    {
+     "id": "s3",
+     "status": "active",
+     "sessionDate": "2026-09-15",
+     "looseEnds": "Live"
+    }
+   ],
+   "open": [
+    [
+     "Second that day",
+     "s2",
+     "s2"
+    ]
+   ]
+  },
+  {
+   "why": "a bullet with nothing after it is no line, and the same words twice are one line",
+   "sessions": [
+    {
+     "id": "s1",
+     "status": "completed",
+     "sessionDate": "2026-09-01",
+     "looseEnds": "-\n• The bell\n*\nthe BELL\n-5 gold owed\r\n  "
+    }
+   ],
+   "open": [
+    [
+     "The bell",
+     "s1",
+     "s1"
+    ],
+    [
+     "-5 gold owed",
+     "s1",
+     "s1"
+    ]
+   ]
+  },
+  {
+   "why": "nobody has written anything up",
+   "sessions": [
+    {
+     "id": "s1",
+     "status": "completed"
+    },
+    {
+     "id": "log",
+     "status": "outside-session",
+     "looseEnds": "Never a session"
+    }
+   ],
+   "open": []
+  },
+  {
+   "why": "a session that only let the last promise go was written up, so the old list does not come back",
+   "sessions": [
+    {
+     "id": "s1",
+     "status": "completed",
+     "sessionDate": "2026-09-01",
+     "recap": "a",
+     "looseEnds": "Who paid the thug?\nThe bell"
+    },
+    {
+     "id": "s2",
+     "status": "completed",
+     "sessionDate": "2026-09-08",
+     "recap": "",
+     "looseEnds": "",
+     "looseEndsLetGo": [
+      "Who paid the thug?",
+      "The bell"
+     ]
+    }
+   ],
+   "open": []
+  },
+  {
+   "why": "a promise written again after it was let go is open since then",
+   "sessions": [
+    {
+     "id": "s1",
+     "status": "completed",
+     "sessionDate": "2026-09-01",
+     "looseEnds": "The bell\nThe ring"
+    },
+    {
+     "id": "s2",
+     "status": "completed",
+     "sessionDate": "2026-09-08",
+     "looseEnds": "The ring",
+     "looseEndsLetGo": [
+      "- the  BELL"
+     ]
+    },
+    {
+     "id": "s3",
+     "status": "completed",
+     "sessionDate": "2026-09-15",
+     "looseEnds": "The ring\nThe bell"
+    }
+   ],
+   "open": [
+    [
+     "The ring",
+     "s1",
+     "s3"
+    ],
+    [
+     "The bell",
+     "s3",
+     "s3"
+    ]
+   ]
+  },
+  {
+   "why": "a let-go list with no words in it writes nothing up",
+   "sessions": [
+    {
+     "id": "s1",
+     "status": "completed",
+     "sessionDate": "2026-09-01",
+     "looseEnds": "The bell"
+    },
+    {
+     "id": "s2",
+     "status": "completed",
+     "sessionDate": "2026-09-08",
+     "looseEndsLetGo": [
+      "  ",
+      "-"
+     ]
+    }
+   ],
+   "open": [
+    [
+     "The bell",
+     "s1",
+     "s1"
+    ]
+   ]
+  }
+ ],
+ "next": [
+  {
+   "why": "days the GM typed: the earliest first, in whatever order the plans were made; one day keeps the saved order",
+   "sessions": [
+    {
+     "id": "late",
+     "status": "planned",
+     "sessionDate": "2026-10-22"
+    },
+    {
+     "id": "soon",
+     "status": "planned",
+     "sessionDate": "2026-10-08"
+    },
+    {
+     "id": "same",
+     "status": "planned",
+     "sessionDate": "2026-10-08"
+    }
+   ],
+   "order": [
+    "soon",
+    "same",
+    "late"
+   ]
+  },
+  {
+   "why": "a typed day before a plan with none, which holds only the moment it was made",
+   "sessions": [
+    {
+     "id": "typed",
+     "status": "planned",
+     "sessionDate": "2026-10-22"
+    },
+    {
+     "id": "made",
+     "status": "planned",
+     "sessionDate": "2026-09-30T18:00:00.000Z"
+    },
+    {
+     "id": "blank",
+     "status": "planned",
+     "sessionDate": ""
+    }
+   ],
+   "order": [
+    "typed",
+    "blank",
+    "made"
+   ]
+  },
+  {
+   "why": "two plans with no typed day: the one made last",
+   "sessions": [
+    {
+     "id": "first",
+     "status": "planned",
+     "sessionDate": "2026-09-01T18:00:00.000Z"
+    },
+    {
+     "id": "second",
+     "status": "planned",
+     "sessionDate": "2026-09-15T18:00:00.000Z"
+    }
+   ],
+   "order": [
+    "second",
+    "first"
+   ]
+  },
+  {
+   "why": "a plan whose day a played session has passed goes last; one already started has not slipped",
+   "sessions": [
+    {
+     "id": "slipped",
+     "status": "planned",
+     "sessionDate": "2026-09-08"
+    },
+    {
+     "id": "undated",
+     "status": "planned",
+     "sessionDate": ""
+    },
+    {
+     "id": "begun",
+     "status": "planned",
+     "sessionDate": "2026-09-10",
+     "startedAt": "2026-09-10T19:00:00.000Z"
+    },
+    {
+     "id": "typed",
+     "status": "planned",
+     "sessionDate": "2026-09-22"
+    },
+    {
+     "id": "played",
+     "status": "completed",
+     "sessionDate": "2026-09-15T20:00:00.000-04:00"
+    }
+   ],
+   "order": [
+    "begun",
+    "typed",
+    "undated",
+    "slipped"
+   ]
+  },
+  {
+   "why": "a slipped plan still leads when it is the only one",
+   "sessions": [
+    {
+     "id": "played",
+     "status": "completed",
+     "sessionDate": "2026-09-15"
+    },
+    {
+     "id": "slipped",
+     "status": "planned",
+     "sessionDate": "2026-09-08"
+    }
+   ],
+   "order": [
+    "slipped"
+   ]
+  },
+  {
+   "why": "days are compared, never moments: an evening game west of Greenwich leaves the next day's plan to lead",
+   "sessions": [
+    {
+     "id": "undated",
+     "status": "planned",
+     "sessionDate": ""
+    },
+    {
+     "id": "saturday",
+     "status": "planned",
+     "sessionDate": "2026-10-10"
+    },
+    {
+     "id": "friday",
+     "status": "completed",
+     "sessionDate": "2026-10-09T20:30:00.000-04:00"
+    }
+   ],
+   "order": [
+    "saturday",
+    "undated"
+   ]
+  },
+  {
+   "why": "a plan for the day a session was already played on has not slipped; one for the day before has",
+   "sessions": [
+    {
+     "id": "undated",
+     "status": "planned",
+     "sessionDate": ""
+    },
+    {
+     "id": "yesterday",
+     "status": "planned",
+     "sessionDate": "2026-10-09"
+    },
+    {
+     "id": "again",
+     "status": "planned",
+     "sessionDate": "2026-10-10"
+    },
+    {
+     "id": "matinee",
+     "status": "completed",
+     "sessionDate": "2026-10-10T14:00:00.000-04:00"
+    }
+   ],
+   "order": [
+    "again",
+    "undated",
+    "yesterday"
+   ]
+  },
+  {
+   "why": "the last day played is the latest day, though another day's game ended at a later moment",
+   "sessions": [
+    {
+     "id": "undated",
+     "status": "planned",
+     "sessionDate": ""
+    },
+    {
+     "id": "friday",
+     "status": "planned",
+     "sessionDate": "2026-10-09"
+    },
+    {
+     "id": "typed",
+     "status": "completed",
+     "sessionDate": "2026-10-10"
+    },
+    {
+     "id": "evening",
+     "status": "completed",
+     "sessionDate": "2026-10-09T20:30:00.000-04:00"
+    }
+   ],
+   "order": [
+    "undated",
+    "friday"
+   ]
+  },
+  {
+   "why": "a typed day with spaces around it is that day; a day no calendar has is no day, planned or played",
+   "sessions": [
+    {
+     "id": "late",
+     "status": "planned",
+     "sessionDate": "2026-10-22"
+    },
+    {
+     "id": "padded",
+     "status": "planned",
+     "sessionDate": " 2026-10-08 "
+    },
+    {
+     "id": "month-13",
+     "status": "planned",
+     "sessionDate": "2026-13-40"
+    },
+    {
+     "id": "february-30",
+     "status": "planned",
+     "sessionDate": "2026-02-30"
+    },
+    {
+     "id": "played",
+     "status": "completed",
+     "sessionDate": " 2026-10-01 "
+    },
+    {
+     "id": "never",
+     "status": "completed",
+     "sessionDate": "2026-11-31"
+    }
+   ],
+   "order": [
+    "padded",
+    "late",
+    "february-30",
+    "month-13"
+   ]
+  },
+  {
+   "why": "a live session leads, the campaign's own first, then the earliest; the log kept outside a session is never one",
+   "activeSessionId": "live",
+   "sessions": [
+    {
+     "id": "typed",
+     "status": "planned",
+     "sessionDate": "2026-10-01"
+    },
+    {
+     "id": "undated-live",
+     "status": "active",
+     "sessionDate": ""
+    },
+    {
+     "id": "early-live",
+     "status": "active",
+     "sessionDate": "2026-09-01"
+    },
+    {
+     "id": "live",
+     "status": "active",
+     "sessionDate": "2026-10-15"
+    },
+    {
+     "id": "outside",
+     "status": "outside-session",
+     "sessionDate": ""
+    }
+   ],
+   "order": [
+    "live",
+    "early-live",
+    "undated-live",
+    "typed"
+   ]
+  },
+  {
+   "why": "a live session the campaign no longer names still leads",
+   "activeSessionId": "outside",
+   "sessions": [
+    {
+     "id": "typed",
+     "status": "planned",
+     "sessionDate": "2026-10-01"
+    },
+    {
+     "id": "outside",
+     "status": "outside-session",
+     "sessionDate": ""
+    },
+    {
+     "id": "live",
+     "status": "active",
+     "sessionDate": "2026-10-15"
+    }
+   ],
+   "order": [
+    "live",
+    "typed"
+   ]
+  }
+ ],
+ "tonight": [
+  {
+   "why": "a scene with nobody and nowhere on the list was added before scenes brought their people, so it keeps them",
+   "session": {
+    "status": "planned",
+    "plannedSceneIds": [
+     "quay",
+     "cellar"
+    ],
+    "plannedNpcIds": [
+     "ilsa"
+    ],
+    "plannedLocationIds": [
+     "gull"
+    ]
+   },
+   "scene": {
+    "id": "cellar",
+    "npcIds": [
+     "vesk"
+    ],
+    "locationId": "vault"
+   },
+   "cast": [
+    "vesk"
+   ],
+   "off": [],
+   "also": [
+    [
+     "npcs",
+     "ilsa"
+    ],
+    [
+     "locations",
+     "gull"
+    ]
+   ]
+  },
+  {
+   "why": "its place on the list says the list knows the scene",
+   "session": {
+    "status": "planned",
+    "plannedSceneIds": [
+     "cellar"
+    ],
+    "plannedNpcIds": [
+     "ilsa"
+    ],
+    "plannedLocationIds": [
+     "vault"
+    ]
+   },
+   "scene": {
+    "id": "cellar",
+    "npcIds": [
+     "vesk"
+    ],
+    "locationId": "vault"
+   },
+   "cast": [],
+   "off": [
+    [
+     "npcs",
+     "vesk"
+    ]
+   ],
+   "also": [
+    [
+     "npcs",
+     "ilsa"
+    ]
+   ]
+  },
+  {
+   "why": "a live session's list is exact: the GM takes people out of its scenes at the table",
+   "session": {
+    "status": "active",
+    "plannedSceneIds": [
+     "quay",
+     "cellar"
+    ],
+    "plannedNpcIds": [
+     "ilsa"
+    ],
+    "plannedLocationIds": [
+     "gull"
+    ]
+   },
+   "scene": {
+    "id": "cellar",
+    "npcIds": [
+     "vesk"
+    ],
+    "locationId": "vault"
+   },
+   "cast": [],
+   "off": [
+    [
+     "npcs",
+     "vesk"
+    ],
+    [
+     "locations",
+     "vault"
+    ]
+   ],
+   "also": [
+    [
+     "npcs",
+     "ilsa"
+    ],
+    [
+     "locations",
+     "gull"
+    ]
+   ]
+  },
+  {
+   "why": "in the scene, not on the list",
+   "session": {
+    "plannedSceneIds": [
+     "quay"
+    ],
+    "plannedNpcIds": [
+     "ilsa",
+     "bram"
+    ],
+    "plannedLocationIds": []
+   },
+   "scene": {
+    "id": "quay",
+    "npcIds": [
+     "ilsa",
+     "pell"
+    ],
+    "locationId": "gull"
+   },
+   "cast": [
+    "ilsa"
+   ],
+   "off": [
+    [
+     "npcs",
+     "pell"
+    ],
+    [
+     "locations",
+     "gull"
+    ]
+   ],
+   "also": [
+    [
+     "npcs",
+     "bram"
+    ]
+   ]
+  },
+  {
+   "why": "a session with no list claims nothing",
+   "session": {
+    "plannedSceneIds": [
+     "quay"
+    ]
+   },
+   "scene": {
+    "id": "quay",
+    "npcIds": [
+     "ilsa",
+     "pell"
+    ],
+    "locationId": "gull"
+   },
+   "cast": [
+    "ilsa",
+    "pell"
+   ],
+   "off": [],
+   "also": []
+  },
+  {
+   "why": "a scene that isn't planned tonight keeps its own people",
+   "session": {
+    "plannedSceneIds": [
+     "quay"
+    ],
+    "plannedNpcIds": [
+     "ilsa"
+    ]
+   },
+   "scene": {
+    "id": "below",
+    "npcIds": [
+     "vesk"
+    ]
+   },
+   "cast": [
+    "vesk"
+   ],
+   "off": [],
+   "also": [
+    [
+     "npcs",
+     "ilsa"
+    ]
+   ]
+  },
+  {
+   "why": "a place on the list stays, and a list the GM emptied still says who is not on it",
+   "session": {
+    "plannedSceneIds": [
+     "quay"
+    ],
+    "plannedNpcIds": [],
+    "plannedLocationIds": [
+     "gull",
+     "mill"
+    ]
+   },
+   "scene": {
+    "id": "quay",
+    "npcIds": [
+     "ilsa"
+    ],
+    "locationId": "gull"
+   },
+   "cast": [],
+   "off": [
+    [
+     "npcs",
+     "ilsa"
+    ]
+   ],
+   "also": [
+    [
+     "locations",
+     "mill"
+    ]
+   ]
+  }
+ ],
+ "inPlay": [
+  {
+   "why": "entrances and confirmed appearances are appearances; a mention, a plan and a leave are not; a fight is its own fact",
+   "session": {
+    "status": "completed",
+    "sessionDate": "2026-09-08T19:00:00Z",
+    "plannedNpcIds": [
+     "pell"
+    ],
+    "structuredNotes": [
+     {
+      "type": "npc-appearance",
+      "content": "x",
+      "taggedEntityIds": [
+       "ilsa"
+      ]
+     },
+     {
+      "type": "manual",
+      "content": "Bram was mentioned.",
+      "taggedEntityIds": [
+       "bram"
+      ]
+     },
+     {
+      "type": "scene-transition",
+      "stageEvent": "enter",
+      "content": "x",
+      "taggedEntityIds": [
+       "oona"
+      ]
+     },
+     {
+      "type": "scene-transition",
+      "content": "Sal enters the scene",
+      "taggedEntityIds": [
+       "sal"
+      ]
+     },
+     {
+      "type": "scene-transition",
+      "content": "Moved to: Gull Quay",
+      "taggedEntityIds": [
+       "gull"
+      ]
+     },
+     {
+      "type": "scene-transition",
+      "stageEvent": "leave",
+      "content": "x",
+      "taggedEntityIds": [
+       "tam"
+      ]
+     }
+    ],
+    "encounterLog": [
+     {
+      "combatants": [
+       {
+        "npcId": "vesk",
+        "type": "npc",
+        "hp": 0,
+        "maxHp": 52,
+        "hidden": false
+       },
+       {
+        "npcId": "kes",
+        "type": "npc",
+        "hp": 0,
+        "maxHp": 0,
+        "ally": true
+       },
+       {
+        "npcId": "guard",
+        "type": "monster",
+        "hp": 3,
+        "maxHp": 11
+       },
+       {
+        "type": "pc",
+        "hp": 9,
+        "maxHp": 24
+       }
+      ]
+     }
+    ]
+   },
+   "sights": [
+    [
+     "npc",
+     "ilsa",
+     "appeared",
+     "2026-09-08"
+    ],
+    [
+     "npc",
+     "oona",
+     "appeared",
+     "2026-09-08"
+    ],
+    [
+     "npc",
+     "sal",
+     "appeared",
+     "2026-09-08"
+    ],
+    [
+     "location",
+     "gull",
+     "appeared",
+     "2026-09-08"
+    ],
+    [
+     "npc",
+     "vesk",
+     "fought",
+     "2026-09-08, 0 of 52 HP when it ended"
+    ],
+    [
+     "npc",
+     "kes",
+     "fought",
+     "2026-09-08, on the party's side"
+    ]
+   ]
+  },
+  {
+   "why": "whoever the GM says appeared was there, though they never came on stage; nobody the same log only names or makes was",
+   "session": {
+    "status": "completed",
+    "sessionDate": "2026-09-08",
+    "structuredNotes": [
+     {
+      "type": "npc-created",
+      "content": "NPC created: Pell",
+      "taggedEntityIds": [
+       "pell"
+      ]
+     },
+     {
+      "type": "npc-appearance",
+      "content": "Pell appeared during this session.",
+      "taggedEntityIds": [
+       "pell"
+      ]
+     },
+     {
+      "type": "npc-created",
+      "content": "NPC created: Vesk",
+      "taggedEntityIds": [
+       "vesk"
+      ]
+     },
+     {
+      "type": "discovery",
+      "content": "Party learned: Vesk sold the oil",
+      "taggedEntityIds": [
+       "vesk"
+      ]
+     }
+    ]
+   },
+   "sights": [
+    [
+     "npc",
+     "pell",
+     "appeared",
+     "2026-09-08"
+    ]
+   ]
+  },
+  {
+   "why": "the party was at the place of each prepared scene that went live, the first one too; a line that does not say so names no place",
+   "session": {
+    "status": "completed",
+    "sessionDate": "2026-09-08",
+    "plannedLocationIds": [
+     "gull",
+     "vault",
+     "mill"
+    ],
+    "structuredNotes": [
+     {
+      "type": "scene-transition",
+      "stageEvent": "scene",
+      "content": "Session started: \"The Tide\"",
+      "taggedEntityIds": [
+       "gull"
+      ]
+     },
+     {
+      "type": "scene-transition",
+      "stageEvent": "scene",
+      "content": "They went down.",
+      "taggedEntityIds": [
+       "vault"
+      ]
+     },
+     {
+      "type": "scene-transition",
+      "stageEvent": "scene",
+      "content": "Scene: \"On the road\"",
+      "taggedEntityIds": []
+     },
+     {
+      "type": "scene-transition",
+      "content": "Scene: \"The Mill\"",
+      "taggedEntityIds": [
+       "mill"
+      ]
+     },
+     {
+      "type": "scene-transition",
+      "stageEvent": "other",
+      "content": "Scene completed: \"The Mill\"",
+      "taggedEntityIds": [
+       "mill"
+      ]
+     },
+     {
+      "type": "manual",
+      "stageEvent": "scene",
+      "content": "The mill",
+      "taggedEntityIds": [
+       "mill"
+      ]
+     }
+    ]
+   },
+   "sights": [
+    [
+     "location",
+     "gull",
+     "appeared",
+     "2026-09-08"
+    ],
+    [
+     "location",
+     "vault",
+     "appeared",
+     "2026-09-08"
+    ]
+   ]
+  },
+  {
+   "why": "a day no calendar has is not told as the day someone was there",
+   "session": {
+    "status": "completed",
+    "sessionDate": "2026-02-30",
+    "structuredNotes": [
+     {
+      "type": "npc-appearance",
+      "content": "x",
+      "taggedEntityIds": [
+       "pell"
+      ]
+     }
+    ]
+   },
+   "sights": [
+    [
+     "npc",
+     "pell",
+     "appeared",
+     null
+    ]
+   ]
+  },
+  {
+   "why": "a planned session has not happened",
+   "session": {
+    "status": "planned",
+    "sessionDate": "2026-09-15",
+    "encounterLog": [
+     {
+      "combatants": [
+       {
+        "npcId": "vesk",
+        "type": "npc",
+        "hp": 1,
+        "maxHp": 2
+       }
+      ]
+     }
+    ]
+   },
+   "sights": []
+  },
+  {
+   "why": "HP is told as the tracker held it: never below 0, not told when none is on file, and with who was still hidden",
+   "session": {
+    "status": "completed",
+    "encounterLog": [
+     {
+      "combatants": [
+       {
+        "npcId": "vesk",
+        "type": "npc",
+        "hp": -4,
+        "maxHp": 52,
+        "hidden": true
+       },
+       {
+        "npcId": "oona",
+        "type": "npc",
+        "hp": 1200000,
+        "maxHp": 1200000,
+        "ally": true
+       },
+       {
+        "npcId": "tam",
+        "type": "npc",
+        "hp": 7.5,
+        "maxHp": 15
+       },
+       {
+        "npcId": "sal",
+        "type": "npc",
+        "ally": "yes"
+       }
+      ]
+     }
+    ]
+   },
+   "sights": [
+    [
+     "npc",
+     "vesk",
+     "fought",
+     "0 of 52 HP when it ended, still hidden when it ended"
+    ],
+    [
+     "npc",
+     "oona",
+     "fought",
+     "on the party's side, 1200000 of 1200000 HP when it ended"
+    ],
+    [
+     "npc",
+     "tam",
+     "fought",
+     "7.5 of 15 HP when it ended"
+    ],
+    [
+     "npc",
+     "sal",
+     "fought",
+     null
+    ]
+   ]
+  },
+  {
+   "why": "a hand-edited log is read as far as it makes sense",
+   "session": {
+    "status": "active",
+    "sessionDate": "next Tuesday",
+    "structuredNotes": [
+     null,
+     "x",
+     {
+      "type": "npc-appearance"
+     },
+     {
+      "type": "npc-appearance",
+      "taggedEntityIds": [
+       "ilsa",
+       7,
+       " "
+      ]
+     },
+     {
+      "type": "scene-transition",
+      "stageEvent": "other",
+      "content": "Moved to: Gull Quay",
+      "taggedEntityIds": [
+       "gull"
+      ]
+     }
+    ],
+    "encounterLog": [
+     null,
+     {
+      "combatants": "x"
+     },
+     {
+      "combatants": [
+       null,
+       {
+        "npcId": "  ",
+        "type": "npc"
+       }
+      ]
+     }
+    ]
+   },
+   "sights": [
+    [
+     "npc",
+     "ilsa",
+     "appeared",
+     null
+    ]
+   ]
+  }
+ ],
+ "plots": [
+  {
+   "why": "a plot the session was only linked to was in play and nobody said how it went; the GM's own mark says more",
+   "session": {
+    "status": "completed",
+    "relatedPlotIds": [
+     "lamp",
+     "crown"
+    ],
+    "plotProgressions": {
+     "crown": "stalled"
+    }
+   },
+   "marks": {
+    "lamp": "linked",
+    "crown": "stalled",
+    "ash": null
+   }
+  },
+  {
+   "why": "a plot marked at the table needs no link",
+   "session": {
+    "status": "active",
+    "relatedPlotIds": [],
+    "plotProgressions": {
+     "lamp": "advanced",
+     "crown": "unchanged"
+    }
+   },
+   "marks": {
+    "lamp": "advanced",
+    "crown": "unchanged"
+   }
+  },
+  {
+   "why": "a session with neither list says nothing of any plot",
+   "session": {
+    "status": "completed"
+   },
+   "marks": {
+    "lamp": null,
+    "toString": null
+   }
+  },
+  {
+   "why": "a mark nobody can read is no mark",
+   "session": {
+    "status": "completed",
+    "relatedPlotIds": [
+     "lamp"
+    ],
+    "plotProgressions": {
+     "lamp": "resolved",
+     "crown": ""
+    }
+   },
+   "marks": {
+    "lamp": "linked",
+    "crown": null
+   }
+  }
+ ]
+}

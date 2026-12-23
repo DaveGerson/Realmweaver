@@ -34,6 +34,7 @@ import {
   FileUp,
   FileDown,
   BookCopy,
+  Flag,
   GitBranch,
   UsersRound,
   StickyNote,
@@ -132,11 +133,11 @@ export const Icons = {
   ChevronDown,
   ChevronUp,
   Save,
-  /** Session Weaver (the DM coach) — a quill, not a circuit-board brain. */
+  /** The DM Coach — a quill, not a circuit-board brain. */
   Coach: Feather,
   /** Retained for any caller that still wants the old coach glyph. */
   Brain: BrainCircuit,
-  /** The lore store's status line on the GM screen (Neo4j or SQLite). */
+  /** A store's status line. */
   Database,
   Dice: Dice5,
   /** Tonight's Table. */
@@ -184,6 +185,7 @@ export const Icons = {
   Play,
   Pause,
   BookCopy,
+  Flag,
   GitBranch,
   Plot: Target,
   Target: Target,

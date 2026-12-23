@@ -1,12 +1,12 @@
 /**
  * Reading an NPC's stored 5.5e stat block (`NPC.statBlock`) into the few things a person's page says
- * about a fight. A typed `rw.stat-block-5e/1` block (what the builder stores since the fight build,
+ * about a fight. A typed `rw.stat-block-5e/1` block (what the builder stores,
  * `types/StatBlock5e.ts`) reads through the twin reader, `utils/statBlock5e/readStatBlock`; any other
  * stored value is a loose JSON object an import may have written, read forgivingly: a key spelt
  * another way is still found, and anything unreadable is left out. Nothing here computes a rule; the
  * numbers are the stored ones, with an ability's modifier worked out from its score for the reader.
  */
-import type { StatBlock5e, StatFeature as TypedFeature } from '@/types/StatBlock5e';
+import type { StatBlock5e, StatFeature as TypedFeature, TacticsBrief } from '@/types/StatBlock5e';
 import { STAT_BLOCK_FORMAT, readStatBlock as readTypedStatBlock } from '@/utils/statBlock5e/readStatBlock';
 
 export interface StatFeature {
@@ -22,10 +22,28 @@ export interface StatBlockView {
   hitDice: string | null;
   cr: string | null;
   speed: string | null;
-  abilities: Array<{ name: string; score: number; modifier: string }>;
+  /** `save` is the saving throw the block states, when it is not the plain modifier. */
+  abilities: Array<{ name: string; score: number; modifier: string; save?: string }>;
   /** Traits, actions, bonus actions and reactions, each with its entries; an empty group is left out. */
   groups: Array<{ label: string; items: StatFeature[] }>;
 }
+
+/** What each text of a tactics brief is called on screen, in the order a fight asks for them. */
+export const TACTICS_LABELS: Record<Exclude<keyof TacticsBrief, 'writtenBy' | 'cardHash'>, string> = {
+  wants: 'Wants',
+  opening: 'Opening',
+  targets: 'Targets',
+  signature: 'Signature',
+  actionLoop: 'Usual turn',
+  positioning: 'Where it stands',
+  protects: 'Protects',
+  whenBloodied: 'When bloodied',
+  breaksWhen: 'Breaks when',
+  moraleStyle: 'Morale',
+  talks: 'Talks',
+  combatRole: 'Role in a fight',
+  personalAgenda: 'Personal agenda',
+};
 
 const ABILITIES: ReadonlyArray<{ name: string; keys: readonly string[] }> = [
   { name: 'Strength', keys: ['str', 'STR', 'strength'] },
@@ -81,9 +99,14 @@ function readFeatures(raw: unknown): StatFeature[] {
   return items;
 }
 
-function signedModifier(score: number): string {
-  const mod = Math.floor((score - 10) / 2);
-  return mod >= 0 ? `+${mod}` : `${mod}`;
+const signed = (bonus: number): string => (bonus >= 0 ? `+${bonus}` : `${bonus}`);
+
+/** One ability as the page says it. `saves` are the block's own saving throws, under whatever name it gives each. */
+function readAbility({ name, keys }: (typeof ABILITIES)[number], score: number, saves: unknown): StatBlockView['abilities'][number] {
+  const modifier = signed(Math.floor((score - 10) / 2));
+  const stated = Object.entries(asRecord(saves) ?? {}).find(([key]) => keys.includes(key.trim().toLowerCase()))?.[1];
+  const save = Number.parseInt(String(stated), 10);
+  return { name, score, modifier, ...(Number.isFinite(save) && signed(save) !== modifier && { save: signed(save) }) };
 }
 
 const TYPED_ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
@@ -107,7 +130,7 @@ function fromTyped(block: StatBlock5e): StatBlockView {
   const abilities: StatBlockView['abilities'] = [];
   TYPED_ABILITIES.forEach((key, index) => {
     const score = block.abilities?.[key];
-    if (typeof score === 'number') abilities.push({ name: ABILITIES[index].name, score, modifier: signedModifier(score) });
+    if (typeof score === 'number') abilities.push(readAbility(ABILITIES[index], score, block.saves));
   });
   const groups = [
     { label: 'Traits', items: typedFeatures(block.traits) },
@@ -147,13 +170,14 @@ export function readStatBlock(raw: unknown): StatBlockView | null {
   const creatureType = readText(block, 'creatureType', 'creature_type', 'type');
   const alignment = readText(block, 'alignment');
   const bag = asRecord(block.abilities ?? block.ability_scores ?? block.abilityScores) ?? block;
+  const saves = block.saves ?? block.saving_throws ?? block.savingThrows;
   const abilities: StatBlockView['abilities'] = [];
-  for (const { name, keys } of ABILITIES) {
-    for (const key of keys) {
+  for (const ability of ABILITIES) {
+    for (const key of ability.keys) {
       const value = bag[key];
       const score = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN;
       if (Number.isFinite(score)) {
-        abilities.push({ name, score: Math.round(score), modifier: signedModifier(Math.round(score)) });
+        abilities.push(readAbility(ability, Math.round(score), saves));
         break;
       }
     }

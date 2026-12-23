@@ -3,15 +3,11 @@ import React, { useState, useEffect } from 'react';
 import { useKeepRecordLayout } from '@/components/common/RecordLayout';
 import type { LocationLayoutProps } from './LocationEditor';
 import type {
-  Article,
-  Campaign,
-  Faction,
   Location,
   LocationConnection,
   PointOfInterest,
   PoiInteraction,
   LootItem,
-  SessionLog,
 } from '../../types/index';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { Icons } from '../common/Icons';
@@ -34,9 +30,11 @@ import { TabLayout } from '../common/TabLayout';
 import type { TabDefinition } from '../common/TabLayout';
 import { BattlefieldPanel } from './BattlefieldPanel';
 import { MAX_LOCATION_ASPECTS, dedupeAspects, useLocationAspects } from './place/useLocationAspects';
+import { ClassicPlacePictures } from './place/PlacePictures';
 import { useDrawnPoint } from './place/useDrawnPoint';
+import { useZoneDrafts } from './place/useZoneDrafts';
+import { useZoneAsked } from '@/hooks/useAskedZone';
 import { newId } from '@/utils/newId';
-import type { QuickCardEntityType } from '../common/EntityQuickCard';
 import { EntityAliasesField } from './EntityAliasesField';
 import type { RecordDraft } from './record/useRecordDraft';
 
@@ -183,6 +181,7 @@ export const ClassicLocationEditor: React.FC<LocationLayoutProps> = ({
 }) => {
   const { form: formData, mentionCandidates, onMentionedIds: handleMentionedIdsChange } = draft;
   const drawnPoint = useDrawnPoint({ draft, isMockMode, campaignContext });
+  const zoneDrafts = useZoneDrafts({ draft, docId: campaign?.id, isMockMode, campaignContext });
   const npcRequest = useGenerateHere<Awaited<ReturnType<typeof generateNpc>>>(location.id);
   const [npcGenerationSuccess, setNpcGenerationSuccess] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState('overview');
@@ -200,6 +199,8 @@ export const ClassicLocationEditor: React.FC<LocationLayoutProps> = ({
     setActiveTab('overview');
     setNewAspect('');
   }, [location.id]);
+  // After the reset above, so a place opened for one of its zones shows its battlefield.
+  useZoneAsked(location.id, () => setActiveTab('battlefield'));
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
@@ -440,6 +441,8 @@ export const ClassicLocationEditor: React.FC<LocationLayoutProps> = ({
                   draft.writeNow({ aliases: next });
                 }}
               />
+
+              <ClassicPlacePictures draft={draft} isDraftPreview={isDraftPreview} roster={campaign} onNavigate={onNavigate} />
 
               <LocationAspects
                 draft={draft}
@@ -738,7 +741,9 @@ export const ClassicLocationEditor: React.FC<LocationLayoutProps> = ({
           )}
 
           {/* Battlefield Tab: a place's zones and lair */}
-          {activeTab === 'battlefield' && <BattlefieldPanel draft={draft} npcs={campaign?.npcs ?? []} />}
+          {activeTab === 'battlefield' && (
+            <BattlefieldPanel key={location.id} draft={draft} npcs={campaign?.npcs ?? []} zoneDrafts={zoneDrafts} />
+          )}
 
           {/* History Tab */}
           {activeTab === 'history' && (

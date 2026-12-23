@@ -1,5 +1,5 @@
 import React from 'react';
-import type { Article, NPC, Location, Faction } from '@/types/index';
+import type { Article, NPC, Location, Faction, Item } from '@/types/index';
 import { generateArticle } from '@/services/aiService';
 import { ArticleEditor } from '@/components/editors/ArticleEditor';
 import { createDefaultArticle } from '@/utils/entityUtils';
@@ -13,6 +13,7 @@ interface ArticleGeneratorProps {
   npcs?: NPC[];
   locations?: Location[];
   factions?: Faction[];
+  items?: Item[];
   campaignContext?: string;
 }
 
@@ -31,6 +32,7 @@ export const ArticleGenerator: React.FC<ArticleGeneratorProps> = ({
   npcs = [],
   locations = [],
   factions = [],
+  items = [],
   campaignContext,
 }) => (
   <QuickGeneratorForm<Omit<Article, 'id' | 'parentArticleId' | 'subArticleIds'>>
@@ -65,6 +67,7 @@ export const ArticleGenerator: React.FC<ArticleGeneratorProps> = ({
         allNpcs={npcs}
         allLocations={locations}
         allFactions={factions}
+        allItems={items}
         onUpdate={(_, updates) => onUpdate(updates)}
         onDelete={() => {}}
         isMockMode={isMockMode}

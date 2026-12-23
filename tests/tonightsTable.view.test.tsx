@@ -7,13 +7,12 @@
  * shows populated signals, gathers missing material into one invitation, and
  * keeps the available play routes reachable:
  *
- * 1. **Previously on** — the last completed session's recap and loose ends,
+ * 1. **Previously on** — the last written-up session's loose ends and recap,
  *    printed as they were written. The text itself, not a link to the session
- *    log, and nothing inside that panel is clickable. The recap shown is the
- *    GM's own; the player recap belongs to the players and is never shown
- *    here in its place.
+ *    log. The recap shown is the GM's own; the player recap belongs to the
+ *    players and is never shown here in its place.
  *
- * 2. **Open threads** — every active thread, stalest first, each with how long
+ * 2. **Plots in play** — every active thread, stalest first, each with how long
  *    it has sat still in sessions. A row takes the GM to the thread.
  *
  * 3. **Who's been offstage** — the cast ranked by how long since the table saw
@@ -25,20 +24,22 @@
  *    has already been told never appears; the panel is the GM's private
  *    inventory of shots not yet fired.
  *
- * 5. **One button** — "Prep tonight's session" opens the Session Prep Wizard
- *    the same way the Session Manager does: the wizard is handed the campaign,
- *    finishing it hands the new session id back through onGoLive, and closing
- *    it changes nothing. Pressing the button twice opens one wizard, not two.
- *    While a session is already live the button is disabled, exactly as the
- *    Session Manager's is.
+ * 5. **One button** — "Prep tonight's session" ("Prep another session" when one
+ *    is prepared) opens the Session Prep Wizard the same way the Session Manager
+ *    does: the wizard is handed the campaign, finishing it hands the new session
+ *    id back through onGoLive, and closing it changes nothing. Pressing the
+ *    button twice opens one wizard, not two. While a session is live, the way
+ *    back to it takes the button's place (tonightsTable.readyToRun.test.tsx).
  *
  * Empty signal categories do not become empty cards. One invitation points to
  * existing creation and session routes. Accent colours come from
  * ENTITY_TYPE_CONFIG and nowhere else, and indigo — RealmChat's colour —
  * appears nowhere on this screen.
  *
- * 6. **One gilded button** (O2) — "Prep tonight's session" is the only gold on
- *    the page. "Start a live session" (the GM's live table) is secondary.
+ * 6. **One gilded button** (O2) — the next thing to do is the only gold on the
+ *    page: run the prepared session, or prep one. Starting with no prep and the
+ *    solo strip under the header ("No table tonight? Play solo with the AI DM.")
+ *    are secondary, and nothing here promises the player "your world".
  */
 
 import React from 'react';
@@ -230,7 +231,7 @@ describe('TonightsTable — the front door', () => {
   it('shows populated recap and story signals', () => {
     renderTable();
     expect(region(/previously on/i)).toBeTruthy();
-    expect(region(/open threads/i)).toBeTruthy();
+    expect(region(/plots in play/i)).toBeTruthy();
     expect(region(/offstage/i)).toBeTruthy();
     expect(region(/loaded guns/i)).toBeTruthy();
   });
@@ -240,7 +241,7 @@ describe('TonightsTable — the front door', () => {
       plots: [{ id: 'plot-first', title: 'The First Bell', status: 'active', description: '', relatedEntityIds: [] }],
     });
     renderTable({ campaign });
-    expect(region(/open threads/i).textContent).toContain('The First Bell');
+    expect(region(/plots in play/i).textContent).toContain('The First Bell');
     expect(screen.queryByRole('region', { name: /offstage|spotlight|loaded guns|moments/i })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Give the story another thread to follow' })).toBeNull();
   });
@@ -289,7 +290,7 @@ describe('Previously on — the last session, in its own words', () => {
     renderTable({ campaign: makeCampaign() });
     expect(screen.getByRole('heading', { name: 'Give the story another thread to follow' })).toBeTruthy();
     expect(screen.getByText(/Create a face in NPCs, a plot in Plots & Arcs, or a clue in Leads & Lore/)).toBeTruthy();
-    expect(screen.queryByRole('region', { name: /Previously on|Open threads|offstage|Spotlight|Loaded guns|Moments/i })).toBeNull();
+    expect(screen.queryByRole('region', { name: /Previously on|Plots in play|offstage|Spotlight|Loaded guns|Moments/i })).toBeNull();
     expect(screen.getByRole('button', { name: /Shape tonight's session/ })).toBeTruthy();
   });
 
@@ -326,45 +327,45 @@ describe('Previously on — the last session, in its own words', () => {
   });
 });
 
-// --- open threads ---------------------------------------------------------
+// --- plots in play --------------------------------------------------------
 
-describe('Open threads — sorted by how long they have sagged', () => {
-  it('lists the open threads stalest first', () => {
+describe('Plots in play — sorted by how long they have sagged', () => {
+  it('lists the plots stalest first', () => {
     renderTable();
-    const rows = within(region(/open threads/i)).getAllByRole('button');
+    const rows = within(region(/plots in play/i)).getAllByRole('button');
     expect(rows[0].textContent).toContain('Salt in the Wells');   // never moved
     expect(rows[1].textContent).toContain('The Crown Beneath');   // moved once, two sessions back
   });
 
   it('says how long each has sat still, in sessions', () => {
     renderTable();
-    const panel = region(/open threads/i);
+    const panel = region(/plots in play/i);
     expect(within(panel).getByText("Hasn't moved yet")).toBeTruthy();
     expect(within(panel).getByText("Hasn't moved in 1 session")).toBeTruthy();
   });
 
   it('leaves resolved and dormant threads out', () => {
     renderTable();
-    const panel = region(/open threads/i);
+    const panel = region(/plots in play/i);
     expect(panel.textContent).not.toContain('The Burned Ledger');
     expect(panel.textContent).not.toContain('The Cold Road');
   });
 
   it('takes the GM to the thread', () => {
     const { onNavigate } = renderTable();
-    fireEvent.click(within(region(/open threads/i)).getByRole('button', { name: /The Crown Beneath/ }));
+    fireEvent.click(within(region(/plots in play/i)).getByRole('button', { name: /The Crown Beneath/ }));
     expect(onNavigate).toHaveBeenCalledWith('plot', 'plot-crown');
   });
 
   it('wears the thread accent from ENTITY_TYPE_CONFIG', () => {
     renderTable();
-    expect(within(region(/open threads/i)).getByText('The Crown Beneath').className)
+    expect(within(region(/plots in play/i)).getByText('The Crown Beneath').className)
       .toMatch(accentPattern('plot'));
   });
 
   it('omits the empty threads panel while the shared invitation remains', () => {
     renderTable({ campaign: makeCampaign() });
-    expect(screen.queryByRole('region', { name: /open threads/i })).toBeNull();
+    expect(screen.queryByRole('region', { name: /plots in play/i })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Give the story another thread to follow' })).toBeTruthy();
   });
 });
@@ -455,17 +456,20 @@ describe('Loaded guns — what is primed and pointing at tonight', () => {
 
 // --- the one button -------------------------------------------------------
 
-describe('Prep tonight\'s session — the one button', () => {
-  it('offers a single way into the Session Prep Wizard', () => {
+describe('the way into the Session Prep Wizard', () => {
+  // `full` has a session prepared already, so the header offers to prep another.
+  const PREP = /^prep another session$/i;
+
+  it('is one button', () => {
     renderTable();
-    const button = screen.getByRole('button', { name: /prep tonight.s session/i });
+    const button = screen.getByRole('button', { name: PREP });
     expect(button.tagName).toBe('BUTTON');
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('opens the wizard with the campaign', async () => {
     renderTable();
-    fireEvent.click(screen.getByRole('button', { name: /prep tonight.s session/i }));
+    fireEvent.click(screen.getByRole('button', { name: PREP }));
     await screen.findByRole('dialog', {}, WAIT);
     expect(h.wizardProps).toHaveLength(1);
     expect(h.wizardProps[0].campaign).toBe(full);
@@ -475,7 +479,7 @@ describe('Prep tonight\'s session — the one button', () => {
 
   it('opens one wizard however many times the button is pressed', async () => {
     renderTable();
-    const button = screen.getByRole('button', { name: /prep tonight.s session/i });
+    const button = screen.getByRole('button', { name: PREP });
     fireEvent.click(button);
     fireEvent.click(button);
     fireEvent.click(button);
@@ -485,7 +489,7 @@ describe('Prep tonight\'s session — the one button', () => {
 
   it('hands the finished session on and closes', async () => {
     const { onGoLive } = renderTable();
-    fireEvent.click(screen.getByRole('button', { name: /prep tonight.s session/i }));
+    fireEvent.click(screen.getByRole('button', { name: PREP }));
     await screen.findByRole('dialog', {}, WAIT);
     fireEvent.click(screen.getByRole('button', { name: 'Stub go live' }));
     expect(onGoLive).toHaveBeenCalledTimes(1);
@@ -495,7 +499,7 @@ describe('Prep tonight\'s session — the one button', () => {
 
   it('changes nothing when the wizard is closed', async () => {
     const { onGoLive } = renderTable();
-    fireEvent.click(screen.getByRole('button', { name: /prep tonight.s session/i }));
+    fireEvent.click(screen.getByRole('button', { name: PREP }));
     await screen.findByRole('dialog', {}, WAIT);
     fireEvent.click(screen.getByRole('button', { name: 'Stub close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), WAIT);
@@ -508,13 +512,16 @@ describe('Prep tonight\'s session — the one button', () => {
       sessionLogs: [session({ id: 'sess-live', title: 'Tonight', status: 'active' })],
     });
     renderTable({ campaign });
-    const button = screen.getByRole('button', { name: /prep tonight.s session/i }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
-    expect(button.getAttribute('title')).toBe('A session is already live');
-    fireEvent.click(button);
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(h.wizardProps).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: /prep (tonight.s|another) session/i })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Continue Session' }).disabled).toBe(false);
   });
+});
+
+it('keeps one gilded button on the page, with every door wired', () => {
+  renderTable({ onQuickStart: noop });
+  const gilded = screen.getAllByRole('button').filter((b) => /\bbg-gilded\b/.test(b.className));
+  expect(gilded.map((b) => b.textContent?.trim())).toEqual(['Run this session']);
+  expect(screen.getByRole('button', { name: 'Start without prep' })).toBeTruthy();
 });
 
 // --- voice ----------------------------------------------------------------

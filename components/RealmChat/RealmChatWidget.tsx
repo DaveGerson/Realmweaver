@@ -632,6 +632,10 @@ export const RealmChatWidget: React.FC<RealmChatWidgetProps> = ({ campaign, onAd
                                         <ArticleEditor 
                                             article={selectedDraft.data as Article} 
                                             allArticles={campaign.articles}
+                        allNpcs={campaign.npcs}
+                        allLocations={campaign.locations}
+                        allFactions={campaign.factions}
+                        allItems={campaign.items}
                                             onUpdate={(_, data) => handleUpdateDraft(selectedDraft.id, data)} 
                                             onDelete={() => {}}
                                             isMockMode={isMockMode}

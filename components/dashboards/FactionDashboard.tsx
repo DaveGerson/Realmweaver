@@ -71,7 +71,7 @@ interface FactionDashboardProps {
 }
 
 export const FactionDashboard: React.FC<FactionDashboardProps> = ({ factions, npcs = [], locations = [], onFactionCreated, onSelectFaction, isMockMode, isOfficialSetting, campaignContext }) => {
-  const { filteredEntities: filteredFactions, searchTerm, setSearchTerm } = useEntitySearch(factions, ['name', 'description', 'goals']);
+  const { filteredEntities: filteredFactions, searchTerm, setSearchTerm } = useEntitySearch(factions, ['name', 'aliases', 'description', 'goals']);
   const incremental = useIncrementalList(filteredFactions, { resetKey: searchTerm });
   const { getRovingProps } = useRovingTabIndex({
     direction: 'both', columns: { base: 1, md: 2, xl: 3 },

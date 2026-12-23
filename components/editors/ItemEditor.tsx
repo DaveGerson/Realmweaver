@@ -95,6 +95,36 @@ function ItemPageHeader({ title, onDelete }: { title: string; onDelete: () => vo
   );
 }
 
+/** What the item hides: the GM's alone, never sent to players. */
+function ItemSecretField({ id, value, onChange, onBlur }: {
+  id: string;
+  value: string | undefined;
+  onChange: React.ChangeEventHandler<HTMLTextAreaElement>;
+  onBlur: React.FocusEventHandler<HTMLTextAreaElement>;
+}) {
+  return (
+    <div className="rounded-xl border border-amber-400/20 bg-amber-950/[0.12] p-4 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={id} className={`${fieldLabelClasses} flex items-center gap-1.5 text-amber-200`}>
+          <Icons.Lock className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+          What it hides
+        </label>
+        <span className="text-[11px] text-amber-200/75">GM only — never shown to players</span>
+      </div>
+      <textarea
+        id={id}
+        name="hidden"
+        rows={3}
+        value={value ?? ''}
+        onChange={onChange}
+        onBlur={onBlur}
+        placeholder="Secret curse, true identity, latent power, or hidden cost..."
+        className={`${textareaBaseClasses} w-full px-3 py-2 text-sm`}
+      />
+    </div>
+  );
+}
+
 // ─── Editor ───────────────────────────────────────────────────────────────────
 
 /** One item's page: its details, rules and holder. Text saves on blur; choices save at once. */
@@ -209,22 +239,51 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({ item, campaign, onUpdate
 
       {/* In a draft preview the host (chat generator, preview dialog) is the frame. */}
       <div className={isDraftPreview ? '@container space-y-6' : '@container space-y-6 bg-slate-900/55 p-4 sm:p-6 rounded-2xl border border-white/[0.06] shadow-card'}>
-        {/* Name + Rarity */}
+        <div>
+          <label htmlFor={fieldId('name')} className={`${fieldLabelClasses} mb-1.5`}>Item Name</label>
+          <input
+            id={fieldId('name')}
+            type="text"
+            name="name"
+            value={formData.name}
+            onChange={handleChange}
+            onBlur={handleBlur}
+            className={`${inputBaseClasses} w-full px-3 py-2`}
+          />
+        </div>
+
+        {/* Description */}
+        <AiTextarea
+          label="Description"
+          name="description"
+          value={formData.description}
+          onChange={handleChange}
+          onBlur={handleBlur}
+          rows={4}
+          placeholder="A detailed description of the item's appearance and history."
+          regenerateButton={<RegenerateButton entityId={item.id} fieldName="description" currentValue={formData.description} entityType="Item" entityContext={itemEntityContext} onRegenerate={handleFieldRegenerate('description')} isMockMode={isMockMode} campaignContext={campaignContext} />}
+        />
+
+        <ItemSecretField id={fieldId('hidden')} value={formData.hidden} onChange={handleChange} onBlur={handleBlur} />
+
+        {/* Properties & Abilities */}
+        <AiTextarea
+          label="Properties & Abilities"
+          name="properties"
+          value={formData.properties}
+          onChange={handleChange}
+          onBlur={handleBlur}
+          rows={4}
+          placeholder="The item's mechanical properties, abilities, and rules for use."
+          regenerateButton={<RegenerateButton entityId={item.id} fieldName="properties" currentValue={formData.properties} entityType="Item" entityContext={itemEntityContext} onRegenerate={handleFieldRegenerate('properties')} isMockMode={isMockMode} campaignContext={campaignContext} />}
+        />
+
+        {/* Rarity + Aliases */}
         <div className="grid grid-cols-1 @xl:grid-cols-2 gap-6">
           <div>
-            <label className={`${fieldLabelClasses} mb-1.5`}>Item Name</label>
-            <input
-              type="text"
-              name="name"
-              value={formData.name}
-              onChange={handleChange}
-              onBlur={handleBlur}
-              className={`${inputBaseClasses} w-full px-3 py-2`}
-            />
-          </div>
-          <div>
-            <label className={`${fieldLabelClasses} mb-1.5`}>Rarity</label>
+            <label htmlFor={fieldId('rarity')} className={`${fieldLabelClasses} mb-1.5`}>Rarity</label>
             <select
+              id={fieldId('rarity')}
               name="rarity"
               value={formData.rarity}
               onChange={handleRarityChange}
@@ -235,17 +294,16 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({ item, campaign, onUpdate
               ))}
             </select>
           </div>
+          <EntityAliasesField
+            entityId={item.id}
+            primaryName={formData.name}
+            aliases={formData.aliases}
+            onChange={(next) => {
+              setFormData((prev) => ({ ...prev, aliases: next }));
+              onUpdate(item.id, { aliases: next });
+            }}
+          />
         </div>
-
-        <EntityAliasesField
-          entityId={item.id}
-          primaryName={formData.name}
-          aliases={formData.aliases}
-          onChange={(next) => {
-            setFormData((prev) => ({ ...prev, aliases: next }));
-            onUpdate(item.id, { aliases: next });
-          }}
-        />
 
         {/* Item Type + Attunement + Weight + Value — sized by the panel, not the
             viewport, so the row also fits the narrow chat-preview column. */}
@@ -335,51 +393,6 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({ item, campaign, onUpdate
             holderKind={formData.holderKind}
             campaign={campaign}
             onChange={handleHolderChange}
-          />
-        </div>
-
-        {/* Description */}
-        <AiTextarea
-          label="Description"
-          name="description"
-          value={formData.description}
-          onChange={handleChange}
-          onBlur={handleBlur}
-          rows={4}
-          placeholder="A detailed description of the item's appearance and history."
-          regenerateButton={<RegenerateButton entityId={item.id} fieldName="description" currentValue={formData.description} entityType="Item" entityContext={itemEntityContext} onRegenerate={handleFieldRegenerate('description')} isMockMode={isMockMode} campaignContext={campaignContext} />}
-        />
-
-        {/* Properties & Abilities */}
-        <AiTextarea
-          label="Properties & Abilities"
-          name="properties"
-          value={formData.properties}
-          onChange={handleChange}
-          onBlur={handleBlur}
-          rows={4}
-          placeholder="The item's mechanical properties, abilities, and rules for use."
-          regenerateButton={<RegenerateButton entityId={item.id} fieldName="properties" currentValue={formData.properties} entityType="Item" entityContext={itemEntityContext} onRegenerate={handleFieldRegenerate('properties')} isMockMode={isMockMode} campaignContext={campaignContext} />}
-        />
-
-        {/* What it hides — GM-only secret nature, never sent to players */}
-        <div className="rounded-xl border border-amber-400/20 bg-amber-950/[0.12] p-4 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <label htmlFor={fieldId('hidden')} className={`${fieldLabelClasses} flex items-center gap-1.5 text-amber-200`}>
-              <Icons.Lock className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
-              What it hides
-            </label>
-            <span className="text-[11px] text-amber-200/75">GM only — never shown to players</span>
-          </div>
-          <textarea
-            id={fieldId('hidden')}
-            name="hidden"
-            rows={3}
-            value={formData.hidden ?? ''}
-            onChange={handleChange}
-            onBlur={handleBlur}
-            placeholder="Secret curse, true identity, latent power, or hidden cost..."
-            className={`${textareaBaseClasses} w-full px-3 py-2 text-sm`}
           />
         </div>
 

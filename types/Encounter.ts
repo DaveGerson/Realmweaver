@@ -22,6 +22,8 @@ export interface Combatant {
   id: string;
   /** ID-BEARING: the campaign NPC or creature record this combatant is. */
   npcId?: string;
+  /** The player character this row is: who keeps its wounds. A hero typed in by hand, or saved before this field, has none. */
+  pcId?: string;
   name: string;
   type: CombatantType;
   initiative: number;
@@ -52,9 +54,17 @@ export interface Encounter {
   id: string;
   sessionId?: string; // Links this encounter to a specific session
   sceneId?: string; // Links this encounter to the scene it originated from
+  /** The other scenes whose prepared fights joined this one while it ran. */
+  joinedSceneIds?: string[];
   round: number;
   turnIndex: number; // Index of the currently active combatant in the sorted list
   combatants: Combatant[];
+  /**
+   * The player characters this board has had on it, whoever was taken off since: a hero who is not here is new to the
+   * campaign. Absent on a board saved before this field, which cannot tell the two apart.
+   */
+  seatedPcIds?: string[];
+  /** The zones the fight is fought across (`rw.positions/1`). */
   zones?: Zone[];
   /** What the foes want, the terrain and the triggers, in the GM's words. */
   tacticsBrief?: string;

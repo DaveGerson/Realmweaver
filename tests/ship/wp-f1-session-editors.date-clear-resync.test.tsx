@@ -44,7 +44,7 @@ const log: SessionLog = {
   id: 'log-1',
   title: 'Session One',
   status: 'planned',
-  sessionDate: '2026-05-01T00:00:00.000Z',
+  sessionDate: '2026-05-01',
   plannedSceneIds: [], prepNotes: '', relatedPlotIds: [], runningNotes: '',
   structuredNotes: [], encounterLog: [], recap: '', notableEvents: '', looseEnds: '',
 } as SessionLog;

@@ -54,13 +54,11 @@ test('a GM runs an in-person session from go-live to a second group', async ({ p
   await note.press('Enter');
   await expect(page.getByText('The party hides behind the crane')).toBeVisible();
 
-  // The prepared fight comes in with one press.
-  await switchMobileSessionTab(page, 'Tools');
-  await page.locator('main').getByRole('button', { name: 'Combat Tracker', exact: true }).click();
-  const planned = page.getByRole('region', { name: 'Prepared fight' });
-  await expect(planned).toContainText('3 × Smuggler');
-  await planned.getByRole('button', { name: 'Bring them in' }).click();
-  await expect(planned).toHaveCount(0);
+  // The fight prepared for the scene starts with one press.
+  await switchMobileSessionTab(page, 'Active');
+  const planned = page.getByRole('region', { name: 'Prepared fight', exact: true });
+  await expect(planned).toContainText('3 x Smuggler');
+  await planned.getByRole('button', { name: 'Start this fight', exact: true }).click();
   await expect.poll(() => page.getByPlaceholder('Combatant Name').evaluateAll(
     inputs => inputs.filter(input => (input as HTMLInputElement).value.startsWith('Smuggler')).length,
   )).toBe(3);

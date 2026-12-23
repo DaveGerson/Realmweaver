@@ -16,7 +16,7 @@
  * `components/dialogs/SessionPrepWizard.tsx` — kept local here so this module
  * has zero dependency on the wizard component.
  */
-export type LazyChecklistStepId = 'strongStart' | 'beats' | 'secretsCheck';
+export type LazyChecklistStepId = 'strongStart' | 'beats' | 'secretsCheck' | 'entities';
 
 export interface ChecklistRow {
   /** Stable identity for the row — list keys only, never shown to the DM. */
@@ -52,10 +52,9 @@ export interface DeriveLazyChecklistInput {
    * Whether the wizard's lazy-only steps (Strong Start / Beats / Secrets
    * Check) exist in the CURRENT step order — only then do the "Strong
    * start" / "Potential scenes" / "Secrets and clues" rows carry a `stepId`
-   * to jump to. The standard flow's own steps (Scenes, NPCs & Locations)
-   * don't share an id with this checklist's rows, so there is no coherent
-   * jump target for them outside the lazy path — the row stays informational
-   * instead of turning into a dead click.
+   * to jump to. Outside the lazy path those rows stay informational instead of
+   * turning into a dead click. The people and places step can be reached from
+   * every flow, so its rows always jump.
    */
   lazyStepsAvailable: boolean;
 }
@@ -122,11 +121,13 @@ export function deriveLazyChecklistRows(input: DeriveLazyChecklistInput): Checkl
       id: 'fantastic-locations',
       label: 'Fantastic locations',
       detail: locationsCount > 0 ? `${pluralize(locationsCount, 'location')} gathered for tonight.` : 'None gathered yet.',
+      stepId: 'entities',
     },
     {
       id: 'important-npcs',
       label: 'Important NPCs',
       detail: npcsCount > 0 ? `${pluralize(npcsCount, 'NPC')} gathered for tonight.` : 'None gathered yet.',
+      stepId: 'entities',
     },
     {
       id: 'relevant-monsters',

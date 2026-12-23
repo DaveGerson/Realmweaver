@@ -49,9 +49,9 @@ Separately, the First Campaign Wizard's **"Try a Demo World"** button quick-fill
 
 RealmWeaver has three persistent areas:
 
-- **Sidebar (left)** — your campaign's table of contents, organized by entity type. All entity sections start expanded so your content is immediately visible. Hover any category and click the **+** icon to create a new entity. After completing the First Campaign Wizard, all sections automatically expand to reveal the content that was just created.
+- **Sidebar (left)** — your campaign's table of contents, organized by entity type. Open a list to browse it, or type in the filter to find a name; the record you are on keeps its list open.
 - **Main workspace (center)** — shows dashboards, editors, generators, and tools depending on what is selected.
-- **Header (top)** — the campaign menu (switch campaigns, create, import, export), global search, the save indicator, and quick access to the Continuity Checker, Evocation Wizard, World Simulation, Session Weaver (session prep), DM Coach, the keyboard shortcuts list, Display settings, and the Mock Mode toggle. On a phone the tools fold into two menus: the campaign's name, and **⋯**.
+- **Header (top)** — the campaign menu (switch campaigns, create, import, export), global search, the save indicator, and quick access to the Continuity Checker, Evocation Wizard, World Simulation, the DM Coach, the keyboard shortcuts list, Display settings, and the Mock Mode toggle. On a phone the tools fold into two menus: the campaign's name, and **⋯**.
 
 **Phones and tablets look different.** On a small or touch screen the app turns into an illustrated book on warm paper. A person or a place reads as a page: tap a line and press **Change** (or double-click it) to edit it where it stands. What you type is kept when you leave the line, and **Put it back** undoes it. Secrets stay covered until you open them, so you can hold the tablet at the table.
 
@@ -93,7 +93,7 @@ Found under **Setting** in the sidebar, this is where you configure your campaig
 - **Setting Type** — choose **Custom** to write your own world description, or **Official** to pick a published setting (Forgotten Realms, Ravenloft, Eberron, DragonLance, etc.). Official settings make generators search for lore-accurate content.
 - **World Setting Synopsis** — a free-form description of your world, its history, and current state. This text is the single most important input for AI consistency. Write two to five paragraphs for best results.
 - **Writing Style Profile** — see [Style Matching](#style-matching) below.
-- **Google Cloud API Key** — optional; enables real-time voice transcription in session logs.
+- **Live transcription** (at the end, folded) — optional; a Google Cloud API key here turns on real-time voice transcription in session logs. The fold says when a key is saved.
 
 ### Saving, Backups, and Multiple Tabs
 
@@ -142,6 +142,7 @@ Every connection in RealmWeaver reads as a plain sentence — *a scene takes pla
 **The world — the setting you build**
 
 - **NPCs** *(amber)* — everyone your players might meet. Find them under **NPCs** in the sidebar.
+  - Generated NPCs have an immediate want and a speaking habit that can change with the listener. Add an optional **Voice sample** to show how a line might sound. The spoken history records what happened at the table.
   - An NPC *belongs to* a faction.
   - An NPC *has named relationships* with other NPCs and player characters — "rival", "mentor", "family".
   - An NPC *keeps a history* of what has happened to them, session by session.
@@ -165,10 +166,10 @@ Every connection in RealmWeaver reads as a plain sentence — *a scene takes pla
   - A scene *takes place at* a location and *features* NPCs.
   - A scene *carries* read-aloud text, private GM notes, skill checks, and rewards.
 - **Plots** *(yellow)* — ongoing storyline threads, tracked as active, dormant, or resolved across sessions. Find them under **Plots**.
-  - A plot *involves* anything in your world — NPCs, locations, factions, items.
-- **Secrets** — what the players don't know yet: secrets, clues, revelations, and rumors. They live in the [Secrets & Clues Tracker](#secrets-and-clues-tracker).
-  - A secret *concerns* the entities it is linked to — the NPC who holds it, the place where it is buried.
-  - A secret *is learned* by the party, or by one character, when the moment comes. The session's log keeps the record.
+  - A plot *involves* anyone and anything it is about — NPCs, player characters, locations, factions, items.
+- **Secrets** — leads the party has not learned yet: secrets, clues, revelations, and rumors. They live in [Leads & Lore](#leads--lore).
+  - A lead *concerns* the entities it is linked to — the NPC who holds it, the place where it is buried.
+  - When the party learns it, **Party learned this** records it in that session's log, and the lead *remembers which session* it was learned in.
 
 **The table — what actually happened**
 
@@ -178,7 +179,7 @@ Every connection in RealmWeaver reads as a plain sentence — *a scene takes pla
   - After play, it *keeps* the recap and loose ends, and *records how each plot moved* — advanced, stalled, or unchanged.
 - **Player Characters** *(teal)* — your players' heroes, under **Player Characters**. Like items, they point at nothing — the rest of the world *points at them*: NPC relationships, session plans, mentions.
 - **Live combat** — initiative and HP for the current fight, in the [Combat Tracker](#combat-tracker). A combat *scene* is your prep; the live fight is its own thing at the table, and when the session ends it *is archived into* that session's log.
-- **Notes** *(slate)* — quick freeform thoughts, under **Notes**. Deliberately connected to nothing, so you can jot without filing.
+- **Notes** *(slate)* — quick freeform thoughts, under **Notes**. Jot without filing. Type `@` to name someone or somewhere, and the note shows on their page.
 
 Two things are worth knowing about how the layers behave:
 
@@ -191,11 +192,11 @@ Two things are worth knowing about how the layers behave:
 2. **Sketch the world** — a handful of NPCs, locations, and factions; link them as you go.
 3. **Plan the story** — create an Adventure, then break it into ordered Scenes.
 4. **Open plot threads** — add Plots for the storylines you want to track, linked to the entities they involve.
-5. **Plant secrets and clues** — in the Secrets & Clues Tracker, write down what's hidden and connect each entry to who or where it lives.
+5. **Plant secrets and clues** — in Leads & Lore, write down what's hidden and, if you like, connect each lead to who or where it lives.
 6. **Prep the session** — the Session Prep Wizard turns your scenes, cast, and plots into a plan.
 7. **Play, then close the loop** — run the session with the Session Runner, and let the Session End Wizard capture the recap, loose ends, and plot progress that feed your next prep.
 
-Prefer a visual tour? The [campaign model walkthrough](architecture/campaign-model-walkthrough.html) covers this same picture as an interactive page — a clickable map of all twelve types with one example story running through it (open it in a browser).
+For how the whole app works, in plain words, see [How RealmWeaver works](how-realmweaver-works.md).
 
 ### Entity Types
 
@@ -229,23 +230,29 @@ The workspace opens here. Talk with the AI conversationally. Describe what you h
 
 Click any entity in the sidebar to open its editor. Every field is editable. Look for the **sparkle icon** next to text fields — clicking it asks the AI to generate or rewrite that specific field using the entity's other information as context.
 
-Edits save themselves as you type. In the NPC, Location, Faction, Article, and Plot editors, the rich `@`-mention fields settle a moment after you stop typing, and anything still in flight is written out the instant you click away to another entity — so jumping straight from one NPC to the next never strands a half-typed paragraph on the wrong character.
+Edits save themselves as you type. In the NPC, Location, Faction, Article, Plot and Note editors, the rich `@`-mention fields settle a moment after you stop typing, and anything still in flight is written out the instant you click away to another entity — so jumping straight from one NPC to the next never strands a half-typed paragraph on the wrong character.
 
 **Location Aspects.** Every location editor has a compact **Aspects** section above the main description — two or three short, sensory one-liners ("Cold mist beads on every surface," "A draft hums one low note through the cracks") you can read straight to the table without reaching for a full paragraph. Type one and press Enter to add it, or click **Suggest aspects** to have the AI propose some from the location's existing name and description — no prompt to write. Remove any aspect with its × button. Newly generated locations arrive with aspects already written. Aspects are entirely optional; a location with none behaves exactly like one always did, and when a location is on stage in the Session Runner its aspects sit at the top of its card.
 
 **What This Player Wants More Of.** Open a player character and you'll find one small optional field for the *player*, not the character: jot down what you've noticed this player wants more of, one line each, in your own words — "wants more tactical combat," "came for the mystery." It's never required and never flagged as missing. The DM Coach's **Ask the Table** questions lean on it when it's there, and the AI's campaign context carries it into generation.
 
-**Names, tags and pictures.** Characters, places, factions, items and articles can carry **other names** — nicknames and titles that linking and search recognise like the real one. NPCs and player characters can have a portrait; it is shrunk and kept inside the campaign, so it travels with an export.
+**Names, tags and pictures.** Characters, places, factions, items and articles can carry **other names** — nicknames and titles that linking and search recognise like the real one. NPCs and player characters can have a portrait and a faction a crest; it is shrunk and kept inside the campaign, so it travels with an export.
+
+**Pictures and maps of places.** Add a view of the place, a region map or a zone map (PNG, JPEG or WebP, up to 8 MB), say what it is and give it a caption. Press a picture to open it full size. Press **Add pins** to mark on it where a place, a person, a faction, an item or one of this place's zones lies. Press the picture where the pin goes and choose what it marks, or just give it a name. Drag a pin to move it, use its arrow keys, or type how far it is from the left and the top. The list beside the picture says what each pin marks, and opens it. **Change the picture** puts a better map under the same pins. Only you see a place's pictures and their pins. A record that is pinned on a map says so on its own page: “Shown on a map of ...”. These pictures are files on this computer (see [Data Storage](#data-storage)), so an exported campaign holds only links to them.
 
 **Is this NPC still alive?** The NPC editor records whether someone is alive, dead, undead or missing. Left blank, nothing is claimed either way.
 
 **Stat blocks.** The **Stats & Combat** tab holds a full 5.5e stat block: AC, HP, speed, traits, actions, bonus actions, reactions, legendary and lair actions. Paste or type it, or ask the AI for a draft from what you already wrote. A **tactics brief** says what this creature opens with, when it runs, and what it never does. Mark a monster you reuse as a **creature record** and the **Bestiary** filter on the NPCs page lists it.
 
+Change armor class, hit points and **Challenge rating** (a number, or 1/8, 1/4 or 1/2; its XP follows).
+For a boss, press **Add legendary actions or resistance** and write the actions, how many it gets each round and
+its Legendary Resistances. The editor keeps separate
+counts inside and outside the lair, with a blank where the block gives no number.
+
 **Items with rules.** An item can say who carries it or where it rests, whether it is attuned, and its 5.5e mechanics: bonuses, charges and how they come back, spells and abilities. Paste the rules text and the AI can fill the fields for you to check.
 
-**Battlefields.** A location's **Battlefield** tab lists its zones, which ones touch, and whose lair it is.
+**Battlefields and prepared fights.** See [Adventures and Scenes](#adventures-and-scenes).
 
-**Prepared fights.** A scene's **Encounter** tab holds the fight you expect there: the groups and which side they are on, what is at stake, the phases that change it, and a few twists. See [Combat Tracker](#combat-tracker) for bringing it to the table.
 
 ### Player Characters
 
@@ -276,8 +283,16 @@ Connections make your world feel alive and improve AI generation quality:
 - **NPCs to Factions** — assign an NPC to a faction in the NPC editor; both sides update automatically
 - **Locations to Locations** — set a parent location to build hierarchies (e.g., "The Dragon's Lair" inside "Volcanic Peaks"); cycle detection prevents invalid nesting
 - **Scenes to NPCs and Locations** — link a scene to the characters and places it involves
-- **Suggested links** — while you write or generate a scene, Realmweaver points out names it recognises and offers to link them. Nothing is linked until you tick it, and a name two records share is never guessed
-- **Articles to Entities** — reference any number of NPCs, locations, or factions from a lore article
+- **Articles and plots to entities** — under **Who and what this is about**, press **Add a tie** and find people, places, factions and items by name; a plot can also be about a player character
+
+A linked name in your prep opens a quick card when you hover it with a mouse, or click or tap it. On a phone (a
+window under 768 pixels wide) the card is a bottom sheet, which a tap or a click opens and a hover never does.
+Escape closes the card and nothing else. In a dialog, pressing a name moves the keyboard into its card, and closing the
+card puts you back on the name.
+
+A name in double brackets, such as `[[Lamp Wardens]]`, is a link too, even when the record is called The Lamp Wardens;
+`[[Lamp Wardens|the keepers]]` shows "the keepers". Brackets stay in the text when no record, or more than one, has that
+name.
 
 When you delete an entity, all references to it across your campaign are automatically removed.
 
@@ -287,22 +302,45 @@ To delete an adventure, open it in the editor and use the **Delete** button. Del
 
 ### Adventures and Scenes
 
-An **Adventure** is a folder containing an ordered sequence of **Scenes**. Create an adventure first, then add scenes to it. Each generated scene includes:
+An **Adventure** is a folder containing an ordered sequence of **Scenes**. Create an adventure first, then add scenes to it. Have the words already? Choose **Write or paste it yourself** on the adventure's **Scenes** tab, or at the top of **Create New Scene**, and a blank scene opens. Anything already typed in **Your idea** goes along, into the new scene's GM Notes, where players never see it. Each generated scene includes:
 
 - **Read-Aloud Text** — descriptive prose ready to read directly to your players, with a copy button
 - **GM Notes** — private notes on goals, motivations, and outcomes
 - **Skill Checks** — relevant checks and DCs
 - **Rewards** — loot, gold, or story payoffs
 
-**Add a saved module** on the Adventures page brings an adventure over from another campaign, with the people, places, plots and leads its scenes rely on. You see the list first, and the copies are fresh and unplayed.
+**Preparing a fight.** In the location editor, open **Battlefield** or **Edit battlefield**. Name the zones,
+add GM-only tags and tick which zones lead to each other. One tick joins both zones. Untick it on one of them for a way that works
+in one direction only, such as a drop. Under each zone you can say how high it is, what the footing is like and what
+cover it gives, and for each zone it leads to, how far it is and what it takes (*a 15 ft drop*, *40 ft, a running
+jump*). Type a way's words on the side they are true from: the other side shows them until you write its own. Or press **Draft zones**: the AI drafts up to six from what the place already says, each with the words it was taken from. Untick what you don't want and press **Keep**. Nothing is saved before that, only the zones you keep are joined, and what you wrote stays.
+Two zones with the same name are numbered. To find a zone again, search for its name or a tag with **Ctrl+K**. You can also specify whose lair it is and describe the
+lair's regional effects.
+A combat scene can hold an **Encounter** (its tab in the scene editor). Name who is in the fight as you type: the people
+and creatures of your campaign are offered with their armor class and hit points, and any other name is kept as you
+wrote it. Say how many there are and whose side they fight on: the enemies, the party, or a side of their own.
+One line under them says how hard the fight looks for your heroes as they are now, the same rating the Combat Tracker
+gives. It is information only. **Phases
+and twists** holds the turns the fight can take in plain words with their numbers, and the twists. **Remove this fight** takes
+the whole plan off the scene, after asking. The plan keeps the name you chose, so if you rename that creature later,
+pick it again here.
 
-Drag and drop scenes in the sidebar to reorder them. Open an adventure and click the **Prep Document** tab to compile the entire adventure into a clean, printable markdown document that includes linked NPCs, locations, and scenes.
+**At the table**, the prepared fight waits on the live scene, under your GM notes: what is at
+stake, who is in it, the turns with their cues, the twists and the zones of the place, with your words for them. **Start this fight** opens the
+Combat Tracker with the heroes, every foe with its numbers, and the zones. If a fight is already running, the button
+adds the prepared foes to it and leaves its own plan in place; someone who is there already stays one person, and takes
+the side and the secret you planned for them. A foe whose name matches someone in your campaign comes with
+that record's AC, HP and CR; any other name comes in as a name, with no numbers. A disguise, a hidden allegiance or a
+side of its own goes into that foe's notes, which only you see. Once you have fought it, the scene says so and offers **Run it again**.
+If another fight is on the board with every foe down, **Start this fight** logs and closes the last fight first, and **Add these foes to the fight** keeps it going.
+
+Drag and drop scenes in the sidebar to reorder them, or use the up and down buttons on the adventure's **Scenes** tab. Open an adventure and click the **Prep Document** tab to read the whole adventure on one page: its people, places and scenes, and each prepared fight with its foes' numbers, turns and zones. **Copy to Clipboard** gives it as Markdown for your notes app.
 
 ### Backlinks Panel
 
-The **Backlinks Panel** appears in entity editors and shows every other entity in your campaign that references the current one. The collapsed header displays a count at a glance (for example, "Referenced By (3)"), so you can quickly see how connected an entity is without opening the panel. Expand it to see the full list and click any entry to navigate there directly.
+The **Backlinks Panel** appears in entity editors and shows every other entity in your campaign that references the current one, and the [leads](#leads--lore) that name it. Titles of leads the party has not learned stay covered until you ask to see them. A lead's name opens it on Leads & Lore. The collapsed header displays a count at a glance (for example, "Referenced By (3)"), so you can quickly see how connected an entity is without opening the panel. Expand it to see the full list and click any entry to navigate there directly.
 
-Backlinks cover structural links (faction membership, scene casts, location hierarchy, article references) *and* `@`-mentions typed into any entity's text — NPCs, locations, factions, articles, plots, and scenes are all scanned as mention sources. Session logs, player characters, and notes get backlinks too: opening a player character shows the articles, plots, and NPC relationships that point at them.
+Backlinks cover structural links (faction membership, scene casts, location hierarchy, article references) *and* `@`-mentions typed into any entity's text — NPCs, locations, factions, articles, plots, scenes and notes are all scanned as mention sources. Sessions come first: a promise still open that names the person or place is at the top, then the sessions that met them, then those that only mention them. A note or session that types the name without `@` is found too, unless a player character or another record has the same name. Session logs, player characters, and notes get backlinks too: opening a player character shows the articles, plots, and NPC relationships that point at them.
 
 ### Entity History and Versions
 
@@ -318,41 +356,51 @@ The Lorebook is your campaign encyclopedia. Articles are ideal for historical ev
 
 ### Tonight's Table
 
-**Tonight's Table** sits at the top of the sidebar and answers one question: what matters tonight. It reads what you have already written, so there is nothing to keep up to date.
+The sidebar keeps its main destinations visible while their lists start collapsed. Open a list to browse it,
+or use the filter to reveal matching entries. The selected scene or lore entry keeps its parent path visible.
+Collapse always closes a list, even on the selected path; selecting something new opens its path again.
 
-- **Previously on** — the recap and loose ends from your last completed session, in the words you wrote them.
-- **Open threads** — your active plot threads, stalest first, each labelled with how many sessions have passed since one moved it forward. A thread nobody has touched in four sessions sits at the top.
-- **Who's been offstage** — your cast ranked by how long since the table saw them. An NPC counts as on stage when the running log tags them, when a session plans them, or when a planned scene features them.
+**Tonight's Table** sits at the top of the sidebar and answers one question: what matters tonight. It reads what you have already written, so there is nothing to keep up to date. A session you have prepared leads, then your last recap; populated story signals follow. Empty signal categories stay out of the way, with one invitation pointing to existing routes for adding a face, a plot, or a clue. That invitation disappears once the campaign has a story signal to follow. A campaign with no people, places or adventures yet also offers **Draft a starting cast**, which reopens the starter wizard.
+
+- **Ready to run** — the session you prepared, with the day you set for it, what it holds and its opening. **Run this session** opens it in the Session Runner; **Keep prepping** reopens it in the wizard. Other prepared sessions wait behind **Show more**: dated ones first, the earliest leading, then those without a date, the newest leading. A plan you dated before the last session you played reads **Prepared earlier, not played**, and prepping tonight's leads the page again.
+- **Previously on** — **Still open**, the loose ends from the last session you wrote up, one to a line, then its recap, in the words you wrote them. A long recap is folded behind **Read the whole recap**. A session you ended without writing a recap is named first and never hides the one before it.
+- **Plots in play** — populated active plot threads, stalest first, each labelled with how many sessions have passed since one moved it forward. A thread nobody has touched in four sessions sits at the top.
+- **Who's been offstage** — populated cast, ranked by how long since the table saw them. Last seen uses logged entrances and appearances you confirm under **Who appeared?** at session close. You can search for an unexpected guest. Leaving a suggested name unchecked keeps a skipped scene out of history. A plan or an ordinary mention alone leaves **No appearance logged**.
 - **Spotlight** — your players' characters, quietest first: who has not been named in a running-log note for the longest. It reads the notes you already take (a character counts as in the spotlight when a note names them, or tags them), so a character called only by a nickname the log never spells out will read as quiet — write the name once and it catches up.
-- **Loaded guns** — leads the party has not learned yet that concern someone or somewhere the next session already plans to visit, or that was on stage last time.
+- **Loaded guns** — leads not yet learned that concern someone or somewhere the next session already plans to visit, or that the last completed session refers to. A reference can suggest a lead without proving anyone was present.
 
-Open threads also show a plot's **countdown clock** when it has one, "Time's up" once it has run out, and the plot's **If ignored** move — see [Plot Pressure](#plot-pressure-clocks-and-if-ignored).
+Plots in play also show a plot's **countdown clock** when it has one, "Time's up" once it has run out, and the plot's **If ignored** move — see [Plot Pressure](#plot-pressure-clocks-and-if-ignored).
 
-Two buttons: **Prep tonight's session** opens the Session Prep Wizard from here, and **Just start playing** skips prep entirely — it opens a freeform session and drops you straight into the Session Runner with an empty Stage. Click any thread or name to go straight to it.
+**Prep tonight's session** opens the Session Prep Wizard; **Start a live session** skips prep and opens the Session Runner with an empty Stage. Once a session is ready to run they read **Prep another session** and **Start without prep**. To run the same campaign for another group, choose **Start another table** in the campaign library: see [All Campaigns](#all-campaigns). Click any populated thread or name to go straight to it.
 
 Tonight's Table also keeps your campaign's **Moments** — every running-log entry you starred during play, gathered chronologically across all your sessions. Star the natural 20 at the worst time or the betrayal nobody saw coming, and it lands here; click any moment to revisit its session.
 
 ### Session Prep Wizard
 
-Open the **Session Weaver** from the header (or start a session directly from a Session Log). The wizard walks you through five steps:
+Open it with **Prep tonight's session** on Tonight's Table or **Prepare Session** on the Session Log dashboard. The header's **DM Coach** button opens the coach, not this wizard. The wizard walks you through five steps:
 
 1. **Adventure** — choose which adventure you are running, or run a session without an adventure
 2. **Scenes** — select which scenes from the adventure to include; planned and in-progress scenes are pre-checked
-3. **NPCs and Locations** — the wizard automatically pulls NPCs and locations linked to your selected scenes; add or remove extras with a search filter
+3. **NPCs and Locations** — the wizard pulls in the NPCs and locations linked to your selected scenes. Take out anyone who won't appear (they stay on the step, faded, so you can put them back), and search by any of their names to add others
 4. **Plot Threads** — select which active plots are in play this session
-5. **Go Live** — set a session title and write optional prep notes, then launch the Session Runner, or **save a draft** and come back to it
+5. **Go Live** — set a session title and write optional prep notes, then launch the Session Runner
 
-Loose ends from last session are offered at the start so you can carry the ones you want into tonight. If you try to leave with unsaved prep, the wizard asks first.
+If no adventure is selected, the scenes step and the NPCs and Locations step are skipped. To line up people and places anyway, press **NPCs** or **Locations** on the last step; this works with Lazy prep too. It is only a reminder for you: the Session Runner offers them first when someone walks in or the party moves.
 
-If no adventure is selected, the scenes and entities steps are skipped automatically.
+Someone you add to a scene after preparing its session is expected in that session too.
 
-Would rather prep light? Toggle **Lazy prep** on the first step and the wizard trades those middle steps for three quick moves: write a strong start — the first thing you'll say when the session starts — list a few beats for what might happen, and take a glance at **Leads for tonight**, the clues and secrets the party has not learned. You can jot a new clue there; one tied to nothing sits under **For any scene**. It works alongside whichever adventure you picked, so the cast and places you would have gathered anyway are still there for that glance, then you go live the same way.
+**Save draft** keeps your plan as a planned session without going live. The wizard always opens on a fresh plan, so to carry on with a planned session press **Keep prepping** beside it on the first step. Save draft and Go Live change only what the wizard sets (title, adventure, scenes, cast and places, plots, beats and prep notes), so a session's scratchpad, running log, recap, notable events and loose ends are kept. Closing the wizard, opening another planned session, or leaving the page (the browser's Back, a pick in **Ctrl+K**, a reload) asks first when it would lose prep you haven't saved.
 
-Don't want to write the strong start cold? Wherever the wizard asks how you are opening tonight — the lazy path's Strong Start step, or the cold-open card on the standard path's Go Live step — a row of style chips drafts it for you, in your campaign's own voice. **Draft it from last session** composes a short read-aloud "previously on…" from your last recap, loose ends, and starred moments; it appears once you have a finished session to draw on. **Drop into action** always works, even in your very first session — it drops the party straight into motion with no recap needed. **Reincorporate** builds the opener around one piece of your campaign's own history you haven't touched in a while, and only shows up when there is something to spend. Each fills the strong-start field as a draft — edit it freely, or pick another.
+Beat completion marks made elsewhere are kept when you save. If the campaign changed, or the planned session was removed or has already gone live, the wizard leaves your entered prep in place and explains why it cannot save to that session.
+
+Would rather prep light? Turn on **Lazy prep** at the top of the first step, which stays on for your next session, and the wizard trades those middle steps for three quick moves: write a strong start — the first thing you'll say when the session starts — list a few beats for what might happen, and take a glance at **Leads for tonight**: the leads not yet learned that are tied to tonight's cast and places, then the unlinked ones under "For any scene" (with no cast or places gathered, every lead not yet learned, in one list). Thought of one more clue while you look? Type it in **Add a clue for any scene** and press Enter. It joins the list right away, and your strong start and beats stay as you left them. To link or edit a lead, open Leads & Lore. It works alongside whichever adventure you picked, so the cast and places you would have gathered anyway are still there for that glance, then you go live the same way.
+
+Don't want to write the strong start cold? Wherever the wizard asks how you are opening tonight — the lazy path's Strong Start step, or the **Strong start** card on the standard path's Go Live step — a row of style chips drafts it for you, in your campaign's own voice. **Draft it from last session** composes a short read-aloud "previously on…" from your last recap, loose ends, and starred moments; it appears once you have a finished session to draw on. **Drop into action** always works, even in your very first session — it drops the party straight into motion with no recap needed. **Reincorporate** builds the opener around one piece of your campaign's own history you haven't touched in a while, and only shows up when there is something to spend. Each fills the strong-start field as a draft — edit it freely, or pick another. While a draft is being written, **Cancel** beside the chips stops it and leaves the field as it was. Typing into the opening text also stops the draft, so a late AI reply cannot replace your words. When a draft takes the place of an opening you wrote, a line under the box says so, and **Put mine back** returns yours, with anything you have added since.
 
 Stuck for beats? **Suggest a few** on the Beats step asks the AI for five or six possible scenes for tonight — each a one-line title with an optional hook — with nothing to type. They arrive checked; untick the ones you don't want and click **Add** to fold the rest into your beats, or **Discard** to throw the whole batch away without a trace.
 
-On the **Review & Go Live** step, the **Lazy DM checklist** (collapsed until you open it) is a plain, judgment-free mirror of the eight-step Lazy Dungeon Master method — what you have for a strong start, scenes, secrets, locations, NPCs, and rewards, in one glance. It never turns red, never nags, and never blocks Go Live. With lazy prep on, the Strong Start, Beats, and Leads for tonight lines are links that jump straight back to that step.
+On the **Review & Go Live** step, the **Lazy DM checklist** (collapsed until you open it) is a plain, judgment-free mirror of the eight-step Lazy Dungeon Master method — what you have for a strong start, scenes, secrets, locations, NPCs, and rewards, in one glance. It never turns red, never nags, and never blocks Go Live. Its locations and NPCs lines take you to the people and places step. With lazy prep on, the Strong Start, Beats, and Secrets and clues lines are links that jump straight back to that step (the last one to Leads for tonight).
+
 
 ### Preparing Without the Wizard
 
@@ -362,9 +410,11 @@ You can also prep manually:
 - Review your **adventures and scenes** in the editor
 - Open the **Prep Document** in your adventure for a printable overview
 - Check your **Plots** dashboard to review active storylines
-- Use **DM Coach** for narration and improv practice
+- Use **DM Coach** for narration, random tables and improv practice. With no session live, **Save to Campaign Notes** keeps
+  the text, table or roleplay as a note; during a session the same button is **Add to session log**
+- Open a scene and press **Make this the current scene** so the DM Coach works from it. This does not start a session
 
-Or don't prep at all. **Start Now** on the Session Timeline (and **Just start playing** on Tonight's Table) opens a freeform session immediately — no adventure, no scenes, nothing planned. You set the stage as you go; see [The Stage](#the-stage) below. Prepped scenes stay on the shelf and can be pulled in at any moment.
+Or don't prep at all. **Start Now** on the Session Timeline (and **Start a live session**, or **Start without prep**, on Tonight's Table) opens a freeform session immediately — no adventure, no scenes, nothing planned. You set the stage as you go; see [The Stage](#the-stage) below. Prepped scenes stay on the shelf and can be pulled in at any moment.
 
 ---
 
@@ -374,23 +424,24 @@ Or don't prep at all. **Start Now** on the Session Timeline (and **Just start pl
 
 The Session Runner is a three-column live-game interface. It works with a full prepped scene list, a handful of beats, or nothing at all — the centre column is never empty.
 
-- **Left column — Scenes** — tonight's scenes as a menu, not a track: click any scene to enter it, in any order. A scene you started and stepped out of shows as paused so you can come back to it; **Pull a scene from the shelf** adds any prepped scene from any adventure, and each scene's small **put back** control returns it to the shelf for another night. Beats, your spotlight strip, and last session's recap live here too.
-- **Center column — the Stage and the active scene** — the Stage (where the party is, who is with them, what is happening) sits on top; the active scene's read-aloud text, GM notes, skill checks and rewards render below it when a scene is open, with **Done**, **Next Scene** and **Set Aside** controls. The location card and the NPC cards show everyone and everywhere present, scene or Stage.
-- **Right column — Quick Tools** — **Look up lore** (search every NPC, place, faction, item and article without leaving the table), DM Coach shortcut, Complicate This (with the dormant-material shelf), GM Intrusion, Extras, Quick Tables, dice roller, Leads & Lore, Quick NPC Generator, and your active plots with their status and countdown clocks
+- **Left column — Scenes** — tonight's scenes as a menu, not a track: click any scene to enter it, in any order. A scene you started and stepped out of shows as paused so you can come back to it; **Pull a scene from the shelf** adds any prepped scene from any adventure, and each scene's small **put back** control returns it to the shelf for another night. Your Strong Start is at the top; **Open threads** (loose ends, plots, leads and scenes still waiting), beats and your spotlight strip live here too.
+- **Center column — the active scene and the Stage** — with a scene open, its own words come first: the read-aloud text, then your GM notes, with **Done**, **Next Scene** and **Set Aside** beside the title. The Stage follows (where the party is, who is with them, what is happening), then the place, the people, and the scene's skill checks and rewards. The location card and the NPC cards show everyone and everywhere present, scene or Stage, with what you already wrote about them: a person's look, where they are mentioned (three titles, then **and N more**) and what they carry; for a place, what is kept there and where it is mentioned. With no scene open, the Stage is at the top.
+- **Previously...** — last session's recap, folded, and on a phone or tablet what is still open with the session it came from. It sits right under the Stage when no scene is open, and at the end of the column when one is. **Read the whole recap** opens it.
+- **Right column — Quick Tools** — DM Coach shortcut, Complicate This (with the dormant-material shelf), GM Intrusion, Extras, Quick Tables, dice roller, Leads & Lore, Quick NPC Generator, and your active plots with their status and countdown clocks
 
-On mobile, the three columns collapse into tabs you can swipe between, and a floating **Quick Tools** button appears in the bottom-right corner with shortcuts to DM Coach, the Dice Roller, and — when your DM Style mode shows them — the Combat Tracker and Leads & Lore. The menu is fully keyboard-operable: opening it moves focus to the first item, Up/Down arrows move between items, and Escape closes it and returns focus to the button.
+On a phone or tablet, the three columns become tabs, and your Strong Start opens above everything else in **Active** as the session begins. Press its heading to fold it. Every tool is in the **Tools** tab, and each one answers right under its own button.
 
 ### The Stage
 
 The Stage is the live truth of the table, independent of any prepped scene. It answers three questions and nothing else:
 
 - **Where is the party?** Pick a place from your locations, or just name one — "a nameless roadside shrine" is fine. A named place can be promoted with **Save as a location** the moment it turns out to matter.
-- **Who is here?** The active scene's own cast appears as fixed chips; anyone you add — **Add someone** searches your NPCs, and a Quick NPC made with no scene open walks straight on — appears as a chip you can take off stage again.
+- **Who is here?** The active scene's own cast appears as fixed chips; anyone you add appears as a chip you can take off stage again. Take off someone you made up tonight and they leave the scene they were made in too, even after the party has come back to it. **Add someone** searches your NPCs by name or other name, or puts someone new on stage from a name alone. Anyone you make up at the table, there or with Quick NPC, Extras or **Make this canon**, joins the scene that is open, so they are still in it when the party comes back. In a session you prepared, each scene shows its own people, minus anyone you took out in prep. When you add someone, two groups come first: **Also in this scene as written** is anyone the scene names who isn't showing in it, and **Expected tonight** is anyone you planned who isn't in a scene. Places work the same way. People the scene was written with who aren't showing are also named on the Stage itself, under **Also in this scene as written**: tap a name to bring them on.
 - **What's happening right now?** One line. Press Enter or click away to keep it.
 
-Entering a prepped scene clears the Stage, because the scene now says where you are. Finishing a scene with **Done** (or stepping out with **Set Aside**) hands the scene's place and people back to the Stage, so the room persists after the script runs out. Every change — a move, an arrival, a departure, a new "now" — is logged to the Running Log, which is how an improvised night gets a timeline for the recap without anyone typing it.
+Entering a prepped scene clears the Stage, because the scene now says where you are. Finishing a scene with **Done** (or stepping out with **Set Aside**) hands the scene's place and people back to the Stage, so the room persists after the script runs out. Someone you made canon but have not said the party met stays in the scene. Every change — a move, an arrival, a departure, a new "now" — is logged to the Running Log, which is how an improvised night gets a timeline for the recap without anyone typing it.
 
-Everything that reads the scene reads the Stage too: the NPC cards with their voice notes and logged lines, the Combat Tracker's auto-filled roster, Complicate This, and the DM Coach's picture of who is in the room.
+Everything that reads the scene reads the Stage too: the NPC cards with their voice notes and logged lines, the people the Combat Tracker offers for a fight, Complicate This, and the DM Coach's picture of who is in the room.
 
 ### Scenes as a Menu
 
@@ -398,53 +449,60 @@ Nothing in tonight's list has to be played in order, or at all. Enter a scene an
 
 ### Beats
 
-Beats are a loose checklist that belongs to the session as a whole, not to any single scene — quick one-line prompts for what might happen tonight rather than a fully worked-out plan. List a few from the Session Prep Wizard before the table sits down, or add one straight from the Scene List panel while you play. Check one off when it lands, edit the wording if the story bends, or remove it if you never got to it — nothing here is locked in, so jot down more than you expect to use. Press the small **play** control on a beat to make it the Stage's "what's happening right now".
+Beats are a loose checklist that belongs to the session as a whole, not to any single scene — quick one-line prompts for what might happen tonight rather than a fully worked-out plan. List a few from the Session Prep Wizard before the table sits down, or add one straight from the Scene List panel while you play. Check one off when it lands, edit the wording if the story bends, or remove it if you never got to it (**Undo** puts it back for ten seconds) — nothing here is locked in, so jot down more than you expect to use. Press the small **play** control on a beat to make it the Stage's "what's happening right now".
 
 ### Spotlight Tonight
 
-Under the beats, **Spotlight tonight** lists your players' characters with how many running-log notes named them so far this session. A character reading "quiet so far" is not a warning — it is a nudge to look their way in the next scene. Tonight's Table keeps the same reading across sessions.
+Under the beats, **Spotlight tonight** lists your players' characters with how many running-log notes named them, or the person who plays them, so far this session. A character reading "quiet so far" is not a warning — it is a nudge to look their way in the next scene. Tonight's Table keeps the same reading across sessions.
 
 ### Running Log
 
-The Running Log sits at the bottom of the Session Runner. Use it to capture notes without leaving the screen:
+The Running Log sits at the bottom of the Session Runner. On a phone held sideways it folds to one line, so the scene keeps the screen; tap that line to open it. Use it to capture notes without leaving the screen:
 
 - Type a note and hit Enter (or use the **voice button** to dictate hands-free via browser speech recognition)
 - Tag notes as Combat, NPC, Decision, Loot, or Discovery
 - Use `@` to mention entities by name — they become clickable links
 - Toggle **Important Only** to filter the log to highlighted entries
+- Deleting a note offers **Undo** for ten seconds, which puts it back in its place
 - System events such as scene transitions, moves and arrivals on the Stage, dice rolls, NPC creation, and plot-clock ticks are automatically logged with color-coded icons
+- A lead one character learned is logged as “Aria learned: …”, with both the lead and character chips; it does not imply party sharing
+- A lead the party learned ("Party learned: …", from **Party learned this** in Quick Tools, the Callback Machine or Leads & Lore) is logged too, in plain text
 
 ### Voice Capture
 
 Tap the microphone icon in the Running Log to start voice capture. RealmWeaver uses browser speech recognition to transcribe your words in real time. Speak naturally — the captured text appears as a note entry. The microphone button only appears in browsers that support speech recognition.
 
-For a longer-form transcript, open a Session Log and use **AI Scribe**, which streams audio to Google's live transcription service and appends the result to your running notes. AI Scribe requires a Google Cloud API key in Campaign Settings; if the connection fails you get a toast telling you to check the key.
+For a longer-form transcript, open a Session Log and use **AI Scribe**, which streams audio to Google's live transcription service and appends the result to your running notes. AI Scribe requires a Google Cloud API key, which you add in Setting Overview under **Live transcription**; if the connection fails you get a toast telling you to check the key.
+
+Recorded the night with another tool? Open the session's page, during play or afterwards, and press **Import transcript** to add a .txt or .vtt file to its Scratchpad. Each speaker's words go on a line of their own, without the timestamps.
 
 ### Make This Canon
 
-Hover over any note you typed yourself in the Running Log (tap it on mobile) and click the **Make this canon** icon to turn it into a real entity. RealmWeaver proposes a name from the note's leading phrase — edit it if you like — then pick New NPC, New Location, New Item, or New Note and click Save. A new NPC is linked to your active scene automatically, or placed on the Stage if no scene is open; either way the promotion is logged to the Running Log and you get a confirmation toast. Nothing is ever promoted for you: Cancel throws nothing away, and a note you never promote stays exactly as valid as it always was.
+Hover over any note you typed yourself in the Running Log (tap it on mobile) and click the **Make this canon** icon to turn it into a real entity. RealmWeaver proposes a name from the note's leading phrase — edit it if you like — then pick New NPC, New Location, New Item, or New Note and click Save. A new NPC joins the scene that is open. Tick **The party met them in this session** and they go on the Stage too, which logs that they came in; leave it unticked for someone the party has only heard of. Either way the promotion is logged to the Running Log, and the note shows **Made canon** with a link to the new entry in place of the button. Nothing is ever promoted for you: Cancel throws nothing away, and a note you never promote stays exactly as valid as it always was.
 
-You get the same **Make this canon** button on a session's structured notes in the Session Log editor, so you can turn a note into an entity after the fact too — reviewing a past session works the same way, just without scene-linking or Stage placement, since both only make sense mid-session. The promotion note lands in the log you are reviewing.
+You get the same **Make this canon** button on a session's structured notes in the Session Log editor, so you can turn a note into an entity after the fact too — reviewing a past session works the same way, just without scene-linking or Stage placement, since both only make sense mid-session. For a new NPC there, tick **The party met them in this session** if they did, and it counts toward when they were last seen. The promotion note lands in the log you are reviewing.
 
 ### Quick NPC Generator
 
-In the right panel of the Session Runner, the **Quick NPC Generator** lets you create a new NPC on the fly without leaving the runner. The new NPC is immediately added to your campaign and linked to the active scene — or, when no scene is open, put straight onto the Stage.
+In the right panel of the Session Runner, the **Quick NPC Generator** lets you create a new NPC on the fly without leaving the runner. The new NPC is immediately added to your campaign, put on the Stage and joined to the scene that is open. The preview shows everything that will be saved: their look, manner, voice and wants, with the rest under **Also saved with them**. **Edit** opens all of it, so you can change a line, clear it, or leave out a piece of their past. **Regenerate** keeps the draft you have, with your changes, until a new one arrives. You can fold the panel and come back to the draft.
 
 ### NPC Voice at the Table
 
-Every NPC has an optional **Voice** field in their editor — accent, cadence, verbal tics, register ("clipped sentences, never uses contractions, calls everyone 'pet'"). When that NPC appears in the live scene, their voice notes sit at the top of their card, right where you glance before speaking.
+Every NPC has an optional **Voice** field in their editor — accent, cadence, verbal tics, register ("clipped sentences, never uses contractions, calls everyone 'pet'"). When that NPC appears in the live scene, their voice notes sit near the top of their card, right under how they look, where you glance before speaking.
 
 Beneath the voice, the card shows the NPC's most recent **logged lines** — press **Log a line** on the card (or **Log this line** in the DM Coach's roleplay tool) to save something they actually said at the table. The AI reads both when it roleplays that NPC, so Serah still sounds like the Serah your table has heard, not the one on a six-month-old character sheet.
 
 ### Complicate This, GM Intrusion, and the Shelf
 
-**Complicate This** in Quick Tools samples two or three pieces of your world's dormant material — an offstage NPC, an unrevealed secret linked to someone present, a stalled thread, a scene you prepped and never ran — and asks the AI for one complication that brings them back into the scene. Nothing to type: press it, read the card, **Use It** to log it (and, if a secret was spent, record that the party learned it in one tap) or **Another** for a fresh draw. The people currently on the Stage count as present, not offstage.
+**Complicate This** in Quick Tools samples two or three pieces of your world's dormant material — an offstage NPC, a lead not yet learned linked to someone present, a stalled thread, a scene you prepped and never ran — and asks the AI for one complication that brings them back into the scene. Nothing to type: press it, read the card, **Use It** to log it or **Another** for a fresh draw. If a secret was spent and the party found it out, **Party learned this** records it in one tap: the session where you used the complication gets "Party learned: <its title>". The button reads **Recorded as learned** only after the record is saved. Switching sessions keeps that learning with the complication; if its session was deleted, the tap reports failure. Both actions stay with the campaign that generated the complication. The people currently on the Stage count as present, not offstage.
 
 **GM Intrusion**, next to it, is the other live-complication button — and it needs nothing established first. Where Complicate This spends something your world already has lying around, GM Intrusion introduces a brand-new twist on the spot, straight from the Cypher System's own GM Intrusion technique. It works in your very first session, before anything is dormant to spend. Press it, read the card, and either **Use It** — which logs it to the running log — or hit **Another** for a different twist.
 
-Every one of these tools shows **Cancel** while it is thinking, so a slow answer never holds up the table. Cancelling brings back whatever the tool showed before. RealmChat has it too, and puts your words back in the box to change.
+Under Complicate This's card, **Browse dormant material** opens every piece of dormant material your campaign is carrying — offstage cast, leads not yet learned, stalled threads, unused scenes — grouped and laid out for you to read. The last group, **Not yet on stage**, lists the people you wrote whom no session has used: five first, and **Show all** for the rest. **Complicate This** never draws them at random. A person who is recorded dead, undead or missing says so, and you can still spend them. If you already know exactly which thread you want to pull back into tonight, click **Spend this** next to it instead of pressing Complicate This over and over hoping the random draw lands on it. The AI gets what you wrote on that record, secrets included, as notes for you alone, and introduces somebody the table has not met. Spending a piece writes the same kind of complication card, with its own **Use It** to log it.
 
-Under Complicate This's card, **Browse dormant material** opens every piece of dormant material your campaign is carrying — offstage cast, unrevealed secrets, stalled threads, unused scenes — grouped and laid out for you to read. If you already know exactly which thread you want to pull back into tonight, click **Spend this** next to it instead of pressing Complicate This over and over hoping the random draw lands on it. Spending a piece writes the same kind of complication card, with its own **Use It** to log it.
+### Looking something up at the table
+
+**Look up lore** finds people, places, factions, items, lore, leads, plots, scenes, session log lines, recaps and prep notes, by name, other name or text. Names come first. Press a row to read it without leaving the table; **More on** opens its quick card, and **Mentioned in** looks up a record that names it. A lead says whether the party knows it, only some characters know it, or it is not yet learned. It looks through everything your sessions hold: each log line and its tags, what the party learned outside a session, who fought and what you noted of them, the place typed on the Stage, recaps, loose ends and prep notes. A line you took back stays out.
 
 ### Extras and Quick Tables
 
@@ -462,18 +520,40 @@ A live session timer displays in the Session Runner header, counting up from whe
 
 ### Combat Tracker
 
-Access the **Combat Tracker** from the quick tools panel or the sidebar. Add combatants (NPCs, player characters, or ad-hoc monsters), set initiative values, track current/max HP, and advance through rounds. Each combatant also has a freeform **Notes** field, and conditions that can count down in rounds. Adding an NPC with a stat block fills in its AC, HP and challenge rating.
+Access the **Combat Tracker** from the quick tools panel or the sidebar. Add combatants (NPCs, player characters, or ad-hoc monsters), set initiative values, track current/max HP and AC, add condition labels, and advance through rounds. Each combatant also has a freeform **Notes** field for resistances or tactics reminders.
+
+Opened during a live session with nobody
+fighting, from the Session Runner or the sidebar, it seats every saved hero with the level, AC and HP on their sheet. It does not know which players are here
+tonight, so take off anyone who is away.
 
 Details worth knowing at the table:
 
-- **The fight you prepared** is offered at the top while its scene is live. **Bring them in** adds every group with its numbers, along with the zones, phases and twists. Nobody already in the tracker is duplicated.
-- **Zones** say who is where without a grid. Move combatants between them as the fight shifts, and tick phases off as they happen.
-- **Difficulty** compares your party's levels with the foes' challenge ratings. Tick **Party's side** for a helper and they stop counting as a foe.
+- **A fight you prepared** for the scene on stage is offered at the top: press **Start this fight** to bring it in.
+  Nothing comes in by itself. While it runs, **Zones & Tactics Brief** keeps what is at stake, the twists and the turns
+  you wrote, with their cues, under **What you prepared**.
+- **On stage** lists the people in the scene and on the Stage who are not in the fight. Tap **+ name** to bring one in,
+  or **Everyone**. Nobody on stage joins by themselves.
+- **Wounds carry over** from the last fight each hero was in this session, with a maximum you raised at the table: the
+  line at the top says who is still hurt, and **Full HP** puts every hero back to their maximum. A new session starts
+  everyone at full.
+- **Several of one creature** are numbered as you add them: *Dock Guard*, *Dock Guard 2*, *Dock Guard 3*. The Roster
+  stays open so you can tap again, and says who came in. Its search finds people by their other names too.
+- **HP not on file** shows as **?**. Type the HP once and both numbers are set. Until then there is no damage to deal,
+  and nobody reads as down.
 - **Sort by initiative** reorders the list without changing whose turn it is. Sorting mid-fight never skips or rewinds a turn.
-- **Next/Previous turn** wrap around the order; wrapping forward past the last combatant advances the round, wrapping backward decrements it (never below round 1).
-- **HP is not clamped.** The ▲/▼ steppers and the HP field accept values above max HP (temporary hit points) and at or below zero (downed or dying), so the tracker never fights your bookkeeping.
+- **Next Turn** wraps around the order and advances the round, and brings whoever is up to the top of the list with
+  their whole row open. There is currently no Previous Turn.
+- **More / Less:** with more than three in the fight, the other rows show only what a turn needs: initiative, name, AC,
+  HP, the damage box and conditions. **More** opens one and keeps it open until you press **Less**.
+- **Remove** takes someone out of the fight. **Undo**, for ten seconds, puts them back with their HP, conditions and notes.
+- **Stat block**, in an open row, shows what that person or creature can do: speed, ability scores and any
+  saving throw of its own, traits, attacks and other actions, and how it fights. Someone without a stat block shows the stats you wrote on their page.
+- **HP bookkeeping:** the HP field and ▲/▼ steppers allow manual values, including values above maximum or below zero. The typed **Damage** action floors HP at zero; **Heal** caps it at maximum. There is no separate temporary-HP pool or death-save tracker here.
+- **Conditions** can be added and removed, with optional durations counted in full rounds. They do not track concentration.
+- **Difficulty** tells you how hard the fight looks for your party: **Low**, **Moderate**, **High** or **Beyond High**. It uses the current 5.5e rules (SRD 5.2.1): it adds up the foes' XP and compares it with what your party's levels can take. A crowd is not rated harder just for being many, so allow for the extra turns yourself. It is information, never a limit. Check the heroes' levels and the foes' CRs. Is someone helping the party, like a friendly watchkeeper? Tick **Party's side** beside their CR: they keep their turn, and the estimate leaves them out. The lines underneath name the foes it used and anyone it left out.
+- **Zones & Tactics Brief**, under the difficulty estimate, keeps who stands where. Type an area's name (*Rafters*, *Pier*) and press **Add zone**; each zone shows how many stand in it, and its **×** removes it and leaves those combatants unassigned, and takes away every way to it. **What the zones are like** shows the tags, the ground and the ways you wrote at the place, to read only. Once there are zones, a menu beside each combatant's name puts it in one (a hidden or GM-only combatant is marked *(hidden)*). The line below holds a short **Tactics brief** for the fight: the foes' goals, what sets them off, their morale, the cover. When the encounter carries a plan, its title shows as **Plan:**. 
 - **Escape** closes the Combat Tracker slide-out. If a dialog is open on top of it, Escape closes that dialog first and leaves the tracker open.
-- **End Combat** saves the fight, with every combatant, to the session log and clears the board. A fight still running when you **end the session** is saved the same way.
+- **End Combat**, at the top of the tracker during a live session, is one press. The fight is kept whole with this session, the running log says how long it lasted and how everyone stood, and the board is cleared. The players' recap uses only the first of those two lines, never the foes' HP. **Undo**, for ten seconds, brings the fight back exactly as it was and takes the lines away. Ending the session keeps a fight still running too, without the two lines.
 
 ### Dice Roller
 
@@ -487,19 +567,19 @@ Every roll lands in a **History** list. Each history entry is a button — click
 
 ### Session End Wizard
 
-When you click **End Session** in the Session Runner, the **Session End Wizard** opens and guides you through five steps:
+When you click **End Session** in the Session Runner or on the session's own page, the **Session End Wizard** opens and guides you through five steps:
 
-1. **AI Recap** — the wizard reads the notes you captured in the Running Log and writes a summary, also detecting unresolved loose ends. It runs automatically on open once you have five or more logged notes; with fewer, it tells you how many notes it found and waits for you to click **Generate AI Recap** (sparse notes produce unreliable recaps). The generated text is fully editable, and **Regenerate** re-runs it. If generation fails, the error is shown inline with a **Try Again** button.
+1. **AI Recap** — the wizard reads the notes you captured in the Running Log and your Scratchpad, an imported transcript included, and writes a summary, also looking for unresolved loose ends. It says what it was written from. It runs automatically on open once you have five or more logged notes; with fewer, it waits for you to click **Generate AI Recap** (sparse notes produce unreliable recaps). The generated text is fully editable, and **Regenerate** re-runs it, with **Put mine back** under the box to return what you wrote. If generation fails, the error is shown inline with a **Try Again** button.
 2. **Plot Status** — for each plot linked to the session, click it to cycle Advanced → Stalled → Unchanged
-3. **Loose Ends** — review the AI-suggested loose ends and add your own; these carry forward into the next session. If the session has beats you never checked off, one click folds them in here too, so an unplayed idea survives to next week instead of vanishing
-4. **Player Recap** — the AI generates a shorter version of the recap for your players. Read it over, then copy and share it with your group
+3. **Loose Ends** — last time's open lines come first, ticked: they stay on your list until you untick them. Add your own, and press **Add** beside any the AI suggests that you want; the rest are not saved. All of these carry forward into the next session. If the session has beats you never checked off, one click folds them in here too, so an unplayed idea survives to next week instead of vanishing
+4. **Player Recap** — the AI generates a player-facing version of the recap (spoiler-free) you can copy and share with your group
 5. **Save and End** — saves everything and closes the runner
 
-Everything the wizard collects — the GM recap, loose ends, per-plot progressions, and the player-facing recap — is written to the session log when you finish. Reopening the wizard on a session that already has a saved recap loads those values back in rather than starting blank, so a second pass edits your existing text instead of overwriting it with an empty field. The wizard also lists which NPCs appeared, for you to correct, and asks before closing with words you have not saved.
+Everything the wizard collects — the GM recap, loose ends, per-plot progressions, and the player-facing recap — is written to the session log when you finish. Reopening the wizard on a session that already has a saved recap loads those values back in rather than starting blank, so a second pass edits your existing text instead of overwriting it with an empty field. Closing the wizard before then asks first if you have written or generated anything that isn't saved.
 
 ### Ask the Table
 
-Between sessions, open the **DM Coach** from the header and switch to the **Ask the Table** tab. One click on **Generate** produces four or five short, warm check-in questions worth sending your players — nothing to type. When you have noted what a player wants more of on their character (see [Editing Entities](#editing-entities)), the questions lean on it; otherwise they draw on the campaign as it stands. Copy any line, or all of them; nothing is logged or saved unless you paste it somewhere yourself.
+Between sessions, open the **DM Coach** from the header and switch to the **Ask the Table** tab. One click on **Generate** produces four or five short, warm check-in questions worth sending your players — nothing to type. When you have noted what a player wants more of on their character (see [Editing Entities](#editing-entities)), the questions lean on it; otherwise they draw on the campaign as it stands. Copy any line, or all of them; this tab does not log or save them for you.
 
 ### Notes: Digest and Questions
 
@@ -507,9 +587,16 @@ The **Notes** page can write a **story digest** of your notes and session logs, 
 
 ### Session Logs
 
-All session data is stored in **Session Logs**, accessible from the sidebar. Each log records the adventure played, planned scenes, running notes, structured note entries, plot progressions, loose ends, the GM recap, and the player-facing recap. You can edit any field after the session ends. Only one session can be live at a time — the **Start Session** button on a session log is disabled while another log is already active.
+All session data is stored in **Session Logs**, accessible from the sidebar. Each log records the adventure played, planned scenes, running notes, structured note entries, plot progressions, loose ends, the GM recap, and the player-facing recap. You can edit any field after the session ends. A finished session's page leads with what happened: the recap, what is still open, and the notes. What you had planned is folded below, under **What you planned**. Only one session can be live at a time — the **Start Session** button on a session log is disabled while another log is already active.
 
-A planned or active session also offers a **Prep Sheet**: one clean printable page assembled from what prep already collected — your strong start first, beats as a checklist, the planned scenes with their opening lines, checks, and rewards, the cast and places, active threads, and the unrevealed secrets linked to them. Preview it, copy it, or download it and run the whole night from a single page.
+**Start Session** in the log editor makes that session and its first planned scene active while keeping you on
+the editor page. It dates the session to now, unless you typed a date. A typed date gives way to today when it is still to come or when a finished session is dated after it, so a plan that slipped counts as your last session once you run it. Entering an old night after the fact? Set its date on the finished session's page. Beside it, **Run as human DM** makes the session live and opens the Session Runner; it also works
+while another log is live, which then returns to planned. **End Session** opens the
+[Session End Wizard](#session-end-wizard), just as it does in the Session Runner. Finishing it archives any active
+encounter in the log and clears the campaign's active session and scene. The campaign's
+people, relationships and history remain available for the next session.
+
+A planned or active session also offers a **Prep Sheet**: one clean printable page assembled from what prep already collected — your strong start first, beats as a checklist, the planned scenes with their opening lines, checks, and rewards, the cast and places, active threads, and the leads not yet learned, those linked to tonight first and then, under "For any scene", the unlinked ones (headed "Leads & Lore"). Preview it, copy it, or download it and run the whole night from a single page.
 
 ---
 
@@ -519,13 +606,13 @@ A planned or active session also offers a **Prep Sheet**: one clean printable pa
 
 Access from the header under the tools menu. The **World Simulation Wizard** lets you fast-forward time between sessions and see what your world has been doing without the players:
 
-1. Set how much time has passed (1 day to 6 months)
-2. Click **Simulate** — the AI generates world events involving your factions, NPCs, locations, and plots, rated as Minor, Major, or Critical
-3. Review the events and the specific entity field changes each one proposes
-4. Approve or reject individual events
-5. Click **Apply** — approved changes are written directly to your campaign, and a confirmation screen reports exactly how many events were applied and how many entity fields were actually updated. Click **Done** to close.
+1. Choose an elapsed-time prompt (1 day to 6 months). This does not advance a campaign clock.
+2. Click **Simulate World** — the AI reads what your factions, NPCs, locations, plots and adventures say now (the first 10 NPCs and places, and 5 plots and adventures) and drafts narrative proposals, rated as Minor, Major, or Critical.
+3. Review each proposal and the specific text edits it suggests. An approved edit replaces the whole field, so **Before** shows the text you have saved, and a line says so if you changed it after the AI read it. The AI can only edit records it was shown.
+4. Approve or reject individual proposals. Every one starts approved; **Reject all** starts from none.
+5. Click **Apply approved changes** — what happened is kept as one Campaign Note, and only valid edits to allowlisted entity text are saved. The confirmation reports the fields and campaign entries that actually changed; same-value, invalid, missing, or rejected edits count as no changes. Click **Done** to close.
 
-The simulation only ever rewrites prose. It can touch NPCs (description, traits, backstory, motivations, secrets, stats, example quote), factions (description, goals, alignment, resources, influence), locations (description, secrets), plots (description), and adventures (hook, theme) — nothing else. Structural data such as entity IDs, relationship links, and faction membership is never modified, so a bad suggestion can reword an NPC but cannot rewire your world. If an approved event's proposed changes all fall outside that list, the confirmation screen reports zero field updates.
+The note holds the title and story of every event you approved, under a title such as "While the party was away: a week", so you can read it back or tell the players. Rejected events are not kept, and the campaign's date does not move. The writable text includes NPCs (description, traits, backstory, motivations, secrets, stats, example quote), factions (description, goals, alignment, resources, influence), locations (description, secrets), plots (description), and adventures (hook, theme). Structural data such as entity IDs, relationship links, and faction membership is never modified, so a bad suggestion can reword an NPC but cannot rewire your campaign.
 
 This is useful before a time-skip, to simulate faction politics while players were off-screen, or to give the world a sense of momentum.
 
@@ -535,22 +622,24 @@ Access from the header. The Continuity Checker scans your entire campaign data a
 
 - **Errors** (red) — definite problems, such as scenes referencing deleted NPCs
 - **Warnings** (amber) — likely issues, such as an adventure with no scenes
-- **Info** (blue) — notable gaps worth reviewing, such as NPCs without a faction, or a plot whose countdown clock has run out while the plot is still active
+- **Info** (blue) — notable gaps worth reviewing, such as NPCs without a faction, a plot whose countdown clock has run out while the plot is still active, or the four mystery notes from [Leads & Lore](#leads--lore) (a vital answer with fewer than three clues, an answer no clue points at yet, a lead nothing links to yet, a learned answer whose clues aren't recorded as learned)
 
-Click any issue to navigate directly to the entity with the problem. Dismiss issues you have intentionally set up that way. Run the checker before session prep to catch problems before they surface at the table.
+The header's red count adds up errors and warnings only, so leads you keep unlinked never light it.
+
+Click any issue to navigate directly to the entity with the problem. Press **Hide this** on an issue you set up that way on purpose. It stays hidden for that campaign on this device and leaves the header's count. **Show them** under the list brings hidden issues back into view, and **Put it back on the list** undoes it. An issue whose problem changes, or that was solved and returns, is listed again. Run the checker before session prep to catch problems before they surface at the table.
 
 The checker deliberately does not flag items that no lore article references — an item can legitimately live in a scene's rewards or in a player's pack, and the app has no way for you to "fix" the flag.
 
 ### Leads & Lore
 
-Available from the **Quick Tools** panel in the Session Runner, and from the sidebar in Standard and Power modes (Guided mode hides it unless you turn it back on with a feature override). It lets you catalog four types of information:
+Available from the **Quick Tools** panel in the Session Runner, and from the sidebar in every mode (unless you switched it off yourself). It lets you catalog four types of information:
 
 - **Secrets** — hidden truths players do not know yet
 - **Clues** — discoverable hints pointing toward a bigger truth
 - **Revelations** — the big answers a mystery is building toward
 - **Rumors** — hearsay that may or may not be true
 
-Each entry can be linked to specific entities — the NPC who holds the secret, the location where the clue can be found, the faction the revelation implicates. Use the category filter tabs to focus on one type at a time, and record that the party learned an entry when the moment comes. The entry goes in the live session's log, or in a log called "Outside a session" when no session is running. Press **Party learned this**, or **Only one character learned this**; **Take back** undoes either one. A lead's own people and places list it on their pages too.
+Each entry can be linked to specific entities — the NPC who holds the secret, the location where the clue can be found, the faction the revelation implicates. Use the category filter tabs to focus on one type at a time, and record that the party learned an entry when the moment comes. The entry goes in the live session's log, or in a log called "Outside a session" when no session is running. Press **Party learned this**, or **One character** and their name; **Take back** undoes either one. On the Leads & Lore page each linked name opens its record, an open card lists the scenes it is tied to under **In the scenes**, and **Hide learned** keeps what is still to find. A lead's own people and places list it on their pages too.
 
 **Wire your mysteries together.** A clue can name the revelation it *supports*, and a revelation can be marked **vital** with a "clues needed" count (three by default — the classic three-clue rule: give a vital answer three independent paths, so one missed clue never dead-ends the mystery). Every revelation card shows its count at a glance, like "1 of 3 clues," and the **Continuity Checker** leaves you a note when a vital revelation could use another clue, when no clue points at an answer yet, or when a lead isn't linked to anything. These are only notes: you can bring any lead into play however you like.
 
@@ -560,7 +649,7 @@ Each entry can be linked to specific entities — the NPC who holds the secret, 
 
 ### Relationship Graph
 
-Access from the **Relationships** view in the sidebar. The graph is a live, interactive visualization of how all your entities connect:
+Open **World Graph** in the sidebar. The **Relationship map** shows how your entities connect:
 
 - **Nodes** use each entity type's own accent color — NPCs (amber), locations (emerald), factions (violet), items (sky), adventures (orange), scenes (blue), and articles (cyan) — the same colors used on dashboard cards and search badges
 - **Edges** show relationships — faction membership, scene links, location hierarchy, article references
@@ -572,9 +661,13 @@ The graph is keyboard-navigable: press **Tab** to step through nodes (the focuse
 
 The graph uses D3 force-directed layout and updates as your world grows.
 
+#### Region maps
+
+Select **Region maps** in World Graph to see a place's region map with its pins. Switch on **Who holds each place**, **Ways between places**, **Lairs** or **Where the party has been**. Every layer is read from your records, and the list beside the map says the same. **Where the party has been** counts each prepared scene you took live and each place you moved the party to. Select a pin to see what is known of it and to open its record. Nothing is saved on the picture, and only you see it.
+
 ### Plot Timeline
 
-Found inside the **Plots** view. The Plot Timeline shows each of your active plots as a horizontal row, with sessions as columns. For each session, a colored dot shows the plot's status that session: Advanced (filled), Stalled (ring), or Unchanged (hollow). Hover a dot for the exact status. Six rotating accent colors keep plots visually distinct even at scale.
+Found inside the **Plots** view. The Plot Timeline shows each of your active plots as a horizontal row, with sessions as columns. Each session you have played is a column, oldest first, and the timeline opens at the newest. A dot shows the mark you gave the plot that session: Advanced (filled), Stalled (ring) or Unchanged (hollow). A small dot, **In play, not marked**, means the session was linked to the plot and you did not say how it went. A check beside a plot's name means it is resolved. When at least one of your last three sessions marks a plot stalled or unchanged, and none advanced it or only links it, a note says it hasn't moved.
 
 Plot names and session headers are buttons — click or Tab to them and press Enter to navigate. Each status cell is focusable too, announcing its session and status (for example "Session 4: Advanced") and jumping to that session on Enter or Space, so the timeline can be read and driven entirely from the keyboard.
 
@@ -597,11 +690,29 @@ Access from the header. The Evocation Wizard generates multiple connected entiti
 
 **Detailed mode** — write separate prompts for each entity you want, each aware of the others.
 
-**Ingest mode** — paste existing notes, a wiki article, or any text document. The wizard parses it to extract and structure entities.
+**Your text** — paste an adventure, notes or a wiki article, or open a text file (`.txt`, `.md`, `.json`). The **Adventures** page of a campaign opens the wizard here with **Bring in an adventure from text**; **Read my text** starts it. When your text sets out scenes or numbered areas, the wizard is asked to keep every one, in order, with its boxed text as written and its clues in the scene's GM notes. Loose notes are shaped into scenes for you. For a PDF, copy its text and paste it.
+
+**Keep my text as a campaign note** is ticked when the results come from your text. It saves your text word for word in **Campaign Notes**, tagged `Source`, under the file's name or its first line and the date. The note is the original to search and quote; your scenes and people are what you run. Bringing in the same text again does not make a second note. Untick the box to add only the records. Untick every record to keep only the note.
 
 **Chat mode** — an iterative approach where you build content conversationally.
 
 After generation, preview all results, edit individual entities, select which ones to add, and discard anything that does not fit. Nothing is committed until you approve it.
+If you close the wizard with words or results you have not added, it asks before discarding them.
+
+In **Review relationships**, check each suggestion you want to save. Evocation can propose
+a faction membership, leader or headquarters, two characters’ relationship, a lair owner, a place’s parent
+or controlling faction, a travel route or an item’s starting holder. A choice you made yourself in
+Detailed mode is already selected. Edit a record to correct the target or resolve a missing link.
+If you leave out a destination, the route is left out too. Check the warnings before
+saving. A route or relationship with text still needs a destination or person.
+
+Choose or clear a faction’s headquarters on its **Overview** tab and its leader on **Members**. While it has no headquarters, Overview offers up to three places it already controls.
+A leader can belong to another faction. Changing the leader leaves the roster alone.
+In a scene, a player character can be a **Mention only** reference. This preserves the
+connection without placing that character among the NPCs the GM expects to play.
+
+Template imports keep explicit memberships. Describing someone fighting a named faction can
+add a reference to that faction. To make the person a member, choose the faction in their editor.
 
 ### Style Matching
 
@@ -615,11 +726,13 @@ Once saved, this profile is automatically injected into every AI generation prom
 
 ### Command Palette (Ctrl+K or Cmd+K)
 
-Press **Ctrl+K** (Windows/Linux) or **Cmd+K** (Mac) from anywhere in the app to open the Command Palette. Type to search across all entity types — NPCs, locations, factions, items, adventures, articles, session logs, plots, player characters, and scenes — by name. Results appear instantly with type badges. Press **Enter** or click a result to navigate directly to that entity. Press **Escape** to close.
+Press **Ctrl+K** (Windows/Linux) or **Cmd+K** (Mac) to open the Command Palette. It searches the full record content of the current document, including fields that are not shown in collection cards, and labels the search with the open document's name and kind. Each result shows the line that matched and which part of the record it is from. Leads are found here too, each with who knows it; choosing one opens it on Leads & Lore. It also finds a page by everyday words: monsters or stat blocks for the Bestiary, clues for Leads & Lore, threads for Plots & Arcs, recaps or session logs for the Session Timeline, players for Party & Characters, settings for Setting Overview, and books for the Lorebook and Reference sources. A record with that name comes first. Results are limited to actions valid for that document kind. Press **Enter** or click a result to navigate. Press **Escape** to close.
 
 The Command Palette also shows **Recent Items** — the last several entities you opened — at the top when the search field is empty.
 
 Selecting a scene from the Command Palette opens that scene directly, not just its parent adventure.
+
+The Command Palette also finds a zone of a place, such as "rope bridge", by its name or tag. Choosing one opens the place at its battlefield, at that zone.
 
 ### Global Shortcuts
 
@@ -682,15 +795,15 @@ Switch back off to use your actual AI backend.
 
 Click **Export** in the header to save your campaign data:
 
-- **JSON** — a complete backup of all campaign data. Can be re-imported into RealmWeaver. Use this for backups and for moving campaigns between devices.
-- **Obsidian Markdown** — exports your campaign as a folder of interlinked markdown files, compatible with Obsidian, Logseq, or any markdown editor.
+- **JSON** — a full copy of the campaign, for backups and for moving it to another device. The pictures of places stay on this computer: the file holds links to them, and the export window says how many.
+- **Obsidian Markdown** — one file (`.md`) to read, print or open in Obsidian or any Markdown editor. It holds your people, places (with their zones, and what is pinned on their pictures), lore, leads (with where each was learned), plots, adventures, notes, characters and session records. Records that share a name are numbered, such as Guard (1) and Guard (2). It holds your secrets too, so don't hand it to players: its first line says so. Full character sheets, stat blocks, fight details, dice rolls and your style settings are only in the JSON file.
 
 ### Importing
 
 - **Campaign JSON** — re-import a previously exported RealmWeaver campaign
 - **PDF Character Sheets** — upload a PDF character sheet for a player character; the AI parses it to extract name, class, level, stats, and backstory automatically. Files are capped at **3 MB** — larger PDFs are rejected immediately with their size in the error message rather than failing partway through upload. Most character-sheet exports are well under this; if yours is not, print it to a smaller PDF or export a flattened copy.
 
-**What you see after an import.** A clean import shows a success toast naming the campaign. If the file needed repairs — a field that was not a list and got reset, entries dropped for missing IDs, a legacy `name` field migrated to `title` — you get a single toast listing every warning, so nothing is lost to a toast queue that only shows three at a time. Read it before you start editing; it tells you exactly what was changed on the way in.
+**What you see after an import.** A clean import shows a success toast naming the campaign. If your library already has a campaign with that title, the import's title says the day it came in, such as Saltmere (imported Dec 23). If the file needed repairs — a field that was not a list and got reset, entries dropped for missing IDs, a legacy `name` field migrated to `title` — you get a single toast listing every warning, so nothing is lost to a toast queue that only shows three at a time. Read it before you start editing; it tells you exactly what was changed on the way in.
 
 Files exported by a **newer version of RealmWeaver** are rejected outright with a clear message rather than partially imported. Update the app first.
 
@@ -705,3 +818,5 @@ RealmWeaver stores all data in your browser's **localStorage**, falling back to 
 ---
 
 Happy weaving, Dungeon Master.
+
+**Pictures of places** are too large for the browser's storage. They are files in `~/.realmweaver/pictures` on this computer. Copy that folder too when you move to another computer.

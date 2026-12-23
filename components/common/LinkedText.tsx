@@ -23,6 +23,8 @@
  *   before the engine unification. Ambiguous matches (two NPCs named
  *   "Marcus") link to the first candidate and get a wavy underline plus a
  *   tooltip naming every candidate.
+ * - A name in double brackets, `[[Lamp Wardens]]`, is a link the writer made, so it is looked up on its own
+ *   (`linkSegmentsFor`), without the engine, and shown without its brackets.
  * - Rendered as an inline <span> so it composes naturally inside paragraphs.
  */
 
@@ -37,6 +39,7 @@ import type {
 } from '@/services/linking/matchingEngine';
 import type { QuickCardEntityType } from '@/components/common/EntityQuickCard';
 import type { Campaign } from '@/types';
+import { wikilinkAt, writtenNameKey } from '@/utils/wikilinks';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -137,6 +140,61 @@ export function segmentsFromMatches(text: string, matches: EntityMatch[]): Linke
   return segments;
 }
 
+type NamedRecords = Map<string, Set<EntityCandidate>>;
+const namesCache = new WeakMap<EntityCandidate[], { exact: NamedRecords; withoutThe: NamedRecords }>();
+const dropThe = (key: string) => key.replace(/^the (?=.)/, '');
+
+/** The records by each name they answer to, as written and with a leading "The" dropped. Cached per candidate list. */
+function recordsByName(candidates: EntityCandidate[]) {
+  const cached = namesCache.get(candidates);
+  if (cached) return cached;
+  const names = { exact: new Map() as NamedRecords, withoutThe: new Map() as NamedRecords };
+  const add = (records: NamedRecords, key: string, candidate: EntityCandidate) =>
+    records.set(key, (records.get(key) ?? new Set()).add(candidate));
+  for (const candidate of candidates) {
+    for (const name of [candidate.name, ...(candidate.aliases ?? [])].filter(Boolean)) {
+      add(names.exact, writtenNameKey(name), candidate);
+      add(names.withoutThe, dropThe(writtenNameKey(name)), candidate);
+    }
+  }
+  namesCache.set(candidates, names);
+  return names;
+}
+
+/** The one record a bracketed name means; none when nothing answers to it, or several do. */
+function recordCalled(name: string, candidates: EntityCandidate[]): EntityCandidate | undefined {
+  const { exact, withoutThe } = recordsByName(candidates);
+  const key = writtenNameKey(name);
+  const [record, ...others] = exact.get(key) ?? withoutThe.get(dropThe(key)) ?? [];
+  return others.length === 0 ? record : undefined;
+}
+
+/**
+ * A text cut into plain runs and links: what every read view of a record's words draws. The engine finds the names,
+ * except those the writer put in brackets. `[[Lamp Wardens]]` links to "The Lamp Wardens" and shows no brackets,
+ * `[[Lamp Wardens|the keepers]]` shows "the keepers". Brackets that name no record, or several, stay as they were
+ * written, so the writer can see that they lead nowhere.
+ */
+export function linkSegmentsFor(text: string, candidates: EntityCandidate[]): LinkedTextSegment[] {
+  if (candidates.length === 0) return text ? [{ kind: 'plain', text }] : [];
+  const segments: LinkedTextSegment[] = [];
+  let cursor = 0;
+  const readNamesUpTo = (end: number) => {
+    const run = text.slice(cursor, end);
+    if (run) segments.push(...segmentsFromMatches(run, getMatchingEngine().findMatches(run, candidates)));
+  };
+  for (let at = text.indexOf('[['); at >= 0; at = text.indexOf('[[', Math.max(cursor, at + 1))) {
+    const link = wikilinkAt(text, at);
+    const record = link && recordCalled(link.target, candidates);
+    if (!record || !isLinkableType(record.type)) continue;
+    readNamesUpTo(at);
+    segments.push({ kind: 'link', text: link.shown, entityId: record.id, entityType: record.type, alternatives: [] });
+    cursor = link.end;
+  }
+  readNamesUpTo(text.length);
+  return segments;
+}
+
 function describeCandidate(c: { entityName: string; entityType: string }): string {
   const label = isLinkableType(c.entityType) ? LINKABLE_TYPE_LABEL[c.entityType] : c.entityType;
   return `${c.entityName} (${label})`;
@@ -158,11 +216,7 @@ export const LinkedText: React.FC<LinkedTextProps> = ({ text, onNavigate, classN
 
   const candidates = getCampaignLinkCandidates(campaign);
 
-  const segments = useMemo<LinkedTextSegment[]>(() => {
-    if (!text) return [];
-    if (candidates.length === 0) return [{ kind: 'plain', text }];
-    return segmentsFromMatches(text, getMatchingEngine().findMatches(text, candidates));
-  }, [text, candidates]);
+  const segments = useMemo(() => linkSegmentsFor(text, candidates), [text, candidates]);
 
   if (!text) return null;
 
@@ -184,8 +238,8 @@ export const LinkedText: React.FC<LinkedTextProps> = ({ text, onNavigate, classN
           );
         }
         // Ambiguous: wavy underline (EntityLink's is dotted) + a tooltip
-        // naming every entity that shares the name. No extra text, so the
-        // rendered textContent still equals `text`.
+        // naming every entity that shares the name. No extra text: the words
+        // shown are the words of `text`.
         return (
           <span key={i} data-ambiguous="true" title={ambiguityTitle(seg)}>
             <EntityLink

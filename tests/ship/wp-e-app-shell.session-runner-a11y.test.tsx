@@ -2,12 +2,10 @@
 /**
  * wp-e-app-shell — findings #57 and #56
  *
- *   #57 The mobile FAB toggles a role="menu" popover whose arrow-key/Escape
- *       handler is attached to the menu <div> via onKeyDown, so it only fires
- *       when focus is already INSIDE the menu. Nothing moves focus there when
- *       it opens — focus stays on the FAB button, a sibling outside the menu —
- *       so the menu is pointer-only. Header.tsx does this correctly (a
- *       requestAnimationFrame effect focuses the first [role="menuitem"]).
+ *   #57 On a phone, a pop-up menu of Quick Tools could not be worked from the
+ *       keyboard. The menu is gone: it repeated four of the tools the Tools tab
+ *       already holds. The finding still stands as "a phone's quick tools can
+ *       be reached and used without a pointer", now through the Tools tab.
  *
  *   #56 The Combat Tracker slide-out is a full modal (fixed inset-0 backdrop +
  *       fixed right-hand panel) built from raw divs: no role="dialog", no
@@ -16,8 +14,8 @@
  *       (useModalState.closeTopModal) knows nothing about showCombatPanel.
  *
  * Contract:
- *   - opening the FAB menu moves focus to its first menuitem (so ArrowDown /
- *     Escape reach the menu's keydown handler);
+ *   - there is one home for the quick tools, the Tools tab, and every tool in
+ *     it is a real button that takes focus;
  *   - the combat slide-out exposes role="dialog" + aria-modal="true" and closes
  *     on Escape.
  */
@@ -119,41 +117,35 @@ function renderRunner() {
     );
 }
 
-const openFabMenu = async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Quick tools' }));
-    // Header's equivalent focuses on the next animation frame.
-    await act(async () => { await new Promise(r => setTimeout(r, 20)); });
+/** Go to the Tools tab and open the Combat Tracker from it, as a phone does. */
+const openCombatTracker = () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Tools' }));
+  fireEvent.click(screen.getByRole('button', { name: /combat tracker/i }));
 };
 
-describe('wp-e-app-shell #57 — the SessionRunner FAB menu is keyboard operable', () => {
-    it('moves focus into the menu when it opens', async () => {
-        renderRunner();
-        await openFabMenu();
+describe('wp-e-app-shell #57 — a phone\'s quick tools are keyboard operable', () => {
+  it('has no second menu, and every quick tool in the Tools tab is a button that takes focus', () => {
+    renderRunner();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('button', { name: /quick tools/i })).toBeNull();
 
-        const menu = screen.getByRole('menu', { name: 'Quick tools' });
-        const firstItem = menu.querySelector('[role="menuitem"]') as HTMLElement;
-        expect(firstItem).toBeTruthy();
-        // Compare identity via a cheap descriptor so a failure prints the focused
-        // element's role rather than the whole document.
-        expect(document.activeElement?.getAttribute('role') ?? 'none').toBe('menuitem');
-        expect(document.activeElement === firstItem).toBe(true);
-    });
+    const toolsTab = screen.getByRole('button', { name: 'Tools' });
+    toolsTab.focus();
+    expect(document.activeElement === toolsTab).toBe(true);
+    fireEvent.click(toolsTab);
 
-    it('closes on Escape once opened (the handler is reachable)', async () => {
-        renderRunner();
-        await openFabMenu();
-
-        fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape', bubbles: true });
-        expect(screen.queryByRole('menu', { name: 'Quick tools' })).toBeNull();
-    });
+    for (const name of [/dm coach/i, /dice roller/i, /combat tracker/i, /leads & lore/i]) {
+      const tool = screen.getAllByRole('button', { name }).at(-1)!;
+      tool.focus();
+      expect(document.activeElement === tool).toBe(true);
+    }
+  });
 });
 
 describe('wp-e-app-shell #56 — the Combat Tracker slide-out is a real dialog', () => {
-    it('exposes role="dialog" + aria-modal and closes on Escape', async () => {
+  it('exposes role="dialog" + aria-modal and closes on Escape', () => {
         renderRunner();
-        await openFabMenu();
-
-        fireEvent.click(screen.getByRole('menuitem', { name: /combat tracker/i }));
+    openCombatTracker();
 
         const dialog = screen.getByRole('dialog');
         expect(dialog.getAttribute('aria-modal')).toBe('true');
@@ -162,11 +154,9 @@ describe('wp-e-app-shell #56 — the Combat Tracker slide-out is a real dialog',
         expect(screen.queryByRole('dialog')).toBeNull();
     });
 
-    it('does not close when a stacked dialog on top already consumed the Escape (verifier idx 56 residual)', async () => {
+  it('does not close when a stacked dialog on top already consumed the Escape (verifier idx 56 residual)', () => {
         renderRunner();
-        await openFabMenu();
-
-        fireEvent.click(screen.getByRole('menuitem', { name: /combat tracker/i }));
+    openCombatTracker();
         expect(screen.getByRole('dialog')).toBeTruthy();
 
         // Simulate a modal opened ON TOP of the combat panel (e.g.

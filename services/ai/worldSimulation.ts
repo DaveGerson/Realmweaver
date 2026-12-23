@@ -1,6 +1,7 @@
 
-import type { Campaign } from '../../types/index';
+import type { Campaign, SessionLog } from '../../types/index';
 import { generateWithSchema } from './core';
+import { openEndLines } from '../../utils/sessionFacts';
 
 const MODEL_NAME = 'standard';
 
@@ -144,6 +145,12 @@ function shownText(records: SimulatedRecord[], update: { entityType: string; ent
   return records.find(record => record.entityType === update.entityType && record.id === update.entityId)?.fields[update.field];
 }
 
+/** The promises on the GM's newest list, each with the session that first wrote it down. */
+function stillOpenSection(sessions: SessionLog[]): string {
+  const open = openEndLines(sessions);
+  return open.length > 0 ? `STILL OPEN (the GM's list):\n${open.map(line => `- ${line}`).join('\n')}\n\n` : '';
+}
+
 function buildSimulationPrompt(campaign: Campaign, daysPassed: number, records: SimulatedRecord[]): string {
   const timeLabel =
     daysPassed === 1
@@ -178,10 +185,10 @@ SETTING: ${campaign.setting}
       prompt += `RECENT SESSION CONTEXT:\n`;
       recentSessions.forEach(s => {
         prompt += `- Session "${s.title}": ${s.recap?.substring(0, 300)}${(s.recap?.length ?? 0) > 300 ? '...' : ''}\n`;
-        if (s.looseEnds) prompt += `  Unresolved threads: ${s.looseEnds}\n`;
       });
       prompt += '\n';
     }
+    prompt += stillOpenSection(campaign.sessionLogs);
   }
 
   prompt += `Time elapsed: ${timeLabel}\n`;

@@ -1,7 +1,7 @@
 
-import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { reconcileEntityFormData } from '../../utils/formReconciliation';
-import type { SessionLog, SessionLogEntry, SessionLogEntryType, Campaign, Scene } from '../../types';
+import type { SessionLog, SessionLogEntry, Campaign, Scene } from '../../types';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { useToast } from '@/hooks/useToast';
 import { useAiRequest } from '@/hooks/useAiRequest';
@@ -10,7 +10,7 @@ import { Button } from '../common/Button';
 import { EntityHistoryManager } from '../common/EntityHistoryManager';
 import { EntityLink } from '../common/EntityLink';
 import { campaignService } from '../../services/campaignService';
-import { AiTextarea, inputBaseClasses, textareaBaseClasses } from '../common/Textarea';
+import { inputBaseClasses, textareaBaseClasses } from '../common/Textarea';
 import { generateEnhancedText, startAudioTranscription } from '../../services/aiService';
 import { generateSessionPrepSheetMarkdown, exportSessionPrepSheet } from '../../services/importExportService';
 import { twMerge } from 'tailwind-merge';
@@ -18,14 +18,25 @@ import type { AudioTranscriptionSession } from '../../services/aiService';
 import type { QuickCardEntityType } from '../common/EntityQuickCard';
 import { BacklinksPanel } from '../common/BacklinksPanel';
 import { CanonCapturePicker } from '../common/CanonCapturePicker';
-import { buildCanonDraft } from '../../utils/canonCapture';
 import type { CanonEntityKind } from '../../utils/canonCapture';
 import { buildCampaignContext } from '../../services/contextBuilder';
 import { resolveSceneById } from '../../utils/storyDerivations';
 import { OUTSIDE_SESSION_TITLE } from '../../utils/partyKnowledge';
 import { formatLogEntryTime } from '../../utils/recapNotes';
+import { sessionDay } from '../../utils/sessionDates';
+import { letGoWith } from '../../utils/sessionFacts';
+import { rosterWithoutScene, rosterWithScene } from '../../utils/sessionRoster';
 import { useSessionLogDrafts } from './useSessionLogDrafts';
+import { CanonAction } from './sessionLog/CanonAction';
+import { madeFrom, makeCanon } from './sessionLog/makeCanon';
+import { PrepNotesSection } from './sessionLog/PrepNotesSection';
+import { ScribeButton } from './sessionLog/ScribeButton';
+import { TranscriptImport } from './sessionLog/TranscriptImport';
+import { WrapUpSection } from './sessionLog/WrapUpSection';
 import { newId } from '@/utils/newId';
+
+// Loaded when a session is ended.
+const SessionEndWizard = React.lazy(() => import('../dialogs/SessionEndWizard').then((m) => ({ default: m.SessionEndWizard })));
 
 interface SessionLogEditorProps {
   log: SessionLog;
@@ -42,18 +53,6 @@ declare global {
   interface Window {
     webkitAudioContext: typeof AudioContext;
   }
-}
-
-/**
- * Converts a stored sessionDate (ISO string, or any value) into the
- * 'YYYY-MM-DD' shape <input type="date"> expects. Falls back to '' for
- * empty/garbage values instead of throwing (RangeError: Invalid time value),
- * so a log whose stored sessionDate is already corrupted can still render
- * and be repaired from the UI.
- */
-function toDateInputValue(sessionDate: string): string {
-  const d = new Date(sessionDate);
-  return Number.isNaN(d.getTime()) ? '' : d.toISOString().split('T')[0];
 }
 
 /** One AI Scribe recording: the words not yet filed, and the log and document they belong to. */
@@ -85,19 +84,23 @@ function ScratchpadActions({ analysis, isTranscribing, hasNotes }: {
   );
 }
 
-function RecapDrafting({ recap }: { recap: SessionLogDrafts['recap'] }) {
-  if (!recap.isLoading) return null;
+/** The live session's wrap-up, open on the session's own page. It goes when the session is no longer live. */
+function EndSessionWizard({ isOpen, campaign, log, isMockMode, onClose }: Pick<SessionLogEditorProps, 'campaign' | 'log' | 'isMockMode'> & {
+  isOpen: boolean;
+  onClose: () => void;
+}) {
+  if (!isOpen || log.status !== 'active') return null;
   return (
-    <div className="flex items-center justify-between gap-2" role="status">
-      <span className="flex items-center gap-1.5 text-xs text-slate-400">
-        <Icons.Sparkles className="h-3.5 w-3.5 animate-ember text-amber-300" aria-hidden="true" />
-        Drafting GM recap…
-      </span>
-      <Button variant="ghost" size="sm" onClick={recap.cancel}>Cancel</Button>
-    </div>
+    <Suspense fallback={null}>
+      <SessionEndWizard
+        key={JSON.stringify([campaign.id, log.id])} campaign={campaign} sessionLog={log} isMockMode={isMockMode}
+        onComplete={onClose} onCancel={onClose}
+      />
+    </Suspense>
   );
 }
 
+/** One session: its plan, its notes and its wrap-up. */
 export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaign, onUpdate, onDelete, isMockMode, onGoLive, onNavigate }) => {
   const [formData, setFormData] = useState(log);
   // Latest rendered formData, for async handlers that must merge against
@@ -124,6 +127,7 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
   // "Make this canon" (Monte Cook's improv-canon-capture posture): tracks
   // which structured note (if any) currently has its inline picker open.
   const [canonNoteId, setCanonNoteId] = useState<string | null>(null);
+  const [showEndWizard, setShowEndWizard] = useState(false);
   const { confirm } = useConfirmDialog();
   const { addToast } = useToast();
 
@@ -210,10 +214,6 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
     // keepTranscript reads only refs, the store and state setters.
   }, []);
 
-  // Transcript file import state
-  const [isImportingTranscript, setIsImportingTranscript] = useState(false);
-  const transcriptFileInputRef = useRef<HTMLInputElement | null>(null);
-
   // Live transcript preview — auto-scrolls to the newest text as it streams in,
   // since the preview box is height-capped and has no auto-scroll otherwise.
   const transcriptPreviewRef = useRef<HTMLDivElement | null>(null);
@@ -289,6 +289,7 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
     setNewNoteContent('');
     setNewNoteTags([]);
     setCanonNoteId(null);
+    setShowEndWizard(false);
     cancelPrepNotes();
     // What the Scribe heard goes into the log it was recording, not lost with the switch.
     const scribe = scribeRef.current;
@@ -325,17 +326,24 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
   
   const handleBlur = (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (formData[e.target.name as keyof SessionLog] !== log[e.target.name as keyof SessionLog]) {
-        onUpdate(log.id, { [e.target.name]: e.target.value });
+      onUpdate(log.id, { [e.target.name]: e.target.value, ...(e.target.name === 'looseEnds' && letGoWith(log, campaign.sessionLogs, e.target.value)) });
     }
   };
 
+  const commitPrepNotes = () => {
+    const { prepNotes } = formDataRef.current;
+    if (prepNotes !== log.prepNotes) onUpdate(log.id, { prepNotes });
+  };
+
   const handleSceneToggle = (sceneId: string) => {
-      const current = formData.plannedSceneIds || [];
-      const updated = current.includes(sceneId) 
-        ? current.filter(id => id !== sceneId)
-        : [...current, sceneId];
-      setFormData(prev => ({...prev, plannedSceneIds: updated}));
-      onUpdate(log.id, { plannedSceneIds: updated });
+    const current = formData.plannedSceneIds || [];
+    const joining = current.includes(sceneId) ? null : resolveSceneById(campaign, sceneId)?.scene;
+    const patch: Partial<SessionLog> = {
+      ...(joining ? rosterWithScene(campaign, log, joining) : rosterWithoutScene(campaign, log, sceneId)),
+      plannedSceneIds: current.includes(sceneId) ? current.filter(id => id !== sceneId) : [...current, sceneId],
+    };
+    setFormData(prev => ({...prev, ...patch}));
+    onUpdate(log.id, patch);
   }
 
   const handlePlotToggle = (plotId: string) => {
@@ -368,28 +376,12 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
       });
   }
 
-  const handleEndSession = async (e: React.MouseEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const docId = campaign.id;
-      const logId = log.id;
-
-      // Ensure we stop recording if active before closing
-      if (isLiveConnected) {
-          await handleToggleLive();
-      }
-
-      const confirmed = await confirm('End Session', 'Are you sure you want to end the session? This will move it to the archive.', { variant: 'danger', confirmLabel: 'End Session' });
-      if (confirmed) {
-          campaignService.inDocument(docId, () => {
-              const current = campaignService.getActiveCampaign();
-              const target = current?.sessionLogs.find(s => s.id === logId);
-              // A late confirmation belongs only to the session the GM chose.
-              if (current?.activeSessionId !== logId || target?.status !== 'active') return;
-              campaignService.endSession();
-          });
-      }
-  }
+  const handleEndSession = async () => {
+    const logId = log.id;
+    // What the Scribe heard is filed before the wrap-up reads the session's notes.
+    if (isLiveConnected) await handleToggleLive();
+    if (shownLogIdRef.current === logId) setShowEndWizard(true);
+  };
 
   /**
    * Drafts prep notes from what this session already knows — its adventure,
@@ -487,79 +479,11 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
       addToast(
         err instanceof Error && err.name === 'MicrophoneUnavailableError'
           ? 'AI Scribe needs the microphone, which the browser allows only on this computer or over https.'
-          : 'Could not connect to AI service. Please check your GCP API key in Campaign Settings and try again.',
+          : 'AI Scribe couldn’t connect. Check the Google Cloud key in Setting Overview, under Live transcription, and try again.',
         'error',
       );
     }
   };
-
-  // --- Transcript File Import ---
-  const parseVtt = (content: string): string => {
-    const lines = content.split('\n');
-    const textLines: string[] = [];
-    // VTT lines that are timestamps look like "00:00:01.000 --> 00:00:04.000"
-    const timestampRe = /^\d{2}:\d{2}[\d:.]+\s+-->\s+\d{2}:\d{2}/;
-    let skipNext = false;
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (trimmed === 'WEBVTT' || trimmed === '') {
-        continue;
-      }
-      // Skip cue identifier lines (pure numeric or alphanumeric id before a timestamp block)
-      if (timestampRe.test(trimmed)) {
-        skipNext = false; // The next line(s) are cue text
-        continue;
-      }
-      // Skip NOTE / STYLE / REGION blocks
-      if (/^(NOTE|STYLE|REGION)\b/.test(trimmed)) {
-        skipNext = true;
-        continue;
-      }
-      if (skipNext) continue;
-      textLines.push(trimmed);
-    }
-    return textLines.join(' ').trim();
-  };
-
-  const handleTranscriptFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    // Reset the input so the same file can be re-imported if needed.
-    e.target.value = '';
-
-    setIsImportingTranscript(true);
-    try {
-      let text = '';
-
-      if (file.name.endsWith('.docx')) {
-        setIsImportingTranscript(false);
-        addToast('DOCX files are not yet supported. Please export as .txt or .md and try again.', 'error');
-        return;
-      } else if (file.name.endsWith('.vtt')) {
-        const raw = await file.text();
-        text = parseVtt(raw);
-      } else {
-        // .txt
-        text = await file.text();
-      }
-
-      if (!text.trim()) return;
-
-      const prefix = formData.runningNotes ? formData.runningNotes + '\n\n' : '';
-      const newNotes = prefix + `[Imported transcript — ${file.name}]:\n${text}`;
-      setFormData(prev => ({ ...prev, runningNotes: newNotes }));
-      onUpdate(log.id, { runningNotes: newNotes });
-      // Switch to scratchpad so the user sees the imported content immediately.
-      setActiveTab('scratchpad');
-    } catch (err) {
-      console.error('Transcript import failed', err);
-      addToast('Failed to read the transcript file. See console for details.', 'error');
-    } finally {
-      setIsImportingTranscript(false);
-    }
-  };
-
 
   // --- Structured Note Handlers ---
   const handleAddNote = () => {
@@ -595,54 +519,18 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
   /**
    * Monte Cook's "improv canon capture" — the post-hoc twin of RunningLog's
    * live "Make this canon": promotes a structured note into a real
-   * NPC/Location/Item/Note when reviewing a session afterwards. No scene
-   * linking and no Stage placement here (both are live-session-only
-   * concepts), matching QuickNpcGenerator's own auto-log convention for the
-   * write itself.
+   * NPC/Location/Item/Note when reviewing a session afterwards. Everything is
+   * recorded in THIS log, the one being reviewed, which may not be the live
+   * one. No scene linking and no Stage placement here (both are
+   * live-session-only concepts).
    */
-  const handleMakeCanon = (noteContent: string, kind: CanonEntityKind, name: string) => {
-      const trimmedName = name.trim();
-      if (!trimmedName) return;
-
-      // Promotion notes are AUTO entries (`npc-created` / `entity-created`),
-      // never `manual` — a manual note is offered "Make this canon" again,
-      // and a promotion record must not be re-promotable.
-      let promotionType: SessionLogEntryType = 'entity-created';
-      let promotionContent: string;
-      if (kind === 'npc') {
-          campaignService.createNpc({ ...buildCanonDraft('npc', noteContent), name: trimmedName });
-          promotionType = 'npc-created';
-          promotionContent = `NPC created: ${trimmedName}`;
-      } else if (kind === 'location') {
-          campaignService.createLocation({ ...buildCanonDraft('location', noteContent), name: trimmedName });
-          promotionContent = `Location created: ${trimmedName}`;
-      } else if (kind === 'item') {
-          campaignService.createItem({ ...buildCanonDraft('item', noteContent), name: trimmedName });
-          promotionContent = `Item created: ${trimmedName}`;
-      } else {
-          campaignService.createNote({ ...buildCanonDraft('note', noteContent), title: trimmedName });
-          promotionContent = `Note created: ${trimmedName}`;
-      }
-
-      // The promotion is recorded in THIS log — the one being reviewed — through
-      // the editor's own update path, exactly like a note edit or delete.
-      // `campaignService.addAutoEvent` would target whichever session is live
-      // right now, which for a past session is either nothing or the wrong log.
-      const promotionEntry: SessionLogEntry = {
-          id: newId(),
-          timestamp: new Date().toISOString(),
-          content: promotionContent,
-          taggedEntityIds: [],
-          type: promotionType,
-          isImportant: false,
-      };
-      const notesWithPromotion = [...(formData.structuredNotes || []), promotionEntry];
-      setFormData(prev => ({ ...prev, structuredNotes: notesWithPromotion }));
-      onUpdate(log.id, { structuredNotes: notesWithPromotion });
-
-      addToast(`${trimmedName} added to the world`, 'success');
-      setCanonNoteId(null);
-  }
+  const handleMakeCanon = (line: SessionLogEntry, kind: CanonEntityKind, name: string, met: boolean) => {
+    const structuredNotes = makeCanon(formData.structuredNotes || [], line, kind, name, met);
+    setFormData(prev => ({ ...prev, structuredNotes }));
+    onUpdate(log.id, { structuredNotes });
+    addToast(`${name} added to the world`, 'success');
+    setCanonNoteId(null);
+  };
 
   // --- Derived Data ---
   const activeAdventure = campaign.adventures.find(a => a.id === formData.adventureId);
@@ -653,10 +541,12 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
       ...campaign.items.map(i => ({ id: i.id, name: i.name, type: 'Item' }))
   ];
 
-  // Discovery entries name their lead; an individual learning also names its exact campaign PC.
+  // Discovery entries name their lead; an individual learning also names its exact campaign PC,
+  // and a line made canon as a note names that note.
   const getEntityName = (id: string) =>
       possibleTags.find(t => t.id === id)?.name || campaign.secrets?.find(s => s.id === id)?.title
-      || campaign.playerCharacters?.find(pc => pc.id === id)?.characterSocial?.characterName || 'Unknown Entity';
+      || campaign.playerCharacters?.find(pc => pc.id === id)?.characterSocial?.characterName
+      || campaign.notes?.find(n => n.id === id)?.title || 'Unknown Entity';
 
   const drafts = useSessionLogDrafts({
     campaign, log, isMockMode, onUpdate, tags: possibleTags, formDataRef, shownLogIdRef, setFormData,
@@ -665,6 +555,8 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
 
   const plannedSceneCount = formData.plannedSceneIds?.length || 0;
   const relatedPlotCount = formData.relatedPlotIds?.length || 0;
+  const isFinished = formData.status === 'completed';
+  const wasPlayed = isFinished || formData.status === 'active';
   // The "Outside a session" log reads in words, never its raw status.
   const statusLabel = formData.status === 'active'
     ? 'Session Active'
@@ -699,12 +591,7 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
     'hover:bg-white/[0.06] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 md:h-8 md:w-8 ' +
     'opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:group-focus-within:opacity-100';
 
-  return (
-    // Phone / tablet: one scrolling page with the columns stacked. From lg: a
-    // fixed header over two independently scrolling columns.
-    <div className="custom-scrollbar h-full overflow-y-auto p-4 animate-fade-in sm:p-6 md:p-8 lg:flex lg:flex-col lg:overflow-hidden">
-
-      {/* Header */}
+  const header = (
       <header className="mb-6 flex flex-shrink-0 flex-col gap-4 lg:flex-row lg:items-end lg:justify-between lg:gap-6">
         <div className="min-w-0 flex-1">
           <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-amber-300/90">
@@ -742,7 +629,7 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
               <input
                 type="date"
                 name="sessionDate"
-                value={toDateInputValue(formData.sessionDate)}
+              value={sessionDay(formData.sessionDate) ?? ''}
                 onChange={(e) => {
                     const val = e.target.value;
                     // <input type="date"> can be cleared by the user, which fires
@@ -776,55 +663,12 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
         </div>
 
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 lg:flex-shrink-0 lg:justify-end">
-            {formData.status === 'active' && (
-                <>
-                    {/* AI Scribe button — shown when a GCP API key is configured, or in
-                        mock mode (the mock transcription needs no key, so gating it on the
-                        key made the mock branch unreachable from the UI — roadmap X3). */}
-                    {(campaign.gcpApiKey || isMockMode) ? (
-                        <Button
-                            onClick={handleToggleLive}
-                            size="sm"
-                            variant={isLiveConnected ? 'danger' : 'secondary'}
-                            className="min-h-10 md:min-h-0"
-                        >
-                            {isLiveConnected ? (
-                                <><span className="mr-2 h-2 w-2 animate-pulse rounded-full bg-red-400" aria-hidden="true" /> Stop Scribe</>
-                            ) : (
-                                <><Icons.Mic className="mr-2 h-4 w-4" /> Enable AI Scribe</>
-                            )}
-                        </Button>
-                    ) : (
-                        <span className="text-xs italic text-slate-400" title="Add a GCP API key in Campaign Settings to enable real-time transcription">
-                            AI Scribe (key required)
-                        </span>
-                    )}
-
-                    {/* Transcript file import */}
-                    <input
-                        ref={transcriptFileInputRef}
-                        type="file"
-                        accept=".txt,.vtt"
-                        className="hidden"
-                        onChange={handleTranscriptFileChange}
-                    />
-                    <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => transcriptFileInputRef.current?.click()}
-                        disabled={isImportingTranscript}
-                        className="min-h-10 min-w-10 md:min-h-0"
-                        title="Import transcript (.txt, .vtt, .docx)"
-                        aria-label="Import transcript"
-                    >
-                        {isImportingTranscript ? (
-                            <Icons.Loader className="h-4 w-4 animate-spin" />
-                        ) : (
-                            <Icons.FileUp className="h-4 w-4" />
-                        )}
-                    </Button>
-                </>
-            )}
+        {formData.status === 'active' && (
+          <ScribeButton canListen={!!campaign.gcpApiKey || isMockMode} isListening={isLiveConnected} onToggle={handleToggleLive} />
+        )}
+        {wasPlayed && (
+          <TranscriptImport campaignId={campaign.id} logId={log.id} onKeep={drafts.keep} onImported={() => setActiveTab('scratchpad')} />
+        )}
 
             {formData.status === 'planned' && (
                 <>
@@ -872,11 +716,10 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
         </div>
       </header>
 
-      <div className="flex flex-col gap-6 lg:min-h-0 lg:flex-1 lg:flex-row">
+  );
 
-          {/* LEFT COLUMN: Planning & Prep */}
-          <div className="custom-scrollbar flex flex-col gap-6 lg:w-[34%] lg:min-w-[18rem] lg:flex-shrink-0 lg:overflow-y-auto lg:pr-2">
-
+  const planning = (
+    <>
                 {/* Adventure & Scene Selection */}
                 <section className="rounded-2xl border border-white/[0.06] bg-slate-900/55 p-4">
                     <label htmlFor={`session-adventure-${log.id}`} className={FIELD_LABEL_CLASSES}>Target Adventure</label>
@@ -976,35 +819,20 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
                     </div>
                 </section>
 
-                {/* Prep Notes */}
-                <section className="flex flex-col rounded-2xl border border-white/[0.06] bg-slate-900/55 p-4 lg:flex-grow">
-                    <AiTextarea
-                        label="Prep Notes (DM Eyes Only)"
-                        name="prepNotes"
-                        value={formData.prepNotes}
-                        onChange={handleChange}
-                        onBlur={handleBlur}
-                        className="min-h-[200px] flex-grow"
-                        placeholder="Key plot points, NPC motivations, monster tactics, secrets to reveal..."
-                        onAiGenerate={handleAiGeneratePrepNotes}
-                        isGenerating={prepNotesRequest.isLoading}
-                    />
-                    {prepNotesRequest.isLoading && (
-                        <div className="mt-2 flex items-center justify-between gap-2" role="status">
-                            <span className="flex items-center gap-1.5 text-xs text-slate-400">
-                                <Icons.Sparkles className="h-3.5 w-3.5 animate-ember text-amber-300" aria-hidden="true" />
-                                Drafting prep notes…
-                            </span>
-                            <Button variant="ghost" size="sm" onClick={cancelPrepNotes}>Cancel</Button>
-                        </div>
-                    )}
-                </section>
-          </div>
+      <PrepNotesSection
+        key={log.id}
+        prepNotes={formData.prepNotes ?? ''}
+        onChange={(prepNotes) => setFormData(prev => ({ ...prev, prepNotes }))}
+        onCommit={commitPrepNotes}
+        onDraft={handleAiGeneratePrepNotes}
+        onCancelDraft={cancelPrepNotes}
+        isDrafting={prepNotesRequest.isLoading}
+      />
+    </>
+  );
 
-          {/* RIGHT COLUMN: Execution & History */}
-          <div className="custom-scrollbar flex min-w-0 flex-col gap-6 lg:flex-1 lg:overflow-y-auto lg:pr-2">
-
-              {/* Notes Tabs — a fixed-height panel that never shrinks; its lists scroll inside it */}
+  // A fixed-height panel that never shrinks; its lists scroll inside it.
+  const notesPanel = (
               <section
                   className={twMerge(
                       'flex h-[34rem] flex-shrink-0 flex-col rounded-2xl border p-4 transition-colors',
@@ -1137,25 +965,21 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
                           <div className="custom-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
                               {(formData.structuredNotes || []).slice().reverse().map(note => {
                                   const isManualNote = !note.type || note.type === 'manual';
-                                  // An AI game's "Party learned" entry whose lead the GM took back
-                                  //: kept, in quiet ink, with the plain "taken back" tag.
+                                  // A lead learned at an AI DM table and since taken back is
+                                  // kept, in quiet ink, with the plain "taken back" tag.
                                   const isTakenBack = note.type === 'discovery-withdrawn';
                                   return (
                                   <div key={note.id} className="group rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 transition-colors hover:border-white/[0.12]">
                                       <div className="flex items-start justify-between gap-2">
                                           <span className="mb-1 block font-mono text-xs tabular-nums text-slate-500">{formatLogEntryTime(note.timestamp)}</span>
                                           <div className="-mr-1 -mt-1 flex items-center gap-0.5">
-                                              {isManualNote && (
-                                                  <button
-                                                      type="button"
-                                                      onClick={() => setCanonNoteId(prev => (prev === note.id ? null : note.id))}
-                                                      className={twMerge(noteActionClasses, 'hover:text-amber-200')}
-                                                      aria-label="Make this canon"
-                                                      title="Make this canon"
-                                                  >
-                                                      <Icons.Save className="h-3.5 w-3.5" />
-                                                  </button>
-                                              )}
+                      {isManualNote && (
+                        <CanonAction
+                          made={madeFrom(campaign, formData.structuredNotes || [], note)}
+                          onPick={() => setCanonNoteId(prev => (prev === note.id ? null : note.id))}
+                          className={twMerge(noteActionClasses, 'hover:text-amber-200')}
+                        />
+                      )}
                                               <button
                                                   type="button"
                                                   onClick={() => removeNote(note.id)}
@@ -1187,7 +1011,8 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
                                               <CanonCapturePicker
                                                   content={note.content}
                                                   onCancel={() => setCanonNoteId(null)}
-                                                  onSave={(kind, name) => handleMakeCanon(note.content, kind, name)}
+                        askMet={wasPlayed}
+                        onSave={(kind, name, met) => handleMakeCanon(note, kind, name, met)}
                                               />
                                           </div>
                                       )}
@@ -1202,48 +1027,12 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
                   )}
               </section>
 
-              {/* Post-Game Wrap Up */}
-              <section className="space-y-4 rounded-2xl border border-white/[0.06] bg-slate-900/55 p-4">
-                  <AiTextarea
-                    label="GM recap"
-                    aria-label="GM recap"
-                    name="recap"
-                    value={formData.recap}
-                    onChange={handleChange}
-                    onBlur={handleBlur}
-                    rows={4}
-                    className="font-serif text-[15px]"
-                    placeholder="What happened, including details for your own preparation..."
-              onAiGenerate={drafts.recap.start}
-              isGenerating={drafts.recap.isLoading}
-                  />
-            <RecapDrafting recap={drafts.recap} />
-                  <AiTextarea
-                    label="Player-facing recap"
-                    aria-label="Player-facing recap"
-                    name="playerRecap"
-                    value={formData.playerRecap ?? ''}
-                    onChange={handleChange}
-                    onBlur={handleBlur}
-                    rows={4}
-                    className="font-serif text-[15px]"
-                    placeholder="What your players can read about the session..."
-                  />
-                  <div>
-                    <label htmlFor={`session-loose-ends-${log.id}`} className={FIELD_LABEL_CLASSES}>Loose Ends</label>
-                    <textarea
-                        id={`session-loose-ends-${log.id}`}
-                        name="looseEnds"
-                        value={formData.looseEnds}
-                        onChange={handleChange}
-                        onBlur={handleBlur}
-                        rows={3}
-                        className={twMerge(textareaBaseClasses, 'w-full resize-y px-3 py-2 text-sm leading-relaxed')}
-                        placeholder="What needs to be resolved next time?"
-                    />
-                  </div>
-              </section>
+  );
 
+  const wrapUp = <WrapUpSection log={formData} isFinished={isFinished} recapDraft={drafts.recap} onChange={handleChange} onBlur={handleBlur} />;
+
+  const ties = (
+    <>
               <EntityHistoryManager
                 subjectId={log.id}
                 subjectType="session"
@@ -1256,8 +1045,38 @@ export const SessionLogEditor: React.FC<SessionLogEditorProps> = ({ log, campaig
 
               {/* Backlinks Panel */}
               <BacklinksPanel entityId={log.id} entityType="session-log" onNavigate={onNavigate} />
+    </>
+  );
+
+  return (
+    // Phone / tablet: one scrolling page with the sections stacked. From lg: a fixed header over
+    // what scrolls: the plan beside the night, or one column once the session is over.
+    <div className="custom-scrollbar h-full overflow-y-auto p-4 animate-fade-in sm:p-6 md:p-8 lg:flex lg:flex-col lg:overflow-hidden">
+      {header}
+      {isFinished ? (
+        <div className="custom-scrollbar flex min-w-0 flex-col gap-6 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-2">
+          {wrapUp}
+          {notesPanel}
+          <details className="group flex-shrink-0">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg px-1 text-sm font-semibold [&::-webkit-details-marker]:hidden text-slate-200 hover:text-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70">
+              <Icons.ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-open:rotate-90" aria-hidden="true" />
+              What you planned
+            </summary>
+            <div className="mt-3 flex flex-col gap-6">{planning}</div>
+          </details>
+          {ties}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-6 lg:min-h-0 lg:flex-1 lg:flex-row">
+          <div className="custom-scrollbar flex flex-col gap-6 lg:w-[34%] lg:min-w-[18rem] lg:flex-shrink-0 lg:overflow-y-auto lg:pr-2">{planning}</div>
+          <div className="custom-scrollbar flex min-w-0 flex-col gap-6 lg:flex-1 lg:overflow-y-auto lg:pr-2">
+            {notesPanel}
+            {wrapUp}
+            {ties}
           </div>
-      </div>
+        </div>
+      )}
+      <EndSessionWizard isOpen={showEndWizard} campaign={campaign} log={log} isMockMode={isMockMode} onClose={() => setShowEndWizard(false)} />
     </div>
   );
 };

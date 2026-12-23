@@ -115,9 +115,8 @@ test.describe('Combat Tracker', () => {
     const addBtn = page.locator('.absolute').getByRole('button', { name: /^add$/i });
     await addBtn.click();
 
-    // Re-open for second combatant
-    await page.getByRole('button', { name: /add combatant/i }).click();
-    await expect(nameInput).toBeVisible({ timeout: 3000 });
+    // The form clears and stays open for the second combatant
+    await expect(nameInput).toHaveValue('');
     await nameInput.fill('Wizard');
     await addBtn.click();
 
@@ -162,25 +161,26 @@ test.describe('Combat Tracker', () => {
 
     // A beginner fight: one hostile sentry and a friendly watchkeeper, both rated.
     const newCombatant = page.getByRole('group', { name: 'New combatant' });
+    await page.getByRole('button', { name: /add combatant/i }).click();
     for (const [name, kind, cr, init] of [['Sentry', 'Monster', '1/2', '14'], ['Watchkeeper', 'NPC', '2', '9']] as const) {
-      await page.getByRole('button', { name: /add combatant/i }).click();
-      await expect(newCombatant).toBeVisible({ timeout: 3000 });
       await newCombatant.getByPlaceholder(/goblin archer/i).fill(name);
       await newCombatant.getByLabel('Init', { exact: true }).fill(init);
       await newCombatant.getByRole('group', { name: 'Kind of combatant' }).getByRole('button', { name: kind, exact: true }).click();
       await newCombatant.getByLabel('New combatant challenge rating').fill(cr);
       await newCombatant.getByRole('button', { name: /^add$/i }).click();
     }
+    await page.keyboard.press('Escape');
+    await expect(newCombatant).toHaveCount(0);
 
     const readout = page.getByRole('region', { name: 'Encounter difficulty' });
     const rating = readout.getByTestId('encounter-difficulty-rating');
     // Both counted against the default party of four at level 1.
-    await expect(rating).toHaveText('Deadly');
+    await expect(rating).toHaveText('Beyond High');
     const foes = readout.getByTestId('encounter-difficulty-foes');
     await expect(foes).toContainText('Sentry (CR 1/2), Watchkeeper (CR 2)');
 
     await page.getByLabel("Party's side: Watchkeeper").check();
-    await expect(rating).toHaveText('Easy');
+    await expect(rating).toHaveText('Low');
     await expect(foes).toContainText('Sentry (CR 1/2)');
     await expect(foes).not.toContainText('Watchkeeper');
     await expect(readout.getByTestId('encounter-difficulty-left-out')).toContainText('Watchkeeper');

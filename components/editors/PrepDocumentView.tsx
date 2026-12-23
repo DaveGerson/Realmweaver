@@ -1,115 +1,111 @@
 
 import React, { useMemo, useState } from 'react';
-import type { Adventure, Campaign } from '../../types/index';
+import type { Adventure, Campaign, EncounterPlan, NPC, Scene, Zone } from '../../types/index';
 import { Button } from '../common/Button';
 import { Icons } from '../common/Icons';
 import { useToast } from '@/hooks/useToast';
+import { placeZones } from '@/utils/placeZones';
+import { plannedFoeLines, plannedZones } from '@/utils/plannedFight';
+import { PrepDocumentPage } from './PrepDocumentPage';
 
 interface PrepDocumentViewProps {
   adventure: Adventure;
   campaign: Campaign;
 }
 
-const generateMarkdown = (adventure: Adventure, campaign: Campaign): string => {
-    let md = `# ${adventure.title}\n\n`;
+/** A sample line in quotation marks, unless the GM typed it with some. */
+const spoken = (line: string): string => (/^\s*["“„«]|["”“»]\s*$/.test(line) ? line : `"${line}"`);
 
-    // ## Adventure Background
-    md += `## Adventure Background\n\n`;
-    md += `>[!note] GM's Background\n`;
-    md += `> **Themes:** ${adventure.theme || 'Not specified'}\n`;
-    md += `> **Target Level:** ${adventure.level || 'Not specified'}\n\n`;
-    
-    if (adventure.hook) {
-        md += `>[!quote] Plot Hook\n`;
-        md += `> ${adventure.hook.replace(/\n/g, '\n> ')}\n\n`;
-    }
+/** One fact of a fight; nothing for an empty box. */
+const fact = (label: string, text: string | undefined): string[] => (text?.trim() ? [`**${label}:** ${text.trim()}`] : []);
 
-    // ## Key NPCs
-    const npcIdsInAdventure = new Set<string>();
-    adventure.scenes.forEach(scene => scene.npcIds.forEach(id => npcIdsInAdventure.add(id)));
-    const relevantNpcs = campaign.npcs.filter(npc => npcIdsInAdventure.has(npc.id));
+/** A labelled list. The blank line after it keeps the next fact out of its last item in a notes app. */
+const list = (label: string, items: string[]): string[] =>
+  items.length > 0 ? [`**${label}:**`, ...items.map(item => `- ${item}`), ''] : [];
 
-    if (relevantNpcs.length > 0) {
-        md += `## Key NPCs\n\n`;
-        relevantNpcs.forEach(npc => {
-            md += `>[!npc] ${npc.name}\n`;
-            md += `> **Appearance:** ${npc.description?.replace(/\n/g, ' ') || ''}\n`;
-            md += `> **Personality/Roleplay Notes:** ${npc.traits?.replace(/\n/g, ' ') || ''}\n`;
-            if (npc.secrets) {
-              md += `> >[!secret] GM Only\n`;
-              md += `> > ${npc.secrets.replace(/\n/g, '\n> > ')}\n`;
-            }
-            if (npc.exampleQuote) {
-              md += `> >[!quote] ${npc.name}\n`;
-              md += `> > "${npc.exampleQuote.replace(/\n/g, '\n> > ')}"\n`;
-            }
-            md += `\n`;
-        });
-    }
+/** A place's named zones, each with the ones it leads to. */
+function zoneLines(zones: Zone[]): string[] {
+  const named = placeZones({ zones });
+  const labels = new Map(named.map(({ id, label }) => [id, label]));
+  return named.map(({ label, leadsTo }) => {
+    const ways = leadsTo.map(({ to, back }) => `${labels.get(to)}${back ? '' : ' (no way back written)'}`);
+    return ways.length > 0 ? `${label}: leads to ${ways.join(', ')}` : label;
+  });
+}
 
-    // ## Scene-by-Scene Flow
-    if (adventure.scenes.length > 0) {
-        md += `## Scene-by-Scene Flow\n\n`;
-        adventure.scenes.forEach(scene => {
-            const location = campaign.locations.find(l => l.id === scene.locationId);
-            md += `### [!scene] ${scene.title}${location ? ` - ${location.name}` : ''}\n\n`;
-            
-            if (scene.readAloudText) {
-                md += `>[!quote] Read-Aloud Text\n`;
-                md += `> ${scene.readAloudText.replace(/\n/g, '\n> ')}\n\n`;
-            }
-            
-            if (scene.gmNotes) {
-                md += `>[!note] Scene Overview\n`;
-                md += `> ${scene.gmNotes.replace(/\n/g, '\n> ')}\n\n`;
-            }
-            
-            if (scene.skillChecks && scene.skillChecks.length > 0) {
-                scene.skillChecks.forEach(sc => {
-                    if (sc.skill && sc.dc) {
-                        md += `>[!skillcheck] ${sc.skill.toUpperCase()} DC ${sc.dc}\n`;
-                        md += `> ${sc.description.replace(/\n/g, '\n> ')}\n\n`;
-                    }
-                });
-            }
+type Phase = NonNullable<EncounterPlan['phases']>[number];
 
-            const sceneNpcs = campaign.npcs.filter(npc => scene.npcIds.includes(npc.id));
-            if (sceneNpcs.length > 0) {
-              md += `**NPCs Present:** ${sceneNpcs.map(n => n.name).join(', ')}\n\n`;
-            }
-
-            if (scene.rewards) {
-                md += `>[!reward] Treasure & Rewards\n`;
-                md += `> ${scene.rewards.replace(/\n/g, '\n> ')}\n\n`;
-            }
-            md += `***\n\n`;
-        });
-    }
-    
-    // ## Adventure Conclusion (Placeholder for now)
-    md += `## Adventure Conclusion\n\n`;
-    md += `>[!note] Resolution Paths\n`;
-    md += `> (Details on how the adventure might conclude based on player actions.)\n\n`;
-
-    return md;
+const phaseLines = ({ title, trigger, changes, cue }: Phase): string[] => {
+  const lines = [...fact('When', trigger), ...fact('What changes', changes), ...fact('Cue', cue)];
+  const heading = title?.trim() ? [`**${title.trim()}**`] : [];
+  return lines.length + heading.length > 0 ? [...heading, ...lines, ''] : [];
 };
 
+/** The fight prepared for a scene, for the GM who runs from paper. Its empty parts are left out. */
+function fightMarkdown(scene: Scene, campaign: Campaign): string {
+  const plan = scene.encounter;
+  if (!plan) return '';
+  const lines = [
+    ...fact('At stake', plan.stakes),
+    ...list('Who is in it', plannedFoeLines(plan, campaign.npcs)),
+    ...(plan.phases ?? []).flatMap(phaseLines),
+    ...list('Twists', (plan.twists ?? []).filter(twist => twist.trim())),
+    ...list('Zones', zoneLines(plannedZones(scene, campaign.locations))),
+  ].join('\n').trimEnd();
+  const title = plan.title.trim() || scene.title;
+  return lines ? `${callout('combat', title, lines)}\n` : `>[!combat] ${title}\n\n`;
+}
 
-/**
- * Typographic weight for one line of the document, by its Markdown shape. The
- * characters are left exactly as they are — what you read is what Copy puts
- * on the clipboard — only headings, callout titles and quotes are set apart.
- */
-const lineClassFor = (line: string): string => {
-    if (/^# /.test(line)) return 'font-display text-[1.6rem] font-semibold leading-snug text-slate-50';
-    if (/^## /.test(line)) return 'text-lg font-semibold text-amber-200';
-    if (/^### /.test(line)) return 'text-base font-semibold text-slate-50';
-    if (/^(> ?)*>\s?\[!/.test(line)) return 'text-sm font-semibold text-amber-200/90';
-    if (/^>/.test(line)) return 'text-slate-300';
-    if (/^\*\*\*\s*$/.test(line)) return 'text-slate-500';
-    return 'text-slate-200';
-};
+const inOneLine = (text: string | undefined): string => text?.replace(/\n/g, ' ') || '';
 
+/** A callout with the GM's words in it, as notes apps read one. */
+const callout = (mark: string, title: string, words: string): string =>
+  `>[!${mark}] ${title}\n> ${words.replace(/\n/g, '\n> ')}\n`;
+
+function npcMarkdown({ name, description, traits, secrets, exampleQuote }: NPC): string {
+  const inner = (secrets ? callout('secret', 'GM Only', secrets) : '')
+    + (exampleQuote ? callout('quote', name, spoken(exampleQuote)) : '');
+  const facts = `**Appearance:** ${inOneLine(description)}\n**Personality/Roleplay Notes:** ${inOneLine(traits)}\n`;
+  return `${callout('npc', name, (facts + inner).slice(0, -1))}\n`;
+}
+
+const checkMarkdown = ({ skill, dc, description }: Scene['skillChecks'][number]): string =>
+  skill && dc ? `${callout('skillcheck', `${skill.toUpperCase()} DC ${dc}`, description)}\n` : '';
+
+function sceneMarkdown(scene: Scene, campaign: Campaign): string {
+  const place = campaign.locations.find(l => l.id === scene.locationId);
+  const present = campaign.npcs.filter(npc => scene.npcIds.includes(npc.id)).map(npc => npc.name);
+  const words = (mark: string, title: string, text: string | undefined) => (text ? `${callout(mark, title, text)}\n` : '');
+  return [
+    `### [!scene] ${scene.title}${place ? ` - ${place.name}` : ''}\n\n`,
+    words('quote', 'Read-Aloud Text', scene.readAloudText),
+    words('note', 'Scene Overview', scene.gmNotes),
+    ...(scene.skillChecks ?? []).map(checkMarkdown),
+    present.length > 0 ? `**NPCs Present:** ${present.join(', ')}\n\n` : '',
+    fightMarkdown(scene, campaign),
+    words('reward', 'Treasure & Rewards', scene.rewards),
+    '***\n\n',
+  ].join('');
+}
+
+/** The document, as Copy gives it and as `PrepDocumentPage` draws it. */
+function generateMarkdown(adventure: Adventure, campaign: Campaign): string {
+  const { title, theme, level, hook, scenes } = adventure;
+  const cast = new Set(scenes.flatMap(scene => scene.npcIds));
+  const people = campaign.npcs.filter(npc => cast.has(npc.id));
+  const background = `**Themes:** ${theme || 'Not specified'}\n**Target Level:** ${level || 'Not specified'}`;
+  return [
+    `# ${title}\n\n## Adventure Background\n\n`,
+    `${callout('note', 'GM\'s Background', background)}\n`,
+    hook ? `${callout('quote', 'Plot Hook', hook)}\n` : '',
+    people.length > 0 ? '## Key NPCs\n\n' : '',
+    ...people.map(npcMarkdown),
+    scenes.length > 0 ? '## Scene-by-Scene Flow\n\n' : '',
+    ...scenes.map(scene => sceneMarkdown(scene, campaign)),
+  ].join('');
+}
+
+/** The whole adventure on one page, and Copy for a notes app. */
 export const PrepDocumentView: React.FC<PrepDocumentViewProps> = ({ adventure, campaign }) => {
   const [hasCopied, setHasCopied] = useState(false);
   const { addToast } = useToast();
@@ -133,28 +129,18 @@ export const PrepDocumentView: React.FC<PrepDocumentViewProps> = ({ adventure, c
     });
   };
 
-  const lines = useMemo(() => markdownContent.split('\n'), [markdownContent]);
-
   return (
     <div className="space-y-4 animate-fade-in">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="min-w-0 flex-1 text-sm text-slate-400">
-          A full Markdown document for your adventure. Copy this into your favorite notes app.
+          The whole adventure on one page. Copy keeps the headings for your notes app.
         </p>
         <Button onClick={handleCopy} variant="secondary" size="sm" className="flex-shrink-0">
           {hasCopied ? <Icons.Check className="mr-2 h-4 w-4 text-emerald-300" /> : <Icons.Clipboard className="mr-2 h-4 w-4" />}
           {hasCopied ? 'Copied!' : 'Copy to Clipboard'}
         </Button>
       </div>
-      {/* One recessed well, set as prose — not a code block inside a box inside a box. */}
-      <pre className="surface-inset custom-scrollbar h-[60vh] w-full overflow-auto whitespace-pre-wrap break-words rounded-xl px-5 py-4 font-serif text-[15px] leading-relaxed">
-        {lines.map((line, index) => (
-          <span key={index} className={lineClassFor(line)}>
-            {line}
-            {index < lines.length - 1 ? '\n' : ''}
-          </span>
-        ))}
-      </pre>
+      <PrepDocumentPage markdown={markdownContent} />
     </div>
   );
 };

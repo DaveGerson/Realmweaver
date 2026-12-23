@@ -73,9 +73,7 @@
  *    near-empty object cast to the types all produce a usable page.
  *
  * 7. IT IS PURE AND IDEMPOTENT. Same inputs → byte-identical output, every
- *    time. It mutates neither argument (note that the campaign-wide
- *    `generateMarkdownForCampaign` sorts `campaign.sessionLogs` in place — this
- *    function must not copy that habit). It is synchronous and returns a
+ *    time. It mutates neither argument. It is synchronous and returns a
  *    string, never a promise: there is no AI in this path.
  */
 

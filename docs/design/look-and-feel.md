@@ -49,3 +49,19 @@ Fonts are self-hosted (`@fontsource-variable/*`, loaded in `index.tsx`); the pag
 - Controls a finger uses are at least 44px tall.
 - Icons come from `common/Icons.tsx`. Entity colours come from `ENTITY_TYPE_CONFIG`. Indigo belongs to RealmChat alone.
 - Each open screen has an address (`utils/appRoutes.ts`, `hooks/useUrlNavigation.ts`), so Back, Forward and reload work.
+
+## What a prep or table tool does
+
+- The answer opens under the control that asked for it, and moves no other tool.
+- Cancel and a failure bring the last answer back, with the GM's changes to it.
+- Prepared things are offered, one press away. They never start themselves.
+- A fold's whole heading is the button (`common/FoldHeading`).
+- A control stays where it was pressed, and one that removes something never takes its place.
+- A press the store can take back offers Undo for ten seconds. One that cannot be taken back asks first.
+- The GM's words outlast an AI draft: the line beside the box offers **Put mine back** (`common/ReplacedWords`,
+  `useDraftUndo`).
+- People and places are found by any of their names, and someone new is named in the same box.
+- A number nobody wrote down says so ("HP not on file").
+- A date is a day, in words (`utils/sessionDates.ts`). A plan with no day set shows none.
+- One word for one thing. *Loose ends* are the GM's own lines, *Still open* the ones not let go, *Plots in play* the plots.
+  A fight has *At stake*, *When* and *What changes*. The opening is the *Strong start*.

@@ -4,15 +4,17 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import type { Campaign } from '@/types/index';
-import { checkContinuity } from '@/services/continuityChecker';
+import { checkContinuity, issueKey } from '@/services/continuityChecker';
 import type { ContinuityIssue, IssueSeverity } from '@/services/continuityChecker';
 import { Icons } from '@/components/common/Icons';
 import { EntityLink } from '@/components/common/EntityLink';
 import type { QuickCardEntityType } from '@/components/common/EntityQuickCard';
+import { nameOfRecord } from '@/utils/recordLabels';
 import { twMerge } from 'tailwind-merge';
 import { DialogShell } from '@/components/common/DialogShell';
 import { DialogPanel, DialogHeader, DialogBody, DialogFooter } from '@/components/common/DialogFrame';
 import { Button } from '@/components/common/Button';
+import { hiddenIssues, saveHiddenIssues } from '@/utils/continuityHidden';
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -85,9 +87,15 @@ const ENTITY_TYPE_NOUN: Record<string, string> = {
   note: 'note',
   'player-character': 'player character',
   playerCharacter: 'player character',
-  secret: 'secret',
+  secret: 'lead',
   'session-log': 'session log',
   sessionLog: 'session log',
+};
+
+/** Two kinds an issue spells in camel case, as a link and the page spell them. */
+const LINK_TYPE: Record<string, QuickCardEntityType> = {
+  playerCharacter: 'player-character',
+  sessionLog: 'session-log',
 };
 
 /**
@@ -97,52 +105,7 @@ const ENTITY_TYPE_NOUN: Record<string, string> = {
  * longer resolves.
  */
 function resolveContinuityEntityName(campaign: Campaign, type: string, id: string): string {
-  let name: string | undefined;
-  switch (type) {
-    case 'npc':
-      name = campaign.npcs?.find(e => e.id === id)?.name;
-      break;
-    case 'location':
-      name = campaign.locations?.find(e => e.id === id)?.name;
-      break;
-    case 'faction':
-      name = campaign.factions?.find(e => e.id === id)?.name;
-      break;
-    case 'item':
-      name = campaign.items?.find(e => e.id === id)?.name;
-      break;
-    case 'adventure':
-      name = campaign.adventures?.find(e => e.id === id)?.title;
-      break;
-    case 'scene':
-      for (const adventure of campaign.adventures ?? []) {
-        const scene = adventure.scenes?.find(s => s.id === id);
-        if (scene) { name = scene.title; break; }
-      }
-      break;
-    case 'article':
-      name = campaign.articles?.find(e => e.id === id)?.title;
-      break;
-    case 'plot':
-      name = campaign.plots?.find(e => e.id === id)?.title;
-      break;
-    case 'note':
-      name = campaign.notes?.find(e => e.id === id)?.title;
-      break;
-    case 'player-character':
-    case 'playerCharacter':
-      name = campaign.playerCharacters?.find(e => e.id === id)?.characterSocial?.characterName;
-      break;
-    case 'secret':
-      name = campaign.secrets?.find(e => e.id === id)?.title;
-      break;
-    case 'session-log':
-    case 'sessionLog':
-      name = campaign.sessionLogs?.find(e => e.id === id)?.title;
-      break;
-  }
-  const trimmed = name?.trim();
-  return trimmed ? trimmed : `Unknown ${ENTITY_TYPE_NOUN[type] ?? 'entity'}`;
+  return nameOfRecord(campaign, LINK_TYPE[type] ?? type, id)?.trim() || `Unknown ${ENTITY_TYPE_NOUN[type] ?? 'entity'}`;
 }
 
 // ─── Issue card ───────────────────────────────────────────────────────────────
@@ -150,11 +113,21 @@ function resolveContinuityEntityName(campaign: Campaign, type: string, id: strin
 interface IssueCardProps {
   issue: ContinuityIssue;
   campaign: Campaign;
-  onDismiss: (id: string) => void;
+  /** The GM hid it, and it shows because they asked to see what they hid. */
+  isHidden: boolean;
+  onHide: (issue: ContinuityIssue) => void;
+  onPutBack: (issue: ContinuityIssue) => void;
   onNavigate?: (entityType: string, entityId: string) => void;
 }
 
-const IssueCard: React.FC<IssueCardProps> = ({ issue, campaign, onDismiss, onNavigate }) => {
+/** Hands the keyboard to the finding beside one that is about to leave, or to the dialog after the last. */
+function focusBeside(button: HTMLElement): void {
+  const card = button.closest('article');
+  const next = card?.nextElementSibling ?? card?.previousElementSibling ?? button.closest('[role="dialog"]');
+  (next as HTMLElement | null)?.focus();
+}
+
+const IssueCard: React.FC<IssueCardProps> = ({ issue, campaign, isHidden, onHide, onPutBack, onNavigate }) => {
   // Build entity link pairs, deduplicating by ID
   const uniqueEntities: Array<{ id: string; type: string }> = [];
   issue.entityIds.forEach((id, idx) => {
@@ -165,20 +138,16 @@ const IssueCard: React.FC<IssueCardProps> = ({ issue, campaign, onDismiss, onNav
 
   // Each link is labelled with the entity's name from the campaign (never its
   // raw id) — see resolveContinuityEntityName above.
-  //
-  // `secret` is excluded here: it is not a `QuickCardEntityType` — there is no
-  // secret quick-card, no secrets editor to navigate to, and no `'secret'`
-  // case in `useEntitySelection`'s `handleSelect`. Rendering it as a link
-  // would show the raw UUID (no label is ever supplied) with a hover card
-  // reading "Entity not found" and a click that does nothing. The mystery-edge
-  // rules that emit `entityTypes: ['secret']` (services/continuityChecker.ts)
-  // already name the secret by title in `description`, so the chip is not
-  // needed to identify it — only to (fail to) navigate to it.
-  const linkableEntities = uniqueEntities.filter(e => e.type !== 'secret');
 
   return (
-    <article className={twMerge('rounded-xl border p-3.5 sm:p-4', SEVERITY_CARD_CLASS[issue.severity])}>
-      <div className="flex items-start justify-between gap-3">
+    <article
+      tabIndex={-1}
+      className={twMerge(
+        'rounded-xl border p-3.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 sm:p-4',
+        SEVERITY_CARD_CLASS[issue.severity], isHidden && 'border-dashed',
+      )}
+    >
+      <div className={twMerge('flex items-start justify-between gap-3', isHidden && 'max-sm:flex-col')}>
         {/* Left: icon + title */}
         <div className="flex min-w-0 items-start gap-2.5">
           <SeverityIcon severity={issue.severity} className="mt-0.5" />
@@ -194,14 +163,14 @@ const IssueCard: React.FC<IssueCardProps> = ({ issue, campaign, onDismiss, onNav
             <p className="mt-1 text-sm leading-relaxed text-slate-300">{issue.description}</p>
 
             {/* The entities involved, by name */}
-            {linkableEntities.length > 0 && (
+            {uniqueEntities.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
-                {linkableEntities.map(({ id, type }) => {
+                {uniqueEntities.map(({ id, type }) => {
                   const label = resolveContinuityEntityName(campaign, type, id);
                   return onNavigate ? (
                     <EntityLink
                       key={id}
-                      entityType={type as QuickCardEntityType}
+                      entityType={LINK_TYPE[type] ?? type as QuickCardEntityType}
                       entityId={id}
                       label={label}
                       onNavigate={onNavigate}
@@ -221,32 +190,33 @@ const IssueCard: React.FC<IssueCardProps> = ({ issue, campaign, onDismiss, onNav
           </div>
         </div>
 
-        {/* Dismiss button */}
-        <Button
-          variant="icon"
-          type="button"
-          onClick={() => onDismiss(issue.id)}
-          className="-mr-1 -mt-1 flex-shrink-0 text-slate-400 hover:text-slate-100"
-          aria-label="Dismiss issue"
-          title="Dismiss for this session"
-        >
-          <Icons.X className="h-4 w-4" />
-        </Button>
+        {isHidden ? (
+          <Button variant="ghost" size="sm" type="button" onClick={() => onPutBack(issue)} className="flex-shrink-0 sm:-mr-1 sm:-mt-1">
+            Put it back on the list
+          </Button>
+        ) : (
+          <Button
+            variant="icon"
+            type="button"
+            onClick={(e) => { focusBeside(e.currentTarget); onHide(issue); }}
+            className="-mr-1 -mt-1 flex-shrink-0 text-slate-400 hover:text-slate-100"
+            aria-label="Hide this"
+            title="Hide this"
+          >
+            <Icons.X className="h-4 w-4" />
+          </Button>
+        )}
       </div>
     </article>
   );
 };
 
-// ─── Main component ───────────────────────────────────────────────────────────
+// ─── What the check found, and what the GM hid ────────────────────────────────
 
-export const ContinuityChecker: React.FC<ContinuityCheckerProps> = ({
-  campaign,
-  onNavigate,
-  onClose,
-}) => {
+/** Checks the campaign once, when the dialog opens, and again when asked. What the GM hides is kept for next time. */
+function useContinuityCheck(campaign: Campaign) {
   const [issues, setIssues] = useState<ContinuityIssue[]>([]);
-  const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
-  const [activeTab, setActiveTab] = useState<FilterTab>('all');
+  const [hidden, setHidden] = useState(() => hiddenIssues(campaign.id));
   const [isRunning, setIsRunning] = useState(true);
   const runTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -258,6 +228,9 @@ export const ContinuityChecker: React.FC<ContinuityCheckerProps> = ({
       const result = checkContinuity(campaign);
       result.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
       setIssues(result);
+      // A problem that is gone is forgotten, so it is listed should it ever come back.
+      const found = new Set(result.map(issueKey));
+      setHidden(prev => new Set([...prev].filter(key => found.has(key))));
       setIsRunning(false);
     }, 50);
   }, [campaign]);
@@ -270,17 +243,97 @@ export const ContinuityChecker: React.FC<ContinuityCheckerProps> = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // Only run on mount; re-check is manual via runCheck()
 
-  const handleDismiss = useCallback((id: string) => {
-    setDismissedIds(prev => new Set([...prev, id]));
+  useEffect(() => saveHiddenIssues(campaign.id, hidden), [campaign.id, hidden]);
+
+  const hide = useCallback((issue: ContinuityIssue) => setHidden(prev => new Set([...prev, issueKey(issue)])), []);
+  const putBack = useCallback((issue: ContinuityIssue) => {
+    setHidden(prev => new Set([...prev].filter(key => key !== issueKey(issue))));
   }, []);
 
-  const visibleIssues = issues.filter(i => {
-    if (dismissedIds.has(i.id)) return false;
-    if (activeTab === 'all') return true;
-    return i.severity === activeTab;
-  });
+  return { issues, hidden, isRunning, runCheck, hide, putBack };
+}
 
-  const liveIssues = issues.filter(i => !dismissedIds.has(i.id));
+/** In place of the list when it shows nothing. The green mark is only for a tab with nothing hidden in it. */
+const NothingListed: React.FC<{ found: number; hiddenHere: number; isWholeList: boolean }> = ({ found, hiddenHere, isWholeList }) => {
+  if (hiddenHere > 0) {
+    return (
+      <p className="py-12 text-center font-serif text-base font-semibold text-slate-100">
+        {`Nothing new${isWholeList ? '' : ' in this category'}. ${hiddenHere} hidden.`}
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-400/10 ring-1 ring-inset ring-emerald-400/30" aria-hidden="true">
+        <Icons.CheckCircle className="h-6 w-6 text-emerald-300" />
+      </span>
+      <p className="font-serif text-base font-semibold text-slate-100">
+        {found === 0 ? 'No issues found! Your campaign is consistent.' : 'No issues in this category.'}
+      </p>
+      {found === 0 && (
+        <p className="text-sm italic text-slate-400">All entity references, hierarchies, and relationships look good.</p>
+      )}
+    </div>
+  );
+};
+
+/** How many findings are hidden, and the button that lists them. */
+const HiddenCount: React.FC<{ count: number; shown: boolean; onToggle: () => void }> = ({ count, shown, onToggle }) => (
+  <div className="flex items-center gap-1 text-xs tabular-nums text-slate-400">
+    {count > 0 && (
+      <>
+        {count} hidden
+        <Button variant="ghost" size="sm" type="button" aria-expanded={shown} onClick={onToggle}>
+          {shown ? 'Hide them again' : 'Show them'}
+        </Button>
+      </>
+    )}
+  </div>
+);
+
+/** The findings still listed, by how serious they are. "All clear" is only for a check that found nothing at all. */
+const Counts: React.FC<{ of: Record<FilterTab, number>; isClear: boolean }> = ({ of: { error, warning, info }, isClear }) => (
+  <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs" aria-live="polite">
+    {error > 0 && (
+      <span className="rounded-full bg-red-500/10 px-2 py-0.5 tabular-nums text-red-200 ring-1 ring-inset ring-red-400/30">
+        {error} {error === 1 ? 'error' : 'errors'}
+      </span>
+    )}
+    {warning > 0 && (
+      <span className="rounded-full bg-amber-400/10 px-2 py-0.5 tabular-nums text-amber-200 ring-1 ring-inset ring-amber-400/25">
+        {warning} {warning === 1 ? 'warning' : 'warnings'}
+      </span>
+    )}
+    {info > 0 && (
+      <span className="rounded-full bg-white/[0.06] px-2 py-0.5 tabular-nums text-slate-300 ring-1 ring-inset ring-white/10">
+        {info} info
+      </span>
+    )}
+    {isClear && (
+      <span className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-emerald-300 ring-1 ring-inset ring-emerald-400/25">
+        All clear
+      </span>
+    )}
+  </div>
+);
+
+// ─── Main component ───────────────────────────────────────────────────────────
+
+/** The continuity findings of a campaign, by how serious they are. */
+export const ContinuityChecker: React.FC<ContinuityCheckerProps> = ({
+  campaign,
+  onNavigate,
+  onClose,
+}) => {
+  const { issues, hidden, isRunning, runCheck, hide, putBack } = useContinuityCheck(campaign);
+  const [showHidden, setShowHidden] = useState(false);
+  const [activeTab, setActiveTab] = useState<FilterTab>('all');
+
+  const inTab = (issue: ContinuityIssue) => activeTab === 'all' || issue.severity === activeTab;
+  const liveIssues = issues.filter(i => !hidden.has(issueKey(i)));
+  const putAway = issues.filter(i => hidden.has(issueKey(i)));
+  const hiddenInTab = putAway.filter(inTab);
+  const shownIssues = [...liveIssues.filter(inTab), ...(showHidden ? hiddenInTab : [])];
   const errorCount = liveIssues.filter(i => i.severity === 'error').length;
   const warningCount = liveIssues.filter(i => i.severity === 'warning').length;
   const infoCount = liveIssues.filter(i => i.severity === 'info').length;
@@ -317,30 +370,7 @@ export const ContinuityChecker: React.FC<ContinuityCheckerProps> = ({
             </Button>
           }
         >
-          {!isRunning && (
-            <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs" aria-live="polite">
-              {errorCount > 0 && (
-                <span className="rounded-full bg-red-500/10 px-2 py-0.5 tabular-nums text-red-200 ring-1 ring-inset ring-red-400/30">
-                  {errorCount} {errorCount === 1 ? 'error' : 'errors'}
-                </span>
-              )}
-              {warningCount > 0 && (
-                <span className="rounded-full bg-amber-400/10 px-2 py-0.5 tabular-nums text-amber-200 ring-1 ring-inset ring-amber-400/25">
-                  {warningCount} {warningCount === 1 ? 'warning' : 'warnings'}
-                </span>
-              )}
-              {infoCount > 0 && (
-                <span className="rounded-full bg-white/[0.06] px-2 py-0.5 tabular-nums text-slate-300 ring-1 ring-inset ring-white/10">
-                  {infoCount} info
-                </span>
-              )}
-              {liveIssues.length === 0 && (
-                <span className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-emerald-300 ring-1 ring-inset ring-emerald-400/25">
-                  All clear
-                </span>
-              )}
-            </div>
-          )}
+          {!isRunning && <Counts of={tabCount} isClear={issues.length === 0} />}
 
           {/* Filter tabs — a segmented control */}
           <div className="mt-3 flex w-full max-w-full gap-1 overflow-x-auto rounded-xl border border-white/[0.07] bg-slate-950/50 p-1 [scrollbar-width:none] sm:w-fit [&::-webkit-scrollbar]:hidden">
@@ -384,30 +414,18 @@ export const ContinuityChecker: React.FC<ContinuityCheckerProps> = ({
             </div>
           )}
 
-          {!isRunning && visibleIssues.length === 0 && (
-            <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-400/10 ring-1 ring-inset ring-emerald-400/30" aria-hidden="true">
-                <Icons.CheckCircle className="h-6 w-6 text-emerald-300" />
-              </span>
-              <p className="font-serif text-base font-semibold text-slate-100">
-                {liveIssues.length === 0
-                  ? 'No issues found! Your campaign is consistent.'
-                  : 'No issues in this category.'}
-              </p>
-              {liveIssues.length === 0 && (
-                <p className="text-sm italic text-slate-400">
-                  All entity references, hierarchies, and relationships look good.
-                </p>
-              )}
-            </div>
+          {!isRunning && shownIssues.length === 0 && (
+            <NothingListed found={issues.length} hiddenHere={hiddenInTab.length} isWholeList={activeTab === 'all'} />
           )}
 
-          {!isRunning && visibleIssues.map(issue => (
+          {!isRunning && shownIssues.map(issue => (
             <IssueCard
               key={issue.id}
               issue={issue}
               campaign={campaign}
-              onDismiss={handleDismiss}
+              isHidden={hidden.has(issueKey(issue))}
+              onHide={hide}
+              onPutBack={putBack}
               onNavigate={onNavigate}
             />
           ))}
@@ -415,9 +433,7 @@ export const ContinuityChecker: React.FC<ContinuityCheckerProps> = ({
 
         {/* Footer */}
         <DialogFooter className="justify-between">
-          <p className="text-xs tabular-nums text-slate-400">
-            {dismissedIds.size > 0 && `${dismissedIds.size} dismissed this session`}
-          </p>
+          <HiddenCount count={putAway.length} shown={showHidden} onToggle={() => setShowHidden(was => !was)} />
           <Button
             variant="secondary"
             type="button"

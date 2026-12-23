@@ -1,39 +1,38 @@
 
 import React, { useRef, useState } from 'react';
-import type { Campaign, SessionLog, Scene, Adventure, PlotSessionStatus } from '@/types';
+import type { Campaign, SessionLog, Scene, PlotSessionStatus } from '@/types';
 import { Icons } from '@/components/common/Icons';
 import { Button } from '@/components/common/Button';
 import { twMerge } from 'tailwind-merge';
 import { campaignService } from '@/services/campaignService';
 import { DiceRoller } from '@/components/tools/DiceRoller';
-import { SecretsTracker, RECORD_REFUSED_TOAST } from '@/components/tools/SecretsTracker';
-import { useOptionalToast } from '@/hooks/useToast';
+import { SecretsTracker } from '@/components/tools/SecretsTracker';
 import { QuickNpcGenerator } from './QuickNpcGenerator';
 import { sampleDormantMaterial } from '@/utils/dormantMaterial';
-import type { DormantPiece } from '@/utils/dormantMaterial';
 import { generateCallbackComplication } from '@/services/aiService';
 import { useAiRequest } from '@/hooks/useAiRequest';
-import { CancelRequestButton } from '@/components/dialogs/CancelRequestButton';
+import { requestErrorText } from '@/components/dialogs/requestErrorText';
 import { buildCampaignContext } from '@/services/contextBuilder';
 import { ClockPips } from '@/components/common/ClockPips';
 import { normalizePlotClock, isPlotClockExpired } from '@/utils/plotClock';
-import { useGmIntrusion, GmIntrusionButton, GmIntrusionResult, sceneLine, twistErrorMessage } from './GmIntrusionCard';
+import { parseStrongStartPrepNotes } from '@/utils/strongStartFormat';
+import { useGmIntrusion, GmIntrusionButton, GmIntrusionResult, sceneLine } from './GmIntrusionCard';
+import { ComplicationResult, type Complication } from './ComplicationResult';
 import { DormantShelf } from './DormantShelf';
 import { ExtrasPanel } from './ExtrasPanel';
 import { QuickTablesPanel } from './QuickTablesPanel';
+import { PANEL_HEADING, TOOL_BUTTON, TOOL_OPEN } from './panelStyles';
 
 interface QuickToolsPanelProps {
     campaign: Campaign;
     sessionLog: SessionLog;
     activeScene: Scene | null;
-    adventure: Adventure | null;
     activeSceneNpcs: { id: string; name: string }[];
     plotSessionStatus: Record<string, PlotSessionStatus>;
     isMockMode: boolean;
     mobileTab: 'scenes' | 'active' | 'tools';
     canShowCombatTracker: boolean;
     canShowSecretsTracker: boolean;
-    canRecordDiscovery?: boolean;
     onOpenCoach?: () => void;
     onOpenCombat: () => void;
     onCyclePlotStatus: (plotId: string) => void;
@@ -48,8 +47,6 @@ interface QuickToolsPanelProps {
     stageSummary?: string;
     /** Everyone on stage right now (scene cast ∪ Stage cast) — not "offstage" for the dormant sampler. */
     presentNpcIds?: string[];
-    /** Forwarded to the Quick NPC generator; the runner puts the new NPC on the Stage. */
-    onNpcCreated?: (npcId: string) => void;
     /** Ticks a plot's countdown clock by one; when absent, clocks render read-only. */
     onTickPlotClock?: (plotId: string) => void;
     /**
@@ -62,53 +59,6 @@ interface QuickToolsPanelProps {
     activePlotIds?: string[];
     /** True when `activePlotIds` is the campaign-wide fallback, not the session's own links. */
     activePlotsFromCampaign?: boolean;
-}
-
-/** The rail's section headings: small letter-spaced caps, structural. */
-const RAIL_HEADING = 'flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400';
-
-/** A tool toggle that is open: lifted glass with a gold edge (never a filled block). */
-const TOOL_OPEN = 'border-amber-300/40 bg-white/[0.1]';
-
-/** Every tool in the column is the same quiet glass button. */
-const TOOL_BUTTON = 'w-full justify-start h-10 @min-[60rem]/runner:h-9';
-
-/**
- * P2 — the Callback Machine. Distinct from `onOpenCoach`'s DM Coach (which
- * looks *forward* from a DM-typed situation): this looks *backward* into the
- * campaign's own dormant inventory and spends it, with nothing typed. See
- * `docs/design/storyteller-first-design.md` P2 and `lazy-dm-lens.md` §5's
- * no-crafted-prompt rule. The phase is what the last finished run left; it
- * is kept while another runs, so Cancel brings it back.
- */
-type CallbackPhase =
-    | { status: 'idle' }
-    | { status: 'empty'; message: string }
-    | { status: 'error'; message: string }
-    | {
-          status: 'result';
-          material: DormantPiece[];
-          complication: string;
-          /** The generated result remains attached to its originating document. */
-          documentId: string;
-          /** The session where Use It actually logged the complication. */
-          usedSessionId?: string;
-          /** True once "Use It" has been pressed at least once — gates "Party learned this". */
-          usedPressed: boolean;
-          /** Set only once `addAutoEvent` actually landed — a false return must not claim success. */
-          usedMessage: string | null;
-          /** "Party learned this" was tapped for the spent lead: it reads "Recorded as learned". */
-          secretRecorded: boolean;
-      };
-
-/** What a new run keeps for Cancel to bring back: a result, never an old error or empty note. */
-function keepResult(last: CallbackPhase): CallbackPhase {
-  return last.status === 'result' ? last : { status: 'idle' };
-}
-
-/** The card on screen: the wait while a run is going, else what the last finished run left. */
-function shownCallback(isLoading: boolean, last: CallbackPhase): CallbackPhase | { status: 'loading' } {
-  return isLoading ? { status: 'loading' } : last;
 }
 
 const plotStatusBadge = (status: PlotSessionStatus) => {
@@ -143,24 +93,33 @@ const PLOT_STATUS_LABEL: Record<PlotSessionStatus, string> = {
     unchanged: 'unchanged',
 };
 
+/** The GM's prep notes without the opening, which the scene list shows. */
+function LivePrepNotes({ prepNotes }: { prepNotes: string }) {
+  const { rest } = parseStrongStartPrepNotes(prepNotes);
+  if (!rest) return null;
+  return (
+    <div className="p-3 border-t border-white/[0.06]">
+      <h3 className={twMerge(PANEL_HEADING, 'mb-2')}>Prep Notes</h3>
+      <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap">{rest}</p>
+    </div>
+  );
+}
+
 export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
     campaign,
     sessionLog,
     activeScene,
-    adventure,
     activeSceneNpcs,
     plotSessionStatus,
     isMockMode,
     mobileTab,
     canShowCombatTracker,
     canShowSecretsTracker,
-    canRecordDiscovery = true,
     onOpenCoach,
     onOpenCombat,
     onCyclePlotStatus,
     stageSummary,
     presentNpcIds,
-    onNpcCreated,
     onTickPlotClock,
     activePlotIds,
     activePlotsFromCampaign = false,
@@ -169,32 +128,32 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
     const [showDiceRoller, setShowDiceRoller] = useState(false);
     const [showSecrets, setShowSecrets] = useState(false);
     const [showQuickNpc, setShowQuickNpc] = useState(false);
-    const [callback, setCallback] = useState<CallbackPhase>({ status: 'idle' });
+  const [complication, setComplication] = useState<Complication | null>(null);
+  const [nothingToSpend, setNothingToSpend] = useState(false);
   const callbackRequest = useAiRequest<string>();
-    const toast = useOptionalToast();
     // Synchronous in-flight latch: the state-based guard below reads a render
     // closure, so two presses landing before React commits would both pass it.
     const callbackInFlightRef = useRef(false);
   const callbackButtonRef = useRef<HTMLButtonElement>(null);
+  /** The twist tool pressed last: its answer is the first one under the buttons. */
+  const [lastTwist, setLastTwist] = useState<'complication' | 'intrusion'>('complication');
 
-    // §4.2 — GM Intrusion. See components/views/session/GmIntrusionCard.tsx
-    // for why this is a hook plus two presentational pieces rather than one
-    // component: the trigger button lives in the tool list below and the
-    // result card renders separately, mirroring every other Quick Tools
-    // control (Dice Roller, Quick NPC, Leads & Lore).
-    const gmIntrusion = useGmIntrusion({
+  // §4.2: GM Intrusion, beside the Callback Machine.
+  const intrusion = useGmIntrusion({
         campaign,
         isMockMode,
         stageSummary,
         activeScene,
         activeSceneNpcs,
     });
+  const gmIntrusion = { ...intrusion, run: () => { setLastTwist('intrusion'); intrusion.run(); } };
 
     // Zero-prompt by construction: nothing here is DM-typed. The panel samples
     // the campaign's own dormant material and derives the scene summary and
     // campaign context itself.
   const runCallback = async () => {
     if (callbackInFlightRef.current) return;
+    setLastTwist('complication');
 
     const sample = sampleDormantMaterial({
       campaign,
@@ -202,13 +161,8 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
       presentNpcIds,
     });
 
-    if (sample.length === 0) {
-      setCallback({
-        status: 'empty',
-        message: "Nothing dormant to spend right now — maybe it's time to write something new.",
-      });
-      return;
-    }
+    setNothingToSpend(sample.length === 0);
+    if (sample.length === 0) return;
 
     // The Stage-aware line wins when the runner supplies one (it covers a
     // freeform session with no scene); the scene-only line is the fallback.
@@ -222,28 +176,14 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
     });
 
     callbackInFlightRef.current = true;
-    setCallback(keepResult);
     const outcome = await callbackRequest.run(signal =>
       generateCallbackComplication({ material: sample, sceneSummary, campaignContext }, isMockMode, signal));
     // Cancel already freed the latch, and a newer run may hold it by now.
     if (outcome.status === 'cancelled') return;
     callbackInFlightRef.current = false;
-    if (outcome.status === 'success') {
-      setCallback({
-        status: 'result',
-        material: sample,
-        complication: outcome.data,
-        documentId: campaign.id,
-        usedPressed: false,
-        usedMessage: null,
-        secretRecorded: false,
-      });
-      return;
-    }
-    setCallback({
-      status: 'error',
-      message: twistErrorMessage(outcome.error, 'Something went wrong generating that complication.'),
-    });
+    if (outcome.status !== 'success') return;
+    const leadId = sample.find(piece => piece.kind === 'secret')?.id;
+    setComplication({ material: sample, twist: { words: outcome.data, documentId: campaign.id, leadId } });
   };
 
   const cancelCallback = () => {
@@ -251,48 +191,21 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
     callbackInFlightRef.current = false;
   };
 
-    const handleUseIt = () => {
-        if (callback.status !== 'result' || callback.usedMessage) return;
-        const usedSessionId = campaignService.inDocument(callback.documentId, () => {
-            const current = campaignService.getActiveCampaign();
-            const logs = current?.sessionLogs;
-            // addAutoEvent also reads these rows; refuse malformed history before that write.
-            if (!Array.isArray(logs) || logs.findIndex(log => log == null) !== -1) return undefined;
-            const session = logs.find(log => log?.id === current?.activeSessionId);
-            if (!session || (session.structuredNotes != null && !Array.isArray(session.structuredNotes))) return undefined;
-            return campaignService.addAutoEvent('coach-used', `Complication: ${callback.complication}`)
-                ? session.id : undefined;
-        });
-        const logged = !!usedSessionId;
-        if (!logged) toast?.addToast("Couldn't add this complication: its session log is unavailable or unreadable.", 'error');
-        // "Party learned this" is gated on usedPressed, so only latch it when the
-        // entry actually landed — otherwise a DM whose session already ended
-        // would be offered to record a lead against a session that never logged it.
-        setCallback({ ...callback, usedSessionId, usedPressed: logged, usedMessage: logged ? 'Logged to the running log.' : null });
-    };
-
-    // A refused recording keeps the result available to retry and never claims success.
-    const handleRecordSecret = () => {
-        if (!canRecordDiscovery || callback.status !== 'result' || callback.secretRecorded || !callback.usedSessionId) return;
-        const secretPiece = callback.material.find(p => p.kind === 'secret');
-        if (!secretPiece) return;
-        const recorded = campaignService.inDocument(callback.documentId, () => {
-            // A deleted session must not turn this receipt into an outside-session record.
-            const current = campaignService.getActiveCampaign();
-            const logs = current?.sessionLogs;
-            if (!Array.isArray(logs) || logs.findIndex(log => log == null) !== -1
-                || !logs.some(log => log?.id === callback.usedSessionId)) return false;
-            return campaignService.recordPartyLearned(secretPiece.id, callback.usedSessionId);
-        });
-        if (!recorded) {
-            toast?.addToast(RECORD_REFUSED_TOAST, 'error');
-            return;
-        }
-        setCallback({ ...callback, secretRecorded: true });
-    };
-
-  const shown = shownCallback(callbackRequest.isLoading, callback);
-    const spentSecret = callback.status === 'result' ? callback.material.find(p => p.kind === 'secret') : undefined;
+  const complicationResult = (
+    <ComplicationResult
+      key="complication"
+      complication={complication}
+      nothingToSpend={nothingToSpend}
+      isLoading={callbackRequest.isLoading}
+      error={requestErrorText(callbackRequest.error, 'Something went wrong generating that complication.')}
+      onTwist={twist => setComplication(last => last && { ...last, twist })}
+      onAnother={runCallback}
+      onClose={() => setComplication(null)}
+      onCancel={cancelCallback}
+      focusAfter={callbackButtonRef}
+    />
+  );
+  const intrusionResult = <GmIntrusionResult key="intrusion" api={gmIntrusion} />;
 
     return (
         <div className={twMerge(
@@ -301,7 +214,7 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
             mobileTab === 'tools' ? "flex @min-[60rem]/runner:flex" : "hidden @min-[60rem]/runner:flex"
         )}>
             <div className="px-3 pt-3 pb-2">
-                <h2 className={RAIL_HEADING}>Quick Tools</h2>
+        <h2 className={PANEL_HEADING}>Quick Tools</h2>
             </div>
 
             <div className="px-3 pb-3 space-y-2">
@@ -316,18 +229,6 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                         DM Coach
                     </Button>
                 )}
-                <Button
-          ref={callbackButtonRef}
-                    variant="secondary"
-                    size="sm"
-                    onClick={runCallback}
-          disabled={callbackRequest.isLoading}
-                    className={TOOL_BUTTON}
-                >
-                    <Icons.Zap className="w-4 h-4 mr-2 text-amber-300" aria-hidden="true" />
-                    Complicate This
-                </Button>
-                <GmIntrusionButton api={gmIntrusion} />
                 {canShowCombatTracker && (
                     <Button
                         variant="secondary"
@@ -366,23 +267,8 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                     <Icons.ChevronDown className={twMerge("w-3.5 h-3.5 ml-auto text-slate-400 transition-transform", showQuickNpc && "rotate-180")} aria-hidden="true" />
                 </Button>
                 {/* Quick NPC opens right under its button, like the Dice Roller */}
-                {showQuickNpc && (
-                    <QuickNpcGenerator
-                        campaign={campaign}
-                        activeScene={activeScene}
-                        adventure={adventure}
-                        isMockMode={isMockMode}
-                        onNpcSaved={() => setShowQuickNpc(false)}
-                        onNpcCreated={onNpcCreated}
-                    />
-                )}
-                <ExtrasPanel
-                    campaign={campaign}
-                    activeScene={activeScene}
-                    adventure={adventure}
-                    isMockMode={isMockMode}
-                    onNpcCreated={onNpcCreated}
-                />
+        <QuickNpcGenerator campaign={campaign} isMockMode={isMockMode} open={showQuickNpc} onNpcSaved={() => setShowQuickNpc(false)} />
+        <ExtrasPanel campaign={campaign} isMockMode={isMockMode} />
                 {canShowSecretsTracker && (
                     <Button
                         variant="secondary"
@@ -396,81 +282,30 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                         <Icons.ChevronDown className={twMerge("w-3.5 h-3.5 ml-auto text-slate-400 transition-transform", showSecrets && "rotate-180")} aria-hidden="true" />
                     </Button>
                 )}
+        {canShowSecretsTracker && showSecrets && (
+          <div className="flex max-h-[40vh] flex-col overflow-hidden">
+            <SecretsTracker
+              campaign={campaign}
+              activeSessionId={campaign.activeSessionId}
+              isMockMode={isMockMode}
+            />
+          </div>
+        )}
+        {/* The twist tools come last and answer under both, so an answer moves no tool out from under the pointer. */}
+        <Button
+          ref={callbackButtonRef}
+          variant="secondary"
+          size="sm"
+          onClick={runCallback}
+          disabled={callbackRequest.isLoading}
+          className={TOOL_BUTTON}
+        >
+          <Icons.Zap className="w-4 h-4 mr-2 text-amber-300" aria-hidden="true" />
+          Complicate This
+        </Button>
+        <GmIntrusionButton api={gmIntrusion} />
+        {lastTwist === 'intrusion' ? [intrusionResult, complicationResult] : [complicationResult, intrusionResult]}
             </div>
-
-            {/* Callback Machine — zero-prompt reincorporation (P2) */}
-      {shown.status !== 'idle' && (
-        <div className="border-t border-white/[0.06] p-3">
-          {shown.status === 'loading' && (
-            <div role="status" aria-label="Complicate This" className="flex items-center justify-between gap-2">
-              <span className="text-xs text-slate-400 flex items-center gap-2">
-                <Icons.Loader className="w-3.5 h-3.5 flex-shrink-0 animate-spin" aria-hidden="true" />
-                Sampling the world for something to spend...
-              </span>
-              <CancelRequestButton onCancel={cancelCallback} focusAfter={callbackButtonRef} />
-            </div>
-          )}
-          {shown.status === 'empty' && (
-            <p role="status" className="text-xs text-slate-400 italic">{shown.message}</p>
-          )}
-          {shown.status === 'error' && (
-            <p role="alert" className="text-xs text-red-300 flex items-start gap-2">
-              <Icons.AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" aria-hidden="true" />
-              {shown.message}
-            </p>
-          )}
-          {shown.status === 'result' && (
-            <div className="surface-page rounded-xl p-3.5 space-y-2.5">
-              <h4 className="text-[11px] font-semibold text-amber-300/90 uppercase tracking-[0.16em] flex items-center gap-1.5">
-                <Icons.Zap className="w-3.5 h-3.5" aria-hidden="true" />
-                Complication
-              </h4>
-              <p className="font-serif text-[15px] text-slate-100 leading-relaxed">{shown.complication}</p>
-              <ul className="space-y-1">
-                {/* A piece the complication already names outright needs no
-                                    restating here — this list calls out what got spent that
-                                    isn't otherwise visible in the read-aloud text above. */}
-                {shown.material.filter(piece => !shown.complication.includes(piece.label)).map(piece => (
-                  <li key={piece.id} className="text-[11px] leading-snug text-slate-400">
-                    <span className="text-slate-200 font-medium">{piece.label}</span>
-                    {' — '}{piece.reason}
-                  </li>
-                ))}
-              </ul>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                {/* Named per tool: GM Intrusion's own Use It / Another can sit right beside these. */}
-                <Button variant="secondary" size="sm" onClick={handleUseIt} aria-label="Use it — this complication">
-                  <Icons.Check className="w-3.5 h-3.5 mr-1.5" />
-                  Use It
-                </Button>
-                <Button variant="ghost" size="sm" onClick={runCallback} aria-label="Another complication">
-                  <Icons.RefreshCw className="w-3.5 h-3.5 mr-1.5" />
-                  Another
-                </Button>
-                {/* The tap records the experience without changing prepared text. */}
-                {canRecordDiscovery && shown.usedPressed && spentSecret && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={handleRecordSecret}
-                    disabled={shown.secretRecorded}
-                    title="Records in tonight's session log that the party learned this lead"
-                  >
-                    <Icons.Eye className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
-                    {shown.secretRecorded ? 'Recorded as learned' : 'Party learned this'}
-                  </Button>
-                )}
-              </div>
-              {shown.usedMessage && (
-                <p className="text-[11px] text-green-300">{shown.usedMessage}</p>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-            {/* §4.2 — GM Intrusion result card, sibling of the Callback Machine's above */}
-            <GmIntrusionResult api={gmIntrusion} />
 
             {/* §4.7 — Browse the Shelf: the same dormant inventory, made choosable */}
             <DormantShelf
@@ -482,21 +317,9 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                 isMockMode={isMockMode}
             />
 
-            {/* Leads & Lore panel (the Secrets tracker) */}
-            {canShowSecretsTracker && showSecrets && (
-                <div className="border-t border-white/[0.06] flex-shrink-0 max-h-[40vh] overflow-hidden flex flex-col">
-                    <SecretsTracker
-                        canRecord={canRecordDiscovery}
-                        campaign={campaign}
-                        activeSessionId={campaign.activeSessionId}
-                        isMockMode={isMockMode}
-                    />
-                </div>
-            )}
-
             {/* Active Plots */}
             <div className="p-3 border-t border-white/[0.06]">
-                <h3 className={twMerge(RAIL_HEADING, 'mb-2')}>
+        <h3 className={twMerge(PANEL_HEADING, 'mb-2')}>
                     <Icons.Plot className="w-3.5 h-3.5 text-yellow-300/80" aria-hidden="true" />
                     Active Plots
                 </h3>
@@ -578,13 +401,7 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                 )}
             </div>
 
-            {/* Prep Notes */}
-            {sessionLog.prepNotes && (
-                <div className="p-3 border-t border-white/[0.06]">
-                    <h3 className={twMerge(RAIL_HEADING, 'mb-2')}>Prep Notes</h3>
-                    <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap">{sessionLog.prepNotes}</p>
-                </div>
-            )}
+      <LivePrepNotes prepNotes={sessionLog.prepNotes} />
         </div>
     );
 };

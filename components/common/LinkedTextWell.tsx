@@ -1,8 +1,7 @@
 import React, { useMemo, useSyncExternalStore } from 'react';
 import { twMerge } from 'tailwind-merge';
-import { LinkedText, getCampaignLinkCandidates, segmentsFromMatches } from '@/components/common/LinkedText';
+import { LinkedText, getCampaignLinkCandidates, linkSegmentsFor } from '@/components/common/LinkedText';
 import { campaignService } from '@/services/campaignService';
-import { getMatchingEngine } from '@/services/linking/engineRegistry';
 import type { QuickCardEntityType } from '@/components/common/EntityQuickCard';
 
 interface LinkedTextWellProps {
@@ -30,8 +29,7 @@ export const LinkedTextWell: React.FC<LinkedTextWellProps> = ({ text, onNavigate
 
   const hasLinks = useMemo(() => {
     if (!text || !text.trim() || candidates.length === 0) return false;
-    return segmentsFromMatches(text, getMatchingEngine().findMatches(text, candidates))
-      .some(segment => segment.kind === 'link');
+    return linkSegmentsFor(text, candidates).some(segment => segment.kind === 'link');
   }, [text, candidates]);
 
   if (!onNavigate || !hasLinks) return null;

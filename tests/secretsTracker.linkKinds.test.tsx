@@ -11,7 +11,7 @@ vi.mock('@/services/campaignService', () => ({ campaignService: writes }));
 const { SecretsTracker } = await import('../components/tools/SecretsTracker');
 const { ConfirmDialogProvider } = await import('../hooks/useConfirmDialog');
 
-const tracker = (links: Partial<Secret> = {}) => {
+const tracker = (links: Partial<Secret> = {}, openLead?: { id: string }) => {
   const campaign = {
     id: 'campaign', title: 'The Keep', activeSceneId: 'outside',
     npcs: [{ id: 'gate', name: 'Gatekeeper' }], locations: [{ id: 'gate', name: 'Old Gate' }],
@@ -20,7 +20,7 @@ const tracker = (links: Partial<Secret> = {}) => {
     secrets: [{ id: 'key', title: 'Hidden key', content: 'Under the rock', category: 'clue',
       createdAt: '2026-10-01', linkedEntityIds: ['gate'], ...links }],
   } as unknown as Campaign;
-  return <ConfirmDialogProvider><SecretsTracker campaign={campaign} variant="page" /></ConfirmDialogProvider>;
+  return <ConfirmDialogProvider><SecretsTracker campaign={campaign} variant="page" openLead={openLead} /></ConfirmDialogProvider>;
 };
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
@@ -75,6 +75,24 @@ describe('Choosing which record a lead names', () => {
     expect(writes.createSecret).toHaveBeenCalledWith(expect.objectContaining({
       title: 'Alarm', linkedEntityIds: ['gate'], linkedEntityRefs: ['rec:locations/gate'],
     }));
+  });
+});
+
+describe('A lead asked for by name', () => {
+  it('is listed past a filter pressed before, not past one pressed after, and again when it is asked for again', () => {
+    const { rerender } = render(tracker());
+    fireEvent.click(button('Rumors'));
+    expect(screen.queryByText('Hidden key')).toBeNull();
+    rerender(tracker({}, { id: 'key' }));
+    expect(screen.getByText('Hidden key')).toBeTruthy();
+    const asked = { id: 'key' };
+    rerender(tracker({}, asked));
+    fireEvent.click(button('Revelations'));
+    expect(screen.queryByText('Hidden key')).toBeNull();
+    rerender(tracker({}, asked));
+    expect(screen.queryByText('Hidden key')).toBeNull();
+    rerender(tracker({}, { id: 'key' }));
+    expect(screen.getByText('Hidden key')).toBeTruthy();
   });
 });
 

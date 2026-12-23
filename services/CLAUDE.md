@@ -10,6 +10,9 @@ AI lives in `services/ai/` — see `services/ai/CLAUDE.md`.
 | `importExportService.ts` | `validateImportedCampaign`, `validateExportRoundTrip`, `exportCampaignAsJson`, `exportCampaignAsObsidian`, `importCampaignFromJsonValidated`, `importCampaignFromJson`, `CURRENT_CAMPAIGN_VERSION`. |
 | `contextBuilder.ts` | `buildCampaignContext(options)` — tiered, token-budget-aware `campaignContext` string. |
 | `continuityChecker.ts` | `checkContinuity(campaign)` — pure, 10 rule functions emitting 13 distinct `ruleId`s (`checkMysteryEdges` alone emits four E1/E2 mystery lints; `checkExpiredClocks` emits the `info`-only `clock-expired` nudge for an active plot whose countdown is full), returns `ContinuityIssue[]`. |
+| `pictureClient.ts` | `keepPortrait` (small, stays inside the campaign) and `keepPlacePicture` (a file, by link): the page's side of `vite-plugin-pictures.ts`. |
+| `campaignMarkdown.ts` | The Obsidian export: the whole campaign as one Markdown file. |
+| `campaign/sessions.ts` | The store's live-session, Stage and combat methods, spread into `campaignService`. |
 | `sheetReader.ts` | `fetchDdbCharacter(id)` and `readPdfPages(base64)`: the page's side of `vite-plugin-sheet-reader.ts` (`POST /api/sheets/ddb`, `POST /api/sheets/pdf-pages`). No AI. Failures are a `SheetReaderError` with a sentence for the GM. |
 | `linking/sceneLinks.ts` | `resolveSceneLinks`, `reviseAdventureScenes`: which records a scene's text names, for the GM to approve. |
 | `linking/batchLinks.ts` | `resolveBatchLinks`: turns names in a generated batch into ids and refuses parent cycles. |

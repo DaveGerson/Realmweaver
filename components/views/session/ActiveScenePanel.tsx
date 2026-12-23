@@ -10,8 +10,15 @@ import { LinkedText } from '@/components/common/LinkedText';
 import { inputBaseClasses, textareaBaseClasses } from '@/components/common/Textarea';
 import { rollDice } from '@/utils/diceUtils';
 import type { QuickCardEntityType } from '@/components/common/EntityQuickCard';
+import { PersonLook, PersonTies } from './CardTies';
+import { PlaceCard } from './PlaceCard';
 import { StagePanel } from './StagePanel';
 import { newId } from '@/utils/newId';
+import { stillOpen } from '@/utils/sessionFacts';
+import type { PickerRoster } from './PickerList';
+import { PreviouslyPanel } from './PreviouslyPanel';
+import { StrongStartFold } from './StrongStartText';
+import { PANEL, PANEL_HEADING, ROW } from './panelStyles';
 
 // ─── The quote ledger (Wave 2 / P3) ──────────────────────────────────────────
 //
@@ -128,18 +135,6 @@ export const logNpcQuote = (
     return true;
 };
 
-// ─── Look ─────────────────────────────────────────────────────────────────────
-// Tonight's Table's panel family: one quiet panel per section, rows inside it,
-// never a box in a box in a box. Entity names in Literata in their accent's 200
-// tint; read-aloud prose on the page (`surface-page`).
-
-/** A section of the centre column. */
-const PANEL = 'rounded-xl border border-white/[0.07] bg-slate-800/45 p-4 @min-[60rem]/runner:p-5 shadow-card backdrop-blur-sm';
-/** A section's heading: small letter-spaced caps with a quiet icon. */
-const PANEL_HEADING = 'flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400';
-/** A row inside a panel (an NPC on stage, a skill check). */
-const ROW = 'rounded-xl border border-white/[0.07] bg-white/[0.025]';
-
 /** Copy-to-clipboard button with 2-second visual feedback. */
 const CopyButton: React.FC<{ text: string; className?: string }> = ({ text, className }) => {
     const [copied, setCopied] = useState(false);
@@ -172,7 +167,7 @@ const CopyButton: React.FC<{ text: string; className?: string }> = ({ text, clas
     );
 };
 
-interface ActiveScenePanelProps {
+interface ActiveScenePanelProps extends PickerRoster {
     activeScene: Scene | null;
     activeSceneLocation: Location | null;
     activeSceneNpcs: NPC[];
@@ -180,6 +175,8 @@ interface ActiveScenePanelProps {
     castDynamicsSummary: string | null;
     campaign: Campaign;
     previousSession: SessionLog | null;
+  /** Tonight's session, for the strong start a phone or tablet opens on. */
+  sessionLog?: SessionLog;
     mobileTab: 'scenes' | 'active' | 'tools';
     onAdvanceScene: () => void;
     onNavigate?: (entityType: QuickCardEntityType, entityId: string) => void;
@@ -206,9 +203,13 @@ interface ActiveScenePanelProps {
     onSetAsideScene?: () => void;
     onSetStageLocation?: (locationId: string | null, place?: string) => void;
     onAddNpcToStage?: (npcId: string) => void;
+  /** Makes a person of a name nobody has and puts them on stage. */
+  onNameNpc?: (name: string) => void;
     onRemoveNpcFromStage?: (npcId: string) => void;
     onSetStageFocus?: (focus: string) => void;
     onSaveFreeformPlace?: () => void;
+  /** The scene's prepared fight, after the GM's notes. */
+  preparedFight?: React.ReactNode;
 }
 
 export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
@@ -219,6 +220,7 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
     castDynamicsSummary,
     campaign,
     previousSession,
+  sessionLog,
     mobileTab,
     onAdvanceScene,
     onNavigate,
@@ -226,17 +228,21 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
     stageNpcs = [],
     presentNpcs,
     presentLocation,
+  leftOut,
+  expected,
     activeSceneAdventureTitle,
     hasNextScene = true,
     onFinishScene,
     onSetAsideScene,
     onSetStageLocation,
     onAddNpcToStage,
+  onNameNpc,
     onRemoveNpcFromStage,
     onSetStageFocus,
     onSaveFreeformPlace,
+  preparedFight,
 }) => {
-    const [showRecap, setShowRecap] = useState(true);
+  const [recapOpen, setRecapOpen] = useState(false);
     const [skillCheckRolls, setSkillCheckRolls] = useState<Record<number, { d20: number; modifier: number; total: number; passed: boolean }>>({});
     const [skillCheckModifiers, setSkillCheckModifiers] = useState<Record<number, number>>({});
 
@@ -301,58 +307,22 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
     const sceneCastForStage = npcsToShow.filter(n => !stageNpcIdSet.has(n.id));
     const hasStage = !!stage && !!onSetStageLocation && !!onAddNpcToStage && !!onRemoveNpcFromStage && !!onSetStageFocus;
 
+  const lastSession = previousSession?.recap && (
+    <PreviouslyPanel
+      session={previousSession} sessions={campaign.sessionLogs ?? []} openEnds={stillOpen(campaign.sessionLogs ?? [])}
+      open={recapOpen} onToggle={() => setRecapOpen(was => !was)} glimpse={!activeScene}
+    />
+  );
+
     return (
         <div className={twMerge(
             "min-w-0 flex-1 overflow-y-auto custom-scrollbar p-4 @min-[60rem]/runner:p-6",
             mobileTab === 'active' ? "flex flex-col @min-[60rem]/runner:block" : "hidden @min-[60rem]/runner:block"
         )}>
             <div className="max-w-3xl w-full mx-auto space-y-5">
-                {/* Previously... Recap Banner — shown whether or not a scene is
-                    active; a freeform session opens on it too. */}
-                {showRecap && previousSession?.recap && (
-                    <section className={twMerge(PANEL, 'relative')}>
-                        <Button
-                            variant="icon"
-                            onClick={() => setShowRecap(false)}
-                            aria-label="Hide the recap"
-                            title="Hide the recap"
-                            className="absolute top-2 right-2"
-                        >
-                            <Icons.X className="w-4 h-4" aria-hidden="true" />
-                        </Button>
-                        <h3 className={PANEL_HEADING}>
-                            <Icons.History className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                            Previously...
-                        </h3>
-                        <p className="mt-2.5 pr-8 font-serif text-[15px] leading-relaxed text-slate-100 whitespace-pre-wrap">{previousSession.recap}</p>
-                        {previousSession.looseEnds && (
-                            <div className="mt-3 pt-3 border-t border-white/[0.06]">
-                                <h4 className={PANEL_HEADING}>Unresolved Threads</h4>
-                                <p className="mt-1.5 text-sm leading-relaxed text-slate-300 whitespace-pre-wrap">{previousSession.looseEnds}</p>
-                            </div>
-                        )}
-                    </section>
-                )}
+        {sessionLog && <StrongStartFold key={sessionLog.id} sessionLog={sessionLog} />}
 
-                {/* The Stage — the live truth of the table, scene or no scene. */}
-                {hasStage && (
-                    <StagePanel
-                        campaign={campaign}
-                        stage={stage!}
-                        sceneCast={sceneCastForStage}
-                        stageCast={stageNpcs}
-                        presentLocation={locationToShow}
-                        hasActiveScene={!!activeScene}
-                        onSetLocation={onSetStageLocation!}
-                        onAddNpc={onAddNpcToStage!}
-                        onRemoveNpc={onRemoveNpcFromStage!}
-                        onSetFocus={onSetStageFocus!}
-                        onSaveFreeformPlace={onSaveFreeformPlace}
-                        onNavigate={onNavigate}
-                    />
-                )}
-
-                {activeScene ? (
+        {activeScene && (
                     <>
                         {/* Scene Title */}
                         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 pt-1">
@@ -446,43 +416,41 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
                                 </p>
                             </section>
                         )}
+            {preparedFight}
                     </>
-                ) : !hasStage ? (
-                    <div className="flex flex-col items-center justify-center py-16 text-center">
-                        <Icons.Adventures className="w-10 h-10 mb-3 text-slate-600" aria-hidden="true" />
-                        <p className="text-sm italic text-slate-400">No active scene. Select a scene from the list or advance.</p>
-                    </div>
-                ) : null}
+        )}
 
-                {/* Location — the place in effect, scene or Stage */}
-                {locationToShow && (
-                    <section className={PANEL}>
-                        <h3 className={PANEL_HEADING}>
-                            <Icons.Locations className="w-3.5 h-3.5 text-emerald-400/80" aria-hidden="true" />
-                            Location
-                        </h3>
-                        <p className="mt-2 font-serif text-lg font-semibold leading-snug text-emerald-200">
-                            {onNavigate
-                                ? <EntityLink entityType="location" entityId={locationToShow.id} label={locationToShow.name} onNavigate={onNavigate} className="text-emerald-200 hover:text-emerald-100" />
-                                : locationToShow.name
-                            }
-                        </p>
-                        {/* Aspects (Lazy DM step 5): the sensory one-liners, read before the paragraph. */}
-                        {(locationToShow.aspects ?? []).filter(a => a.trim()).length > 0 && (
-                            <ul className="mt-2 space-y-1" aria-label={`Aspects of ${locationToShow.name}`}>
-                                {(locationToShow.aspects ?? []).filter(a => a.trim()).map((aspect, idx) => (
-                                    <li key={idx} className="flex gap-2 font-serif text-[15px] italic text-emerald-100/90">
-                                        <span aria-hidden="true" className="text-emerald-400/70">•</span>
-                                        <span>{aspect}</span>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                        {locationToShow.description && (
-                            <p className="mt-2 text-sm leading-relaxed text-slate-300">{locationToShow.description}</p>
-                        )}
-                    </section>
-                )}
+        {/* The Stage — the live truth of the table, scene or no scene. */}
+        {hasStage && (
+          <StagePanel
+            campaign={campaign}
+            stage={stage!}
+            sceneCast={sceneCastForStage}
+            stageCast={stageNpcs}
+            presentLocation={locationToShow}
+            leftOut={leftOut}
+            expected={expected}
+            hasActiveScene={!!activeScene}
+            onSetLocation={onSetStageLocation!}
+            onAddNpc={onAddNpcToStage!}
+            onNameNpc={onNameNpc}
+            onRemoveNpc={onRemoveNpcFromStage!}
+            onSetFocus={onSetStageFocus!}
+            onSaveFreeformPlace={onSaveFreeformPlace}
+            onNavigate={onNavigate}
+          />
+        )}
+
+        {!activeScene && lastSession}
+
+        {!activeScene && !hasStage && (
+          <div className="flex flex-col items-center justify-center py-16 text-center">
+            <Icons.Adventures className="w-10 h-10 mb-3 text-slate-600" aria-hidden="true" />
+            <p className="text-sm italic text-slate-400">No active scene. Select a scene from the list or advance.</p>
+          </div>
+        )}
+
+        {locationToShow && <PlaceCard key={locationToShow.id} place={locationToShow} campaign={campaign} onNavigate={onNavigate} />}
 
                 {/* NPCs Present — everyone in the room, scene cast and Stage alike */}
                 {npcsToShow.length > 0 && (
@@ -520,6 +488,7 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
                                                 </span>
                                             )}
                                         </div>
+                    <PersonLook description={npc.description} />
                                         {/* Voice (Wave 2 / P3) — leads the card: mid-scene the DM needs to
                                             know how she sounds before who she hates. */}
                                         {hasVoice && (
@@ -540,6 +509,7 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
                                                 ))}
                                             </div>
                                         )}
+                    <PersonTies npcId={npc.id} campaign={campaign} onNavigate={onNavigate} />
                                         {/* Inter-NPC relationship badges */}
                                         {npcRels.length > 0 && (
                                             <div className="flex flex-wrap gap-1 mt-2">
@@ -688,6 +658,8 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
                         <p className="mt-2.5 text-sm leading-relaxed text-slate-200 whitespace-pre-wrap">{activeScene.rewards}</p>
                     </section>
                 )}
+
+        {activeScene && lastSession}
             </div>
         </div>
     );

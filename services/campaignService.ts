@@ -12,31 +12,27 @@ import type {
     AdventureForBatchAdd,
     SessionLog,
     SessionLogEntryType,
-    PlayerCharacter,
     BatchAddData,
     Plot,
     Encounter,
     EncounterPlan,
     SettingType,
     Note,
-    DiceRoll,
-    PlotSessionStatus,
     Secret,
-    Beat,
     DmStyle,
     HistoryEntry,
     SessionLogEntry,
-    SessionStage
 } from '../types/index';
 import { importCampaignFromJsonValidated } from './importExportService';
 import { parseCharacterSheetPdf } from './aiService';
 import { storageService } from './storageService';
 import { autoLinkScenes, linkFactionMentions } from './linking/autoLinker';
 import { createDefaultPlayerCharacter, createDefaultScene, createDefaultSession } from '../utils/entityUtils';
-import { getSessionAppearanceIds, resolveSceneById } from '../utils/storyDerivations';
-import { stageEventKind } from '../utils/stageEvents';
 import { resolveSceneLinks, sceneLinkResolver } from './linking/sceneLinks';
 import { resolveBatchLinks } from './linking/batchLinks';
+import { planSceneChange } from '../utils/sessionRoster';
+import { withoutPinsTo, withPinsMoved } from '../utils/pins';
+import { campaignSessions } from './campaign/sessions';
 import { asPrepared, modulePreparation, PREPARATION_LABELS, withFreshIds, type PreparationKey } from '../utils/modulePreparation';
 import { reconcileCampaignMirrors } from '../utils/mirrorReconcile';
 import {
@@ -48,14 +44,6 @@ import {
 } from '../utils/partyKnowledge';
 
 type AppStatus = 'loading' | 'welcome' | 'selecting' | 'creating' | 'editing';
-
-/** What the GM confirmed when wrapping up a session. */
-interface SessionReview {
-    campaignId: string;
-    sessionId: string;
-    appearedNpcIds: readonly string[];
-    wrapUp?: Pick<SessionLog, 'recap' | 'playerRecap' | 'looseEnds' | 'plotProgressions'>;
-}
 
 export type SaveStatus = 'idle' | 'saved' | 'saving' | 'error' | 'quota-warning';
 
@@ -153,7 +141,7 @@ export function migrateCampaignsData(campaignsData: any[]): Campaign[] {
                 }
             }
             // The prep sheet (built on every Session Log editor render) reads these as-is.
-            return withCleanBeats(withCleanStringList(withCleanStringList(log, 'plannedNpcIds'), 'plannedLocationIds'));
+            return withCleanBeats(['plannedNpcIds', 'plannedLocationIds', 'looseEndsLetGo'].reduce(withCleanStringList, log));
         }),
         playerCharacters: (c.playerCharacters || []).map((pc: any) => withCleanStringList(cleanRecord('playerCharacters', pc), 'playerFlags')),
         // Backfilled in lockstep with importExportService.normaliseRequiredArrays —
@@ -182,6 +170,18 @@ const secretRefId = (ref: string): string => ref.replace(/^rec:[^/]*\//, '');
 const withSecretRefId = (ref: string, id: string): string => ref.slice(0, ref.length - secretRefId(ref).length) + id;
 
 /** Reads a File's contents as text via FileReader (works in both browser and jsdom test envs). */
+/** An import's title: its own, or with the day it came in, and then a number, when the library has that one already. */
+function titleOfImport(title: string, inLibrary: readonly string[]): string {
+    const key = (words: string) => words.trim().toLowerCase();
+    const taken = new Set(inLibrary.map(key));
+    if (!taken.has(key(title))) return title;
+    const day = new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const dated = `${title.trim()} (imported ${day})`;
+    let found = dated;
+    for (let n = 2; taken.has(key(found)); n += 1) found = `${dated} ${n}`;
+    return found;
+}
+
 function _readFileAsText(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -537,81 +537,12 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
         return currentState.campaigns.find(c => c.id === docId) || null;
     }
 
-    // --- The Stage helpers (unstructured play; see the "Stage & scene menu" methods) ---
-
-    /** The live session on the given (draft) state, or null when nothing is live. */
-    const _getActiveSession = (currentState: CampaignState): SessionLog | null => {
-        const campaign = getActiveCampaignFromState(currentState);
-        if (!campaign?.activeSessionId) return null;
-        return campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId) ?? null;
-    };
-
-    /** Returns the session's Stage, creating an empty one on first use. */
-    const _ensureStage = (session: SessionLog): SessionStage => {
-        if (!session.stage) session.stage = { npcIds: [] };
-        return session.stage;
-    };
-
-    /** Appends an auto-generated running-log entry — same shape `addAutoEvent` writes. */
-    const _pushAutoEntry = (
-        session: SessionLog,
-        type: SessionLogEntryType,
-        content: string,
-        taggedEntityIds: string[] = [],
-        stageEvent: SessionLogEntry['stageEvent'] = 'other',
-    ) => {
-        if (!session.structuredNotes) session.structuredNotes = [];
-        session.structuredNotes.push({
-            id: crypto.randomUUID(),
-            timestamp: new Date().toISOString(),
-            content,
-            taggedEntityIds,
-            type,
-            ...(type === 'scene-transition' && { stageEvent }),
-            isImportant: false,
-        });
-    };
-
-    /** Logs an appearance for each NPC the GM named at wrap-up that the log does not already show. */
-    const _logAppearances = (campaign: Campaign, session: SessionLog, npcIds: readonly string[]) => {
-        const logged = getSessionAppearanceIds(campaign, session);
-        for (const npc of campaign.npcs) {
-            if (!npcIds.includes(npc.id) || logged.has(npc.id)) continue;
-            _pushAutoEntry(session, 'npc-appearance', `${npc.name} appeared during this session.`, [npc.id]);
-        }
-    };
-
     /** The one log for what the party learned while no session was live, made on first use. */
     const _ensureOutsideSessionLog = (campaign: Campaign): SessionLog => {
         if (!campaign.sessionLogs) campaign.sessionLogs = [];
         if (!campaign.sessionLogs.some(log => !isPlayableSession(log))) campaign.sessionLogs.push(buildOutsideSessionLog());
         return campaign.sessionLogs.find(log => !isPlayableSession(log))!;
     };
-
-    /** Entering a prepped scene: the scene now says where the party is, so the Stage empties. */
-    const _resetStageForScene = (session: SessionLog) => {
-        session.stage = { npcIds: [] };
-    };
-
-    /**
-     * Leaving a scene: the script ends but the room persists. Seeds the Stage
-     * with the scene's place and cast (using the same session-roster rule the
-     * Session Runner renders with — `plannedNpcIds` / `plannedLocationIds`
-     * win over the scene's own links when present, finding #26) merged with
-     * whoever the DM had already added to the Stage.
-     */
-    const _seedStageFromScene = (session: SessionLog, scene: Scene) => {
-        const castIds = session.plannedNpcIds ?? scene.npcIds ?? [];
-        const priorStageIds = session.stage?.npcIds ?? [];
-        const locationAllowed = !!scene.locationId
-            && (!session.plannedLocationIds || session.plannedLocationIds.includes(scene.locationId));
-        session.stage = {
-            locationId: locationAllowed ? scene.locationId : undefined,
-            npcIds: Array.from(new Set([...castIds, ...priorStageIds])),
-        };
-    };
-
-    // --- Relationship Management & Validation Helpers ---
 
     const _synchronizeNpcFactionLink = (draftCampaign: Campaign, npcId: string, oldFactionId?: string, newFactionId?: string) => {
         if (oldFactionId === newFactionId) return;
@@ -644,7 +575,8 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
      * mentionedEntityIds, NPC/Location history[].referenceId (nulled to a
      * 'manual' entry rather than filtered — the timeline row itself stays),
      * Plot relatedEntityIds + mentionedEntityIds, NPC knowsPlayerHistory
-     * rows, Item holderId, Location lair.of, player characters'
+     * rows, Item holderId and attunementBy, Location lair.of and the pins on its pictures,
+     * Note madeRecordIds + mentionedEntityIds, player characters'
      * storyProfile ties (link only), the prepared, archived and live fights
      * (`purgeEncounterRefs`), Article relatedEntityIds +
      * mentionedEntityIds, SessionLog relatedPlotIds + plotProgressions
@@ -678,9 +610,12 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
         const purgeEncounterRefs = (encounter: Encounter) => {
             if (encounter.sessionId === entityId) encounter.sessionId = undefined;
             if (encounter.sceneId === entityId) encounter.sceneId = undefined;
+            if (encounter.joinedSceneIds) encounter.joinedSceneIds = encounter.joinedSceneIds.filter(id => id !== entityId);
+            if (encounter.seatedPcIds) encounter.seatedPcIds = encounter.seatedPcIds.filter(id => id !== entityId);
             if (encounter.encounterPlan?.locationId === entityId) encounter.encounterPlan.locationId = undefined;
             encounter.combatants.forEach(c => {
                 if (c.npcId === entityId) c.npcId = undefined;
+                if (c.pcId === entityId) c.pcId = undefined;
             });
         };
 
@@ -707,6 +642,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
             if (loc.lair?.of === entityId) {
                 loc.lair = loc.lair.regionalEffects ? { regionalEffects: loc.lair.regionalEffects } : undefined;
             }
+            if (loc.pictures) loc.pictures = withoutPinsTo(loc.pictures, entityId);
             purgeHistoryRefs(loc.history);
         });
 
@@ -745,12 +681,19 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 item.holderId = undefined;
                 item.holderKind = undefined;
             }
+            // `attunementBy` holds a hero's id, or a written rule, which no id equals.
+            if (item.attunementBy === entityId) item.attunementBy = undefined;
         });
 
         (draftCampaign.playerCharacters || []).forEach(pc => {
             pc.storyProfile?.ties.forEach(tie => {
                 if (tie.localEntityId === entityId) tie.localEntityId = undefined;
             });
+        });
+
+        (draftCampaign.notes || []).forEach(note => {
+            if (note.madeRecordIds) note.madeRecordIds = note.madeRecordIds.filter(id => id !== entityId);
+            if (note.mentionedEntityIds) note.mentionedEntityIds = note.mentionedEntityIds.filter(id => id !== entityId);
         });
 
         if (draftCampaign.activeEncounter) purgeEncounterRefs(draftCampaign.activeEncounter);
@@ -1652,6 +1595,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                     history: (l.history ?? []).map(h => ({ ...h, referenceId: remap(h.referenceId) })),
                     controllingFactionId: remap(l.controllingFactionId),
                     ...(l.lair?.of && { lair: { ...l.lair, of: keepOrMap(l.lair.of) } }),
+                    ...(l.pictures && { pictures: withPinsMoved(l.pictures, idMap) }),
                     connections: (l.connections ?? []).map(c => ({
                         ...c,
                         // Finding idx4: pure lookup, not the dead `remap(x) ?? x` form.
@@ -1673,6 +1617,8 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                     ...i,
                     id: remapRequired(i.id),
                     ...(i.holderId && { holderId: keepOrMap(i.holderId) }),
+                    // A hero's id, or a written rule ("by a spellcaster"), which stays.
+                    ...(i.attunementBy && { attunementBy: keepOrMap(i.attunementBy) }),
                 })),
 
                 articles: source.articles.map(a => ({
@@ -1735,7 +1681,13 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                         ...(e.sessionId && { sessionId: keepOrMap(e.sessionId) }),
                         ...(e.sceneId && { sceneId: keepOrMap(e.sceneId) }),
                         ...(e.encounterPlan && { encounterPlan: remapPlan(e.encounterPlan) }),
-                        combatants: e.combatants.map(c => (c.npcId ? { ...c, npcId: keepOrMap(c.npcId) } : c)),
+                        ...(e.joinedSceneIds && { joinedSceneIds: e.joinedSceneIds.map(keepOrMap) }),
+                        ...(e.seatedPcIds && { seatedPcIds: e.seatedPcIds.map(keepOrMap) }),
+                        combatants: e.combatants.map(c => ({
+                            ...c,
+                            ...(c.npcId && { npcId: keepOrMap(c.npcId) }),
+                            ...(c.pcId && { pcId: keepOrMap(c.pcId) }),
+                        })),
                     })),
                 })),
 
@@ -1757,7 +1709,12 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                     mentionedEntityIds: remapIds(p.mentionedEntityIds),
                 })),
 
-                notes: (source.notes ?? []).map(n => ({ ...n, id: remapRequired(n.id) })),
+                notes: (source.notes ?? []).map(n => ({
+                    ...n,
+                    id: remapRequired(n.id),
+                    madeRecordIds: remapIds(n.madeRecordIds),
+                    mentionedEntityIds: remapIds(n.mentionedEntityIds),
+                })),
 
                 secrets: (source.secrets ?? []).map(s => ({
                     ...s,
@@ -1822,6 +1779,8 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
          * (`plots[].name` → `title`, `plots[].keyNpcIds` → `relatedEntityIds`,
          * and every other required-array backfill) are migrated identically
          * regardless of which ingestion path the data came through.
+         *
+         * A title already in the library gets the day beside it, and the returned one says so.
          */
         async importCampaign(file: File): Promise<{ title: string; warnings: string[] }> {
             try {
@@ -1843,6 +1802,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
 
                     const [migrated] = migrateCampaignsData([campaignToImport]);
                     reconcileCampaignMirrors(migrated);
+                    migrated.title = titleOfImport(migrated.title, draft.campaigns.map(campaign => campaign.title));
                     finalTitle = migrated.title;
 
                     draft.campaigns.push(migrated);
@@ -2158,6 +2118,8 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                         tags: n.tags || [],
                         createdAt: n.createdAt || new Date().toISOString(),
                         lastModified: n.lastModified || new Date().toISOString(),
+                        ...(Array.isArray(n.madeRecordIds) && { madeRecordIds: remapIds(n.madeRecordIds) }),
+                        ...(Array.isArray(n.mentionedEntityIds) && { mentionedEntityIds: remapIds(n.mentionedEntityIds) }),
                     };
                     campaign.notes.push(note);
                 });
@@ -2230,7 +2192,9 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                             sessionId: remap(e.sessionId),
                             sceneId: remap(e.sceneId),
                             encounterPlan: e.encounterPlan && remapPlan(e.encounterPlan),
-                            combatants: (e.combatants || []).map((c: any) => ({ ...c, npcId: remap(c.npcId) })),
+                            joinedSceneIds: e.joinedSceneIds && remapIds(e.joinedSceneIds),
+                            seatedPcIds: e.seatedPcIds && remapIds(e.seatedPcIds),
+                            combatants: (e.combatants || []).map((c: any) => ({ ...c, npcId: remap(c.npcId), pcId: remap(c.pcId) })),
                         })),
                         diceRolls: l.diceRolls,
                         beats: l.beats,
@@ -2437,6 +2401,20 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
         updateNote: noteCrud.update,
         deleteNote: noteCrud.remove,
 
+        /**
+         * Keeps a GM's own text as a Campaign Note tied to the records made from it. The same words are kept once:
+         * bringing them in again adds the new records to that note. Returns the title the note is under.
+         */
+        keepSourceNote({ title, content }: Pick<Note, 'title' | 'content'>, madeRecordIds: string[]): string {
+            const same = getActiveCampaignFromState(state)?.notes.find(note => note.content === content);
+            if (!same) {
+                noteCrud.create({ title, content, tags: ['Source'], madeRecordIds });
+                return title;
+            }
+            noteCrud.update(same.id, { madeRecordIds: [...new Set([...(same.madeRecordIds ?? []), ...madeRecordIds])] });
+            return same.title;
+        },
+
         createSecret: secretCrud.create,
         updateSecret: secretCrud.update,
         deleteSecret: secretCrud.remove,
@@ -2456,11 +2434,10 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
         updateScene(adventureId: string, sceneId: string, updatedData: Partial<Scene>) {
             updateState(draft => {
                 const campaign = getActiveCampaignFromState(draft);
-                if (!campaign) return;
-                const adventure = campaign.adventures.find(a => a.id === adventureId);
-                if (!adventure) return;
-                const scene = adventure.scenes.find(s => s.id === sceneId);
-                if (scene) Object.assign(scene, updatedData);
+                const scene = campaign?.adventures.find(a => a.id === adventureId)?.scenes.find(s => s.id === sceneId);
+                if (!campaign || !scene) return;
+                planSceneChange(campaign, sceneId, updatedData);
+                Object.assign(scene, updatedData);
             });
         },
         deleteScene(adventureId: string, sceneId: string) {
@@ -2554,599 +2531,8 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
             return changed;
         },
 
-        updateEncounter(updatedEncounter: Encounter) {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (campaign) {
-                    campaign.activeEncounter = updatedEncounter;
-                }
-            });
-        },
-
-        /**
-         * Ends the current fight WITHOUT ending the session (X6). Archives the
-         * outgoing encounter — full combatant/HP/round detail — onto the
-         * session's `encounterLog` (mirroring `endSession()`), then resets
-         * `activeEncounter` to a fresh, empty encounter with a new id.
-         *
-         * - `campaignId` defaults to the active campaign; `sessionId` to that
-         *   campaign's `activeSessionId`.
-         * - An encounter with no combatants is not archived (nothing was fought).
-         * - With no resolvable session the encounter is still reset, but not archived.
-         * - No-op when the campaign has no `activeEncounter` at all.
-         *
-         * Returns true when an encounter was archived.
-         */
-        endCombat(campaignId?: string, sessionId?: string): boolean {
-            let archived = false;
-            updateState(draft => {
-                const campaign = campaignId
-                    ? draft.campaigns.find(c => c.id === campaignId)
-                    : getActiveCampaignFromState(draft);
-                if (!campaign?.activeEncounter) return;
-
-                const encounter = campaign.activeEncounter;
-                const targetSessionId = sessionId ?? campaign.activeSessionId;
-                const session = targetSessionId
-                    ? campaign.sessionLogs?.find(s => s.id === targetSessionId)
-                    : undefined;
-                if (session && encounter.combatants.length > 0) {
-                    if (!session.encounterLog) session.encounterLog = [];
-                    session.encounterLog.push({ ...current(encounter), sessionId: session.id });
-                    archived = true;
-                }
-                campaign.activeEncounter = { id: crypto.randomUUID(), round: 1, turnIndex: 0, combatants: [] };
-            });
-            return archived;
-        },
-
-        // --- Session Runner Methods ---
-
-        /**
-         * Starts a live session: sets the campaign's activeSessionId,
-         * marks the session log as 'active', and activates the first planned scene.
-         */
-        goLive(sessionLogId: string) {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign) return;
-
-                const session = campaign.sessionLogs?.find(s => s.id === sessionLogId);
-                if (!session || !isPlayableSession(session)) return;
-
-                // Idempotent: the Session Prep Wizard calls goLive itself and
-                // then hands the id to App.handleGoLive, which calls it again.
-                // A second call for the session that is already live must not
-                // log a second "Session started" or re-run the scene setup.
-                if (campaign.activeSessionId === sessionLogId && session.status === 'active') return;
-
-                // Deactivate any currently active session
-                campaign.sessionLogs?.forEach(log => {
-                    if (log.status === 'active') log.status = 'planned';
-                });
-
-                session.status = 'active';
-                campaign.activeSessionId = sessionLogId;
-
-                // Set session date if not already set
-                if (!session.sessionDate || session.sessionDate === '') {
-                    session.sessionDate = new Date().toISOString();
-                }
-
-                // Persist session start timestamp for the in-session timer
-                if (!session.startedAt) {
-                    session.startedAt = new Date().toISOString();
-                }
-
-                // Activate the first planned scene, wherever it lives — a
-                // session may pull scenes from more than one adventure (the
-                // scene menu), so resolution is campaign-wide, not
-                // adventure-bound. A freeform session with no planned scenes
-                // opens on the Stage instead.
-                const firstSceneId = session.plannedSceneIds.length > 0 ? session.plannedSceneIds[0] : undefined;
-                if (firstSceneId && resolveSceneById(campaign, firstSceneId)) {
-                    campaign.activeSceneId = firstSceneId;
-                    for (const sceneId of session.plannedSceneIds) {
-                        const found = resolveSceneById(campaign, sceneId);
-                        if (!found) continue;
-                        if (sceneId === firstSceneId) {
-                            found.scene.status = 'in-progress';
-                        } else {
-                            found.scene.status = found.scene.status === 'completed' ? 'completed' : 'planned';
-                        }
-                    }
-                } else {
-                    // No scene to open on: clear whatever the PREVIOUS live
-                    // session left active, or this session's runner would
-                    // adopt another session's scene as its own (cast,
-                    // location, Done / Set Aside included).
-                    campaign.activeSceneId = undefined;
-                }
-
-                // Log session start event
-                if (!session.structuredNotes) session.structuredNotes = [];
-                session.structuredNotes.push({
-                    id: crypto.randomUUID(),
-                    timestamp: new Date().toISOString(),
-                    content: `Session started: "${session.title}"`,
-                    taggedEntityIds: [],
-                });
-            });
-        },
-
-        /**
-         * Advances to the next scene in the active session.
-         * Marks the current scene as 'completed' and the next as 'in-progress'.
-         */
-        advanceScene() {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign || !campaign.activeSessionId) return;
-
-                const session = campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId);
-                if (!session) return;
-
-                const currentIndex = session.plannedSceneIds.indexOf(campaign.activeSceneId || '');
-                if (currentIndex === -1) return;
-
-                // Mark current scene completed. Scenes are resolved
-                // campaign-wide: tonight's list may hold scenes pulled from
-                // several adventures (the scene menu, unstructured play).
-                const current = resolveSceneById(campaign, session.plannedSceneIds[currentIndex]);
-                if (current) current.scene.status = 'completed';
-
-                // Advance to next scene
-                const nextIndex = currentIndex + 1;
-                if (nextIndex < session.plannedSceneIds.length) {
-                    const nextSceneId = session.plannedSceneIds[nextIndex];
-                    campaign.activeSceneId = nextSceneId;
-                    const next = resolveSceneById(campaign, nextSceneId);
-                    if (next) next.scene.status = 'in-progress';
-                    // Entering a prepped scene clears the Stage — the scene
-                    // now says where the party is and who is there.
-                    _resetStageForScene(session);
-
-                    // Auto-log scene transition
-                    const nextSceneName = next?.scene.title || 'Unknown';
-                    _pushAutoEntry(session, 'scene-transition', `Scene transition: moved to "${nextSceneName}"`);
-                } else {
-                    // No more scenes — the script ends but the room persists:
-                    // seed the Stage from the scene that just finished so the
-                    // party is still somewhere, with someone, when the DM
-                    // keeps playing past the prep.
-                    if (current) _seedStageFromScene(session, current.scene);
-                    campaign.activeSceneId = undefined;
-                }
-            });
-        },
-
-        /**
-         * Sets a specific scene's status during a live session.
-         */
-        setSceneStatus(adventureId: string, sceneId: string, status: 'planned' | 'in-progress' | 'completed') {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign) return;
-                const adventure = campaign.adventures.find(a => a.id === adventureId);
-                if (!adventure) return;
-                const scene = adventure.scenes.find(s => s.id === sceneId);
-                if (scene) scene.status = status;
-
-                // Auto-log scene completion
-                if (status === 'completed' && campaign.activeSessionId) {
-                    const session = campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId);
-                    if (session) _pushAutoEntry(session, 'scene-transition', `Scene completed: "${scene.title}"`);
-                }
-            });
-        },
-
-        /**
-         * Ends the active session: archives its fight, marks it completed and clears the live state.
-         * With `review` it first saves the GM's wrap-up and logs the NPCs the GM says appeared, but only
-         * if that session is still the live one, so a wrap-up left open never lands on another session.
-         *
-         * Returns whether a session was ended.
-         */
-        endSession(review?: SessionReview): boolean {
-            if (review) {
-                const open = getActiveCampaignFromState(state);
-                if (open?.id !== review.campaignId || open.activeSessionId !== review.sessionId) return false;
-            }
-            let ended = false;
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign || !campaign.activeSessionId) return;
-
-                const session = campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId);
-                if (session) {
-                    if (review) {
-                        Object.assign(session, review.wrapUp);
-                        _logAppearances(campaign, session, review.appearedNpcIds);
-                    }
-                    session.status = 'completed';
-                    ended = true;
-
-                    // Archive the active encounter if it holds a fight. An empty
-                    // encounter (e.g. the fresh one endCombat() leaves behind)
-                    // is just cleared, so the log never gains blank entries.
-                    if (campaign.activeEncounter) {
-                        if (campaign.activeEncounter.combatants.length > 0) {
-                            if (!session.encounterLog) session.encounterLog = [];
-                            session.encounterLog.push({
-                                ...campaign.activeEncounter,
-                                sessionId: session.id,
-                            });
-                        }
-                        campaign.activeEncounter = undefined;
-                    }
-                }
-
-                // Clear active session state
-                campaign.activeSessionId = undefined;
-                campaign.activeSceneId = undefined;
-            });
-            return ended;
-        },
-
-        /**
-         * Adds a structured note entry to the active session's running log.
-         */
-        addSessionRunnerNote(content: string, taggedEntityIds: string[] = [], type: SessionLogEntryType = 'manual', tags: string[] = []) {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign || !campaign.activeSessionId) return;
-
-                const session = campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId);
-                if (!session) return;
-
-                if (!session.structuredNotes) session.structuredNotes = [];
-                session.structuredNotes.push({
-                    id: crypto.randomUUID(),
-                    timestamp: new Date().toISOString(),
-                    content,
-                    taggedEntityIds,
-                    type,
-                    tags: tags.length > 0 ? tags : undefined,
-                    isImportant: false,
-                });
-            });
-        },
-
-        addDiceRollToSession(roll: DiceRoll) {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign || !campaign.activeSessionId) return;
-                const session = campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId);
-                if (!session) return;
-                if (!session.diceRolls) session.diceRolls = [];
-                session.diceRolls.push(roll);
-
-                // Also add to structuredNotes so dice rolls appear in the running log timeline
-                if (!session.structuredNotes) session.structuredNotes = [];
-                const noteLabel = roll.note ? `${roll.note}: ` : '';
-                session.structuredNotes.push({
-                    id: crypto.randomUUID(),
-                    timestamp: roll.timestamp || new Date().toISOString(),
-                    content: `${noteLabel}${roll.formula} → [${roll.results.join(', ')}] = ${roll.total}`,
-                    taggedEntityIds: [],
-                    type: 'dice-roll',
-                    isImportant: false,
-                });
-            });
-        },
-
-        /**
-         * Adds an auto-generated event entry to the active session's running log.
-         * Returns true when the entry was written, false when there is no live
-         * session to write to (no active campaign/session) — callers must not
-         * report success on a false return.
-         */
-        addAutoEvent(type: SessionLogEntryType, content: string): boolean {
-            let written = false;
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign || !campaign.activeSessionId) return;
-                const session = campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId);
-                if (!session) return;
-                if (!session.structuredNotes) session.structuredNotes = [];
-                session.structuredNotes.push({
-                    id: crypto.randomUUID(),
-                    timestamp: new Date().toISOString(),
-                    content,
-                    taggedEntityIds: [],
-                    type: type || 'manual',
-                    isImportant: false,
-                });
-                written = true;
-            });
-            return written;
-        },
-
-        /**
-         * Updates a plot's session-level progression status (advanced/stalled/unchanged).
-         */
-        updatePlotProgression(plotId: string, status: PlotSessionStatus) {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign || !campaign.activeSessionId) return;
-                const session = campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId);
-                if (!session) return;
-                if (!session.plotProgressions) session.plotProgressions = {};
-                session.plotProgressions[plotId] = status;
-            });
-        },
-
-        /**
-         * Toggles the isImportant flag on a session log note.
-         */
-        toggleNoteImportance(noteId: string) {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign || !campaign.activeSessionId) return;
-                const session = campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId);
-                if (!session || !session.structuredNotes) return;
-                const note = session.structuredNotes.find(n => n.id === noteId);
-                if (note) note.isImportant = !note.isImportant;
-            });
-        },
-
-        /**
-         * Deletes a structured note from the active session log.
-         */
-        deleteSessionNote(noteId: string) {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign || !campaign.activeSessionId) return;
-                const session = campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId);
-                if (!session?.structuredNotes) return;
-                session.structuredNotes = session.structuredNotes.filter(n => n.id !== noteId);
-            });
-        },
-
-        /**
-         * Updates the text content of a structured note in the active session log.
-         */
-        updateSessionNoteContent(noteId: string, content: string) {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign || !campaign.activeSessionId) return;
-                const session = campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId);
-                if (!session?.structuredNotes) return;
-                const note = session.structuredNotes.find(n => n.id === noteId);
-                if (!note) return;
-                // Pin what an older entry recorded before its words change.
-                if (note.type === 'scene-transition') note.stageEvent ??= stageEventKind(note) ?? 'other';
-                note.content = content;
-            });
-        },
-
-        /**
-         * Persists the session start timestamp so the timer survives re-mounts.
-         * Only writes if startedAt is not already set.
-         */
-        setSessionStartedAt(sessionLogId: string, isoTimestamp: string) {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign) return;
-                const session = campaign.sessionLogs?.find(s => s.id === sessionLogId);
-                if (!session || session.startedAt) return; // already persisted
-                session.startedAt = isoTimestamp;
-            });
-        },
-
-        // --- Beat Methods ---
-
-        addBeat(title: string, notes?: string): string {
-            const beatId = crypto.randomUUID();
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign || !campaign.activeSessionId) return;
-                const session = campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId);
-                if (!session) return;
-                if (!session.beats) session.beats = [];
-                session.beats.push({ id: beatId, title, notes, isCompleted: false });
-            });
-            return beatId;
-        },
-
-        updateBeat(id: string, updates: Partial<Beat>): void {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign || !campaign.activeSessionId) return;
-                const session = campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId);
-                if (!session?.beats) return;
-                const beat = session.beats.find(b => b.id === id);
-                if (beat) Object.assign(beat, updates);
-            });
-        },
-
-        deleteBeat(id: string): void {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign || !campaign.activeSessionId) return;
-                const session = campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId);
-                if (!session?.beats) return;
-                session.beats = session.beats.filter(b => b.id !== id);
-            });
-        },
-
-        toggleBeatComplete(id: string): void {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign || !campaign.activeSessionId) return;
-                const session = campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId);
-                if (!session?.beats) return;
-                const beat = session.beats.find(b => b.id === id);
-                if (beat) beat.isCompleted = !beat.isCompleted;
-            });
-        },
-
-        // --- The Stage & the scene menu (unstructured play) ---------------------
-        //
-        // The Stage is the live where/who/what of the table, independent of any
-        // prepped Scene (types/SessionLog.ts `SessionStage`). Every write below
-        // targets the ACTIVE session, and the ones that change what is true at
-        // the table auto-log a running-log entry — that is how an improvised
-        // session gets a timeline for free (docs/design/unstructured-play.md).
-
-        /** Merges `updates` into the active session's Stage without logging (place text, bulk edits). */
-        updateStage(updates: Partial<SessionStage>): void {
-            updateState(draft => {
-                const session = _getActiveSession(draft);
-                if (!session) return;
-                const stage = _ensureStage(session);
-                Object.assign(stage, updates);
-            });
-        },
-
-        /**
-         * Puts the party somewhere: a linked Location (`locationId`), a freeform
-         * place (`null` + `place`), or nowhere in particular (`null`, no place).
-         * Logs "Moved to …" when the place actually changed.
-         */
-        setStageLocation(locationId: string | null, place?: string): void {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                const session = _getActiveSession(draft);
-                if (!campaign || !session) return;
-                const stage = _ensureStage(session);
-                const nextLocationId = locationId && campaign.locations.some(l => l.id === locationId) ? locationId : undefined;
-                const nextPlace = nextLocationId ? undefined : (place?.trim() || undefined);
-                const changed = stage.locationId !== nextLocationId || (stage.place ?? '') !== (nextPlace ?? '');
-                stage.locationId = nextLocationId;
-                stage.place = nextPlace;
-                if (!changed) return;
-                const label = nextLocationId
-                    ? campaign.locations.find(l => l.id === nextLocationId)?.name
-                    : nextPlace;
-                if (label) _pushAutoEntry(session, 'scene-transition', `Moved to: ${label}`, nextLocationId ? [nextLocationId] : [], 'move');
-            });
-        },
-
-        /** Puts an NPC on the Stage. Returns false when it was already there or does not exist. */
-        addNpcToStage(npcId: string): boolean {
-            let added = false;
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                const session = _getActiveSession(draft);
-                if (!campaign || !session) return;
-                const npc = campaign.npcs.find(n => n.id === npcId);
-                if (!npc) return;
-                const stage = _ensureStage(session);
-                if (stage.npcIds.includes(npcId)) return;
-                stage.npcIds.push(npcId);
-                added = true;
-                _pushAutoEntry(session, 'scene-transition', `${npc.name} enters the scene`, [npcId], 'enter');
-            });
-            return added;
-        },
-
-        /** Takes an NPC off the Stage (a scene's own cast is not on the Stage and is unaffected). */
-        removeNpcFromStage(npcId: string): void {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                const session = _getActiveSession(draft);
-                if (!campaign || !session?.stage) return;
-                if (!session.stage.npcIds.includes(npcId)) return;
-                session.stage.npcIds = session.stage.npcIds.filter(id => id !== npcId);
-                const name = campaign.npcs.find(n => n.id === npcId)?.name;
-                if (name) _pushAutoEntry(session, 'scene-transition', `${name} leaves the scene`, [npcId], 'leave');
-            });
-        },
-
-        /** Sets the one-line "what is happening right now". Logs it when it changed and is non-empty. */
-        setStageFocus(focus: string): void {
-            updateState(draft => {
-                const session = _getActiveSession(draft);
-                if (!session) return;
-                const stage = _ensureStage(session);
-                const next = focus.trim() || undefined;
-                if ((stage.focus ?? '') === (next ?? '')) return;
-                stage.focus = next;
-                if (next) _pushAutoEntry(session, 'scene-transition', `Now: ${next}`);
-            });
-        },
-
-        /**
-         * Enters a prepped scene from the scene menu. The scene the DM was in
-         * is left `in-progress` (started, not finished — a menu, not a track),
-         * a completed scene the DM returns to is reopened, and the Stage is
-         * cleared because the scene now says where the party is.
-         */
-        enterScene(sceneId: string): void {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign) return;
-                const found = resolveSceneById(campaign, sceneId);
-                if (!found) return;
-                if (campaign.activeSceneId === sceneId) return;
-                found.scene.status = 'in-progress';
-                campaign.activeSceneId = sceneId;
-                const session = _getActiveSession(draft);
-                if (!session) return;
-                _resetStageForScene(session);
-                _pushAutoEntry(session, 'scene-transition', `Scene: "${found.scene.title}"`);
-            });
-        },
-
-        /**
-         * Leaves the active scene. `complete: true` is "Done" (the scene is
-         * finished); `false` is "Set aside" (it stays `in-progress` to come
-         * back to). Either way the Stage is seeded from the scene — the party
-         * is still in that room with those people until the DM says otherwise.
-         */
-        leaveScene(options: { complete: boolean }): void {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign?.activeSceneId) return;
-                const found = resolveSceneById(campaign, campaign.activeSceneId);
-                const session = _getActiveSession(draft);
-                if (found && options.complete) found.scene.status = 'completed';
-                if (session && found) {
-                    _seedStageFromScene(session, found.scene);
-                    _pushAutoEntry(
-                        session,
-                        'scene-transition',
-                        options.complete ? `Scene completed: "${found.scene.title}"` : `Set aside: "${found.scene.title}"`
-                    );
-                }
-                campaign.activeSceneId = undefined;
-            });
-        },
-
-        /** Pulls a prepped scene (from any adventure) into tonight's list. Returns false if unknown or already there. */
-        addPlannedScene(sceneId: string): boolean {
-            let added = false;
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                const session = _getActiveSession(draft);
-                if (!campaign || !session) return;
-                if (!resolveSceneById(campaign, sceneId)) return;
-                if (session.plannedSceneIds.includes(sceneId)) return;
-                session.plannedSceneIds.push(sceneId);
-                added = true;
-            });
-            return added;
-        },
-
-        /**
-         * Puts a scene back on the shelf: drops it from tonight's list, reopens
-         * it as `planned` if it had been started, and steps out of it if it was
-         * the active scene. The scene itself is untouched — unused prep is
-         * inventory to spend later, never a failure.
-         */
-        removePlannedScene(sceneId: string): void {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                const session = _getActiveSession(draft);
-                if (!campaign || !session) return;
-                if (!session.plannedSceneIds.includes(sceneId)) return;
-                session.plannedSceneIds = session.plannedSceneIds.filter(id => id !== sceneId);
-                const found = resolveSceneById(campaign, sceneId);
-                if (found && found.scene.status === 'in-progress') found.scene.status = 'planned';
-                if (campaign.activeSceneId === sceneId) campaign.activeSceneId = undefined;
-            });
-        },
+        // Going live, the running log, the Stage and the scene menu.
+        ...campaignSessions({ getState: () => state, updateState, getActiveCampaignFromState }),
 
         /**
          * The near-zero-prep on-ramp: mints a freeform session (no adventure,
@@ -3168,30 +2554,9 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
             });
         },
 
-        /**
-         * Ticks a plot's countdown clock by `delta` segments (default +1),
-         * clamped to [0, segments]. Logs a `world-moved` entry when a session is
-         * live and the clock actually moved. A plot with no clock is untouched.
-         */
-        tickPlotClock(plotId: string, delta: number = 1): void {
-            updateState(draft => {
-                const campaign = getActiveCampaignFromState(draft);
-                if (!campaign) return;
-                const plot = (campaign.plots ?? []).find(p => p.id === plotId);
-                if (!plot?.clock) return;
-                const segments = Math.max(1, Math.floor(plot.clock.segments));
-                const before = Math.min(Math.max(plot.clock.filled, 0), segments);
-                const after = Math.min(Math.max(before + delta, 0), segments);
-                plot.clock = { segments, filled: after };
-                if (after === before) return;
-                const session = _getActiveSession(draft);
-                if (!session) return;
-                const suffix = after >= segments ? ' — the clock has run out' : '';
-                _pushAutoEntry(session, 'world-moved', `Clock: "${plot.title}" ${after}/${segments}${suffix}`);
-            });
-        },
-
-        batchAddToCampaign(data: BatchAddData) {
+        /** Adds a reviewed batch to the open campaign; returns the ids of the records it made. */
+        batchAddToCampaign(data: BatchAddData): string[] {
+            let madeRecordIds: string[] = [];
             updateState(draft => {
                 const campaign = getActiveCampaignFromState(draft);
                 if (!campaign) return;
@@ -3214,6 +2579,8 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 campaign.npcs.push(...batch.npcs);
                 campaign.items.push(...batch.items);
                 campaign.adventures.push(...batch.adventures);
+                madeRecordIds = [batch.npcs, batch.locations, batch.factions, batch.items, batch.adventures]
+                    .flatMap(records => records.map(record => record.id));
 
                 const allNpcsInDraft = campaign.npcs;
                 const allLocationsInDraft = campaign.locations;
@@ -3271,6 +2638,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                     });
                 });
             });
+            return madeRecordIds;
         },
     };
     

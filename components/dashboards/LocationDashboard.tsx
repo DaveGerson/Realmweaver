@@ -70,7 +70,7 @@ interface LocationDashboardProps {
 }
 
 export const LocationDashboard: React.FC<LocationDashboardProps> = ({ locations, factions = [], onLocationCreated, onSelectLocation, isMockMode, isOfficialSetting, campaignContext }) => {
-  const { filteredEntities: filteredLocations, searchTerm, setSearchTerm } = useEntitySearch(locations, ['name', 'description', 'secrets']);
+  const { filteredEntities: filteredLocations, searchTerm, setSearchTerm } = useEntitySearch(locations, ['name', 'aliases', 'description', 'secrets']);
   const incremental = useIncrementalList(filteredLocations, { resetKey: searchTerm });
   const { getRovingProps } = useRovingTabIndex({
     direction: 'both', columns: { base: 1, md: 2, xl: 3 },

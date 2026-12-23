@@ -12,7 +12,7 @@ const DM_STYLE_OPTIONS: Array<{
   {
     value: 'guided',
     label: "I'm New to DMing",
-    description: 'Focus on the essentials. Advanced tools are hidden until you need them.',
+    description: 'The essentials, with a few advanced tools put away. You can bring them back any time.',
     icon: <Icons.Adventures className="w-6 h-6" />,
     badge: 'Guided',
   },
@@ -117,9 +117,9 @@ export function DmStylePicker({ value, onChange }: { value: DmStyle; onChange: (
         })}
       </div>
       <p id="campaign-creator-dm-style-hint" className="text-xs text-slate-400 mt-2 leading-relaxed">
-        Change it anytime from <span className="text-slate-400">DM Style</span> — the
-        <Icons.Sliders className="inline-block w-3.5 h-3.5 mx-1 -mt-0.5 text-slate-400" aria-hidden="true" />
-        sliders beside your campaign&apos;s name in the sidebar.
+        Change it anytime in Campaign settings (the
+        <Icons.Setting className="inline-block w-3.5 h-3.5 mx-1 -mt-0.5 text-slate-400" aria-hidden="true" />
+        gear beside your campaign&apos;s name), under Authoring &amp; Prep Tools.
       </p>
     </div>
   );

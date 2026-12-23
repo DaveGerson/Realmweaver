@@ -11,8 +11,9 @@
  *    "missing" or warning phrasing, whatever the input looks like.
  * 3. "Relevant monsters" ALWAYS reads "Not tracked here — pick them at the
  *    table." regardless of any other input — it never varies.
- * 4. Only three rows carry a `stepId` (Strong start -> strongStart, Potential
- *    scenes -> beats, Secrets and clues -> secretsCheck); the rest have none.
+ * 4. Strong start, Potential scenes and Secrets and clues jump to their lazy-prep
+ *    steps, when the wizard has them. Fantastic locations and Important NPCs
+ *    always jump to the people and places step. The rest have no `stepId`.
  * 5. Pure: same input always produces the same output, and nothing here
  *    throws for zeroed-out input.
  */
@@ -81,12 +82,6 @@ describe('deriveLazyChecklistRows — shape', () => {
 });
 
 describe('deriveLazyChecklistRows — only the steps with a wizard home get a stepId', () => {
-  it('gives exactly three rows a stepId', () => {
-    const rows = deriveLazyChecklistRows(EMPTY);
-    const withStep = rows.filter(r => r.stepId !== undefined);
-    expect(withStep.map(r => r.id).sort()).toEqual(['potential-scenes', 'secrets-and-clues', 'strong-start']);
-  });
-
   it('points each at the right wizard step', () => {
     const rows = deriveLazyChecklistRows(EMPTY);
     expect(rowById(rows, 'strong-start').stepId).toBe('strongStart');
@@ -94,9 +89,15 @@ describe('deriveLazyChecklistRows — only the steps with a wizard home get a st
     expect(rowById(rows, 'secrets-and-clues').stepId).toBe('secretsCheck');
   });
 
-  it('leaves the other five rows with no stepId at all', () => {
+  it.each([true, false])('takes people and places to their step in every flow (lazy prep %s)', (lazyStepsAvailable) => {
+    const rows = deriveLazyChecklistRows({ ...FILLED, lazyStepsAvailable });
+    expect(rowById(rows, 'fantastic-locations').stepId).toBe('entities');
+    expect(rowById(rows, 'important-npcs').stepId).toBe('entities');
+  });
+
+  it('leaves the other rows with no stepId at all', () => {
     const rows = deriveLazyChecklistRows(EMPTY);
-    for (const id of ['review-characters', 'fantastic-locations', 'important-npcs', 'relevant-monsters', 'magic-item-rewards']) {
+    for (const id of ['review-characters', 'relevant-monsters', 'magic-item-rewards']) {
       expect(rowById(rows, id).stepId).toBeUndefined();
     }
   });
@@ -117,9 +118,9 @@ describe('deriveLazyChecklistRows — the lazy-only rows have nowhere to jump ou
     expect(withoutSteps.map(r => r.label)).toEqual(withSteps.map(r => r.label));
   });
 
-  it('still gives no stepId to the five rows that never have one, regardless of the flag', () => {
+  it('still gives no stepId to the rows that never have one, regardless of the flag', () => {
     const rows = deriveLazyChecklistRows({ ...FILLED, lazyStepsAvailable: false });
-    for (const id of ['review-characters', 'fantastic-locations', 'important-npcs', 'relevant-monsters', 'magic-item-rewards']) {
+    for (const id of ['review-characters', 'relevant-monsters', 'magic-item-rewards']) {
       expect(rowById(rows, id).stepId).toBeUndefined();
     }
   });

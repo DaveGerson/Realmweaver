@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { Campaign } from '@/types';
-import { Icons } from '@/components/common/Icons';
+import { FoldHeading } from '@/components/common/FoldHeading';
 import { ContinuityThreadIcon } from '@/components/common/ContinuityThreadIcon';
 import type { QuickCardEntityType } from '@/components/common/EntityQuickCard';
 import { computeContinuityThreads } from '@/utils/continuityThreads';
@@ -8,42 +8,38 @@ import { computeContinuityThreads } from '@/utils/continuityThreads';
 interface LooseEndsPanelProps {
     campaign: Campaign;
     onNavigate?: (entityType: QuickCardEntityType, entityId: string) => void;
-    /** Maximum threads listed before "Show all". Default 6. */
+  /** Threads listed before "Show all", unless the GM wrote more loose ends than that. Default 6. */
     limit?: number;
 }
 
 /**
- * Compact, collapsible "Loose ends" list for the Session Runner sidebar
- * (roadmap L3). Same threads as SessionPrepWizard's "Previously on…" panel,
- * computed by utils/continuityThreads.ts. Clicking a thread navigates via
- * the runner's `onNavigate`. Renders nothing when there are no threads.
+ * What the campaign still has open, in the Session Runner's rail: the GM's own loose ends first, then its plots,
+ * leads and scenes. Same threads as SessionPrepWizard's "Previously on…" panel, computed by
+ * utils/continuityThreads.ts. Clicking a thread navigates via the runner's `onNavigate`. Renders nothing when
+ * there are no threads.
  */
 export const LooseEndsPanel: React.FC<LooseEndsPanelProps> = ({ campaign, onNavigate, limit = 6 }) => {
-    const threads = useMemo(() => computeContinuityThreads(campaign), [campaign]);
+  // The scene being played is not a loose end yet.
+  const threads = useMemo(
+    () => computeContinuityThreads(campaign).filter(({ navigateTo }) => navigateTo?.type !== 'scene' || navigateTo.id !== campaign.activeSceneId),
+    [campaign]);
     const [isOpen, setIsOpen] = useState(true);
     const [showAll, setShowAll] = useState(false);
 
     if (threads.length === 0) return null;
-    const visible = showAll ? threads : threads.slice(0, limit);
+  // The GM's own loose ends lead the list and are never held back.
+  const shortLength = Math.max(limit, threads.filter(t => t.kind === 'session-loose-ends').length);
+  const visible = showAll ? threads : threads.slice(0, shortLength);
     const listId = 'session-loose-ends-list';
 
     return (
-        <section className="mt-6" aria-label="Loose ends">
-            <button
-                type="button"
-                onClick={() => setIsOpen(o => !o)}
-                aria-expanded={isOpen}
-                aria-controls={listId}
-                className="w-full flex items-center justify-between text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 hover:text-slate-300 transition-colors"
-            >
-                <span className="flex items-center gap-1">
-                    <Icons.ChevronDown className={isOpen ? 'w-3 h-3' : 'w-3 h-3 -rotate-90'} />
-                    Loose ends
-                </span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 normal-case tracking-normal">
-                    {threads.length}
-                </span>
-            </button>
+    <section className="mt-6" aria-label="Open threads">
+      <FoldHeading
+        level="h2" open={isOpen} onToggle={() => setIsOpen(o => !o)} controls={listId}
+        aside={<span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] tabular-nums tracking-normal">{threads.length}</span>}
+      >
+        Open threads
+      </FoldHeading>
             {isOpen && (
                 <ul id={listId} className="space-y-1">
                     {visible.map(thread => {
@@ -52,7 +48,7 @@ export const LooseEndsPanel: React.FC<LooseEndsPanelProps> = ({ campaign, onNavi
                             <>
                                 <ContinuityThreadIcon kind={thread.kind} className="mt-0.5" />
                                 <span className="flex flex-col min-w-0">
-                                    <span className="text-xs text-slate-300 truncate">{thread.title}</span>
+                  <span className={`text-xs text-slate-300 ${thread.kind === 'session-loose-ends' ? 'break-words' : 'truncate'}`}>{thread.title}</span>
                                     <span className="text-[10px] text-slate-500 line-clamp-2">{thread.summary}</span>
                                 </span>
                             </>
@@ -76,7 +72,7 @@ export const LooseEndsPanel: React.FC<LooseEndsPanelProps> = ({ campaign, onNavi
                             </li>
                         );
                     })}
-                    {threads.length > limit && (
+          {threads.length > shortLength && (
                         <li>
                             <button
                                 type="button"

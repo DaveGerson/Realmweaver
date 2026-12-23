@@ -13,17 +13,25 @@ export const secretRef = ({ type, id }: SecretTarget): string => `rec:${type}s/$
 /** Display details for an exact picker entry. */
 export interface NamedSecretTarget extends SecretTarget {
   name: string;
+  /** Other names it is found by. */
+  aliases?: string[];
+}
+
+/** A record's aliases, when it has any. An import can hold anything here. */
+function otherNames(aliases: unknown): { aliases?: string[] } {
+  const names = Array.isArray(aliases) ? aliases.filter((alias): alias is string => typeof alias === 'string') : [];
+  return names.length ? { aliases: names } : {};
 }
 
 /** Use the same five collections for the picker and for resolving old, untyped links. */
 export function secretTargets(campaign: Campaign): NamedSecretTarget[] {
   const targets: NamedSecretTarget[] = [];
-  const add = (type: SecretTarget['type'], rows: { id: string; name?: string; title?: string }[] | undefined) => {
+  const add = (type: SecretTarget['type'], rows: { id: string; name?: string; title?: string; aliases?: string[] }[] | undefined) => {
     if (!Array.isArray(rows)) return;
     for (const row of rows) {
       if (typeof row?.id !== 'string' || !row.id) continue;
       const name = type === 'plot' ? row.title : row.name;
-      targets.push({ type, id: row.id, name: typeof name === 'string' ? name : '' });
+      targets.push({ type, id: row.id, name: typeof name === 'string' ? name : '', ...otherNames(row.aliases) });
     }
   };
   add('npc', campaign.npcs);

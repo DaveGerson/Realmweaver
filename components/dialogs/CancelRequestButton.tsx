@@ -1,11 +1,13 @@
 import React, { useLayoutEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { Button } from '../common/Button';
+import { PanelButton, type PanelLook } from '../common/PanelButton';
 
 interface CancelRequestButtonProps {
   onCancel: () => void;
   /** The control that takes the focus: usually the one that started the request. */
   focusAfter: React.RefObject<HTMLElement | null>;
+  /** `page` on the illustrated page. */
+  look?: PanelLook;
   className?: string;
 }
 
@@ -41,7 +43,7 @@ function focusRowOf(control: HTMLElement | null) {
  * Cancel for a running AI request. The button goes away with the request, so it hands the focus on: left alone, the
  * focus would fall to the page, where Escape no longer reaches the panel.
  */
-export function CancelRequestButton({ onCancel, focusAfter, className }: CancelRequestButtonProps) {
+export function CancelRequestButton({ onCancel, focusAfter, look = 'form', className }: CancelRequestButtonProps) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   // The answer came first: the button goes with the focus still on it.
   useLayoutEffect(() => {
@@ -59,8 +61,8 @@ export function CancelRequestButton({ onCancel, focusAfter, className }: CancelR
     focusAfter.current?.focus();
   };
   return (
-    <Button ref={buttonRef} type="button" variant="ghost" size="sm" onClick={cancel} className={className}>
+    <PanelButton ref={buttonRef} look={look} variant="ghost" onClick={cancel} className={className}>
       Cancel
-    </Button>
+    </PanelButton>
   );
 }

@@ -1,29 +1,22 @@
 /**
- * D&D 5e encounter-difficulty calculator (DMG 2014, "Creating a Combat Encounter").
+ * How hard a fight looks, by SRD 5.2.1, "Combat Encounters".
  *
- * Pure, dependency-free. Given party levels and monster challenge ratings it
- * returns the raw monster XP, the count-adjusted XP, the party's
- * easy/medium/hard/deadly thresholds and the resulting rating.
- *
- * Method:
- *  1. Sum each character's per-level XP thresholds.
- *  2. Sum the XP of every monster (by CR).
- *  3. Multiply by the encounter multiplier for the monster count, shifted one
- *     step up for parties of fewer than 3 characters and one step down for
- *     parties of 6 or more.
- *  4. The rating is the highest threshold the adjusted XP meets; below "easy"
- *     is "trivial".
+ * The party's budget at Low, Moderate and High is each character's XP budget for their level, added up. The rating is
+ * the lowest band the foes' XP fits in, or beyond High. The number of foes changes nothing by itself. The figures and
+ * the bands are checked against `tests/fixtures/encounter-difficulty-cases.json`. Information for the GM, never a limit.
  */
 
-export type EncounterRating = 'none' | 'trivial' | 'easy' | 'medium' | 'hard' | 'deadly';
+/** The bands, and 'none' when there is nothing to rate. */
+export type EncounterRating = 'none' | 'low' | 'moderate' | 'high' | 'beyond_high';
 
-export interface XpThresholds {
-  easy: number;
-  medium: number;
-  hard: number;
-  deadly: number;
+/** An XP budget at each band. */
+export interface XpBudgets {
+  low: number;
+  moderate: number;
+  high: number;
 }
 
+/** Who is fighting: the party's levels and the foes' challenge ratings. */
 export interface EncounterDifficultyInput {
   /** Character levels, one entry per party member. Clamped to 1–20. */
   partyLevels: number[];
@@ -31,18 +24,16 @@ export interface EncounterDifficultyInput {
   monsterCRs: (number | string)[];
 }
 
+/** A fight's rating, with the figures behind it. */
 export interface EncounterDifficultyResult {
-  /** Sum of monster XP before the multiplier. */
-  baseXp: number;
-  /** baseXp × multiplier — compare this against the thresholds. */
-  adjustedXp: number;
-  multiplier: number;
-  /** Number of monsters with a recognised CR (counts toward the multiplier). */
+  /** The foes' XP, added up. */
+  xp: number;
+  /** Number of monsters with a recognised CR. */
   monsterCount: number;
   /** CR values that could not be parsed and were left out. */
   ignoredCRs: (number | string)[];
   partySize: number;
-  thresholds: XpThresholds;
+  budgets: XpBudgets;
   /** 'none' when there are no party members or no recognised monsters. */
   rating: EncounterRating;
 }
@@ -85,55 +76,29 @@ export const XP_BY_CR: Readonly<Record<string, number>> = {
   '30': 155000,
 };
 
-/** Per-character XP thresholds, index = level - 1. */
-export const XP_THRESHOLDS_BY_LEVEL: readonly XpThresholds[] = [
-  { easy: 25, medium: 50, hard: 75, deadly: 100 },
-  { easy: 50, medium: 100, hard: 150, deadly: 200 },
-  { easy: 75, medium: 150, hard: 225, deadly: 400 },
-  { easy: 125, medium: 250, hard: 375, deadly: 500 },
-  { easy: 250, medium: 500, hard: 750, deadly: 1100 },
-  { easy: 300, medium: 600, hard: 900, deadly: 1400 },
-  { easy: 350, medium: 750, hard: 1100, deadly: 1700 },
-  { easy: 450, medium: 900, hard: 1400, deadly: 2100 },
-  { easy: 550, medium: 1100, hard: 1600, deadly: 2400 },
-  { easy: 600, medium: 1200, hard: 1900, deadly: 2800 },
-  { easy: 800, medium: 1600, hard: 2400, deadly: 3600 },
-  { easy: 1000, medium: 2000, hard: 3000, deadly: 4500 },
-  { easy: 1100, medium: 2200, hard: 3400, deadly: 5100 },
-  { easy: 1250, medium: 2500, hard: 3800, deadly: 5700 },
-  { easy: 1400, medium: 2800, hard: 4300, deadly: 6400 },
-  { easy: 1600, medium: 3200, hard: 4800, deadly: 7200 },
-  { easy: 2000, medium: 3900, hard: 5900, deadly: 8800 },
-  { easy: 2100, medium: 4200, hard: 6300, deadly: 9500 },
-  { easy: 2400, medium: 4900, hard: 7300, deadly: 10900 },
-  { easy: 2800, medium: 5700, hard: 8500, deadly: 12700 },
+/** XP budget per character, index = level - 1. */
+const XP_BUDGETS_BY_LEVEL: readonly XpBudgets[] = [
+  { low: 50, moderate: 75, high: 100 },
+  { low: 100, moderate: 150, high: 200 },
+  { low: 150, moderate: 225, high: 400 },
+  { low: 250, moderate: 375, high: 500 },
+  { low: 500, moderate: 750, high: 1100 },
+  { low: 600, moderate: 1000, high: 1400 },
+  { low: 750, moderate: 1300, high: 1700 },
+  { low: 1000, moderate: 1700, high: 2100 },
+  { low: 1300, moderate: 2000, high: 2600 },
+  { low: 1600, moderate: 2300, high: 3100 },
+  { low: 1900, moderate: 2900, high: 4100 },
+  { low: 2200, moderate: 3700, high: 4700 },
+  { low: 2600, moderate: 4200, high: 5400 },
+  { low: 2900, moderate: 4900, high: 6200 },
+  { low: 3300, moderate: 5400, high: 7800 },
+  { low: 3800, moderate: 6100, high: 9800 },
+  { low: 4500, moderate: 7200, high: 11700 },
+  { low: 5000, moderate: 8700, high: 14200 },
+  { low: 5500, moderate: 10700, high: 17200 },
+  { low: 6400, moderate: 13200, high: 22000 },
 ];
-
-/** The multiplier ladder. Party-size adjustments move one step along it. */
-const MULTIPLIER_STEPS = [0.5, 1, 1.5, 2, 2.5, 3, 4, 5] as const;
-
-/** Index into MULTIPLIER_STEPS for a monster count, before party-size adjustment. */
-const multiplierStepForCount = (count: number): number => {
-  if (count <= 1) return 1; // ×1
-  if (count === 2) return 2; // ×1.5
-  if (count <= 6) return 3; // ×2
-  if (count <= 10) return 4; // ×2.5
-  if (count <= 14) return 5; // ×3
-  return 6; // ×4
-};
-
-/**
- * Encounter multiplier for `monsterCount` monsters facing a party of `partySize`.
- * Fewer than 3 characters → one step higher; 6 or more → one step lower.
- */
-export const getEncounterMultiplier = (monsterCount: number, partySize: number): number => {
-  if (monsterCount <= 0) return 1;
-  let step = multiplierStepForCount(monsterCount);
-  if (partySize > 0 && partySize < 3) step += 1;
-  else if (partySize >= 6) step -= 1;
-  step = Math.max(0, Math.min(MULTIPLIER_STEPS.length - 1, step));
-  return MULTIPLIER_STEPS[step];
-};
 
 /**
  * Parses a challenge rating into its numeric value. Accepts numbers (0.25),
@@ -182,53 +147,44 @@ const clampLevel = (level: number): number => {
   return Math.max(1, Math.min(20, Math.round(level)));
 };
 
-/** Sums the per-character thresholds for a party. */
-export const getPartyThresholds = (partyLevels: number[]): XpThresholds => {
-  return partyLevels.reduce<XpThresholds>(
-    (acc, level) => {
-      const t = XP_THRESHOLDS_BY_LEVEL[clampLevel(level) - 1];
-      return {
-        easy: acc.easy + t.easy,
-        medium: acc.medium + t.medium,
-        hard: acc.hard + t.hard,
-        deadly: acc.deadly + t.deadly,
-      };
+/** The party's XP budget at each band: its characters' budgets added up. */
+export const getPartyBudgets = (partyLevels: number[]): XpBudgets =>
+  partyLevels.reduce<XpBudgets>(
+    (sum, level) => {
+      const own = XP_BUDGETS_BY_LEVEL[clampLevel(level) - 1];
+      return { low: sum.low + own.low, moderate: sum.moderate + own.moderate, high: sum.high + own.high };
     },
-    { easy: 0, medium: 0, hard: 0, deadly: 0 }
+    { low: 0, moderate: 0, high: 0 },
   );
+
+/** The lowest band `xp` fits in, or beyond High. */
+const bandOf = (xp: number, budgets: XpBudgets): EncounterRating => {
+  if (xp <= budgets.low) return 'low';
+  if (xp <= budgets.moderate) return 'moderate';
+  return xp <= budgets.high ? 'high' : 'beyond_high';
 };
 
-export const rateEncounter = (adjustedXp: number, thresholds: XpThresholds): EncounterRating => {
-  if (adjustedXp >= thresholds.deadly) return 'deadly';
-  if (adjustedXp >= thresholds.hard) return 'hard';
-  if (adjustedXp >= thresholds.medium) return 'medium';
-  if (adjustedXp >= thresholds.easy) return 'easy';
-  return 'trivial';
-};
-
+/** Rates a fight for a party, leaving out any CR it cannot read. */
 export const calculateEncounterDifficulty = ({
   partyLevels,
   monsterCRs,
 }: EncounterDifficultyInput): EncounterDifficultyResult => {
   const ignoredCRs: (number | string)[] = [];
-  let baseXp = 0;
+  let xp = 0;
   let monsterCount = 0;
   for (const cr of monsterCRs) {
-    const xp = xpForChallengeRating(cr);
-    if (xp === null) {
+    const worth = xpForChallengeRating(cr);
+    if (worth === null) {
       ignoredCRs.push(cr);
       continue;
     }
-    baseXp += xp;
+    xp += worth;
     monsterCount++;
   }
 
   const partySize = partyLevels.length;
-  const thresholds = getPartyThresholds(partyLevels);
-  const multiplier = getEncounterMultiplier(monsterCount, partySize);
-  const adjustedXp = Math.round(baseXp * multiplier);
-  const rating: EncounterRating =
-    partySize === 0 || monsterCount === 0 ? 'none' : rateEncounter(adjustedXp, thresholds);
+  const budgets = getPartyBudgets(partyLevels);
+  const rating: EncounterRating = partySize === 0 || monsterCount === 0 ? 'none' : bandOf(xp, budgets);
 
-  return { baseXp, adjustedXp, multiplier, monsterCount, ignoredCRs, partySize, thresholds, rating };
+  return { xp, monsterCount, ignoredCRs, partySize, budgets, rating };
 };

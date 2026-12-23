@@ -5,13 +5,13 @@
  *
  *  1. Tonight's Table offers "Start a live session" next to the prep button
  *     (secondary: the prep button stays the one gilded action); it calls
- *     onQuickStart, is disabled while a session is live, and is absent when no
- *     handler is wired. (It was "Just start playing", which read as the solo AI
+ *     onQuickStart, gives way to the live session while there is one, and is
+ *     absent when no handler is wired. (It was "Just start playing", which read as the solo AI
  *     DM's door; that door is the strip under the header now.)
  *  2. The Session Manager offers "Start Now" under the same rules.
  *  3. Tonight's Table shows a Spotlight panel — quietest character first —
  *     with an invitation when there are no characters.
- *  4. Open threads carry the plot's clock reading, "Time's up" when it has
+ *  4. Plots in play carry the plot's clock reading, "Time's up" when it has
  *     run out, and the "if ignored" move.
  */
 
@@ -75,11 +75,12 @@ describe('1. Tonight\'s Table — Start a live session', () => {
         expect(screen.queryByRole('button', { name: /just start playing/i })).toBeNull();
     });
 
-    it('is disabled while a session is live', () => {
+  it('gives way to the live session while there is one', () => {
         const campaign = makeCampaign({ sessionLogs: [session({ id: 'live', status: 'active' })], activeSessionId: 'live' });
         render(wrap(<TonightsTable campaign={campaign} onNavigate={() => {}} onGoLive={() => {}} onQuickStart={() => {}} />));
-        expect((screen.getByRole('button', { name: 'Start a live session' }) as HTMLButtonElement).disabled).toBe(true);
-    });
+    expect(screen.queryByRole('button', { name: /start (a live session|without prep|live)/i })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Continue Session' })).toBeTruthy();
+  });
 
     it('is absent when no handler is wired', () => {
         render(wrap(<TonightsTable campaign={makeCampaign()} onNavigate={() => {}} onGoLive={() => {}} />));
@@ -145,7 +146,7 @@ describe('3. Tonight\'s Table — Spotlight', () => {
     });
 });
 
-describe('4. Open threads carry the pressure', () => {
+describe('4. Plots in play carry the pressure', () => {
     it('shows the clock, Time\'s up, and the if-ignored move', () => {
         const campaign = makeCampaign({
             plots: [
@@ -154,7 +155,7 @@ describe('4. Open threads carry the pressure', () => {
             ],
         });
         render(wrap(<TonightsTable campaign={campaign} onNavigate={() => {}} onGoLive={() => {}} />));
-        const region = screen.getByRole('region', { name: 'Open threads' });
+    const region = screen.getByRole('region', { name: 'Plots in play' });
         expect(within(region).getByRole('img', { name: 'The Tide Cult: clock 4 of 4' })).toBeTruthy();
         expect(within(region).getByText("Time's up")).toBeTruthy();
         expect(within(region).getByText('If ignored: The chapel floods for good.')).toBeTruthy();

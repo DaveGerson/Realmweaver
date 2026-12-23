@@ -4,7 +4,7 @@
  * block (the fight port, step 3).
  *
  * The illustrated page reads a record's stat block as sentences under "In a fight." (`components/editors/npc/
- * NpcInAFight.tsx`). The builder now stores the typed `rw.stat-block-5e/1` block (fight build package 9), whose armor
+ * NpcInAFight.tsx`). The builder now stores the typed `rw.stat-block-5e/1` block, whose armor
  * class and hit points are objects (`{value, text}`, `{average, formula}`), so the page reads a typed block through the
  * twin reader (`utils/statBlock5e/readStatBlock`): its numbers, its legendary and lair actions. An untyped blob reads
  * as it always did, and a creature record is not called a person.
@@ -56,6 +56,7 @@ const WARDEN: StatBlock5e = {
   hp: { average: 110, formula: '13d10+39' },
   speed: { walk: 30, swim: 40 },
   abilities: { str: 19, dex: 10, con: 16, int: 11, wis: 14, cha: 15 },
+  saves: { con: 6 },
   actions: [{ name: 'Sluice Hook', text: 'Melee Attack Roll: +7, reach 10 ft. Hit: 13 (2d8 + 4) Piercing damage.' }],
   legendary: { uses: 3, actions: [{ name: 'Undertow', text: 'One creature within 10 feet is pulled 10 feet.', cost: 1 }] },
   lair: { regionalEffects: 'Fog thickens on the fen.', lairActions: [{ name: 'Rising Water', text: 'The sluice floods.' }] },
@@ -128,7 +129,8 @@ describe("the illustrated person page reads the fight's typed stat block", () =>
     expect(text).toContain('110 hit points (13d10+39)');
     expect(text).toContain('speed 30 ft., swim 40 ft.');
     expect(text).toContain('challenge 7');
-    expect(text).toContain('Strength 19 (+4)');
+    expect(text).toContain('Strength 19 (+4),');
+    expect(text).toContain('Constitution 16 (+3, save +6)');
     for (const feature of [...WARDEN.actions!, ...WARDEN.legendary!.actions, ...WARDEN.lair!.lairActions!]) {
       expect(text).toContain(feature.name);
       expect(text).toContain(feature.text);

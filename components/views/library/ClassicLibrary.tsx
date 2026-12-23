@@ -7,6 +7,7 @@ import { PageHeader } from '../../common/PageHeader';
 import { inputBaseClasses } from '../../common/Textarea';
 import { useDeleteCampaignConfirm } from './useDeleteCampaignConfirm';
 import { LIBRARY_SORT_OPTIONS, type LibrarySort } from '@/utils/lastOpened';
+import { dayWords } from '@/utils/sessionDates';
 import { campaignWords } from './campaignWords';
 import type { LibraryLayoutProps } from './useLibraryListing';
 
@@ -67,7 +68,7 @@ const CampaignRow: React.FC<CampaignRowProps> = ({ campaign, openedAt, onOpen, o
       <div className="flex min-w-0 flex-1 basis-[12rem] flex-wrap gap-x-3 gap-y-1 text-xs text-slate-400 sm:justify-end">
         {words.opened && <span className="first-letter:uppercase">{words.opened}</span>}
         {words.sessions > 0 && <span>{words.sessions} {words.sessions === 1 ? 'session' : 'sessions'}</span>}
-        {words.lastSession && <span>Last session {words.lastSession}</span>}
+        {words.lastDay && <span>Last session {dayWords(words.lastDay, { month: 'short', day: 'numeric' })}</span>}
       </div>
       <details
         className="relative order-3 sm:order-none"

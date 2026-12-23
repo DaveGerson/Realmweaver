@@ -11,7 +11,7 @@
  * Opening narration is the highest-leverage sixty seconds of any session, and
  * a recap written after last session is a *record*, not *performance material*.
  * This turns one into the other. The DM types nothing: everything the draft is
- * built from is already in the campaign — the last completed session's recap
+ * built from is already in the campaign — the last written-up session's recap
  * and loose ends, and the moments the DM starred at the table while they were
  * happening (`SessionLogEntry.isImportant`, reused deliberately rather than
  * minting a second "engraved" flag).
@@ -22,14 +22,14 @@
  *    campaign, an optional caller-built context string and an optional tier
  *    flag. There is no `prompt` parameter, because the DM never writes one.
  *
- * 2. **It refuses to invent a past that isn't there.** With no words in the
- *    last completed session and no starred moment anywhere, there is nothing to
+ * 2. **It refuses to invent a past that isn't there.** With no words in any
+ *    completed session and no starred moment anywhere, there is nothing to
  *    open with: the call rejects, the error says so, and no model is called.
  *    `hasColdOpenMaterial(campaign)` answers the same question ahead of time so
  *    a caller can decline to offer the action at all — the two agree, always.
  *
  * 3. **The material is the last session plus the starred moments.** The prompt
- *    carries the last COMPLETED session's recap and loose ends verbatim — an
+ *    carries the last WRITTEN-UP session's recap and loose ends verbatim — an
  *    earlier session's recap is stale and must not appear — and the most recent
  *    engraved moments, newest first, capped at five so the model is given a
  *    spine rather than a transcript. An unstarred entry is never a moment; a
@@ -294,6 +294,19 @@ describe('what the model is given to work from', () => {
   it('leaves an older session\'s recap out — last session is the one being recalled', async () => {
     await dmCoach.generateColdOpen({ campaign: full });
     expect(sentPrompt()).not.toContain(OLD_RECAP);
+  });
+
+  it('recalls the last session written up when a newer one ended with nothing written', async () => {
+    const campaign = makeCampaign({
+      sessionLogs: [
+        session({ id: 's1', sessionDate: '2026-01-01', recap: RECAP, looseEnds: LOOSE_ENDS }),
+        session({ id: 's2', sessionDate: '2026-01-08' }),
+      ],
+    });
+    expect(dmCoach.hasColdOpenMaterial(campaign)).toBe(true);
+    await dmCoach.generateColdOpen({ campaign });
+    expect(sentPrompt()).toContain(RECAP);
+    expect(sentPrompt()).toContain(LOOSE_ENDS);
   });
 
   it('carries the starred moments, newest first', async () => {

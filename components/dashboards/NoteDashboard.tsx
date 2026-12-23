@@ -15,14 +15,22 @@ import {
 } from '@/services/aiService';
 import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
+import { EntityLink } from '../common/EntityLink';
+import type { QuickCardEntityType } from '../common/EntityQuickCard';
 import { inputBaseClasses } from '../common/Textarea';
+import { citationTarget } from '../../utils/citationTarget';
+import { sessionDateWords } from '../../utils/sessionDates';
 import { DashboardFrame } from './DashboardFrame';
+
+type Navigate = (entityType: QuickCardEntityType, entityId: string) => void;
 
 interface NoteDashboardProps {
   notes: Note[];
   sessionLogs?: SessionLog[];
   onNoteCreated: (data: Omit<Note, 'id' | 'createdAt' | 'lastModified'>) => void;
   onSelectNote: (id: string) => void;
+  /** Given, the session or note an answer cites opens from its name. */
+  onNavigate?: Navigate;
   isMockMode?: boolean;
   campaignContext?: string;
 }
@@ -100,13 +108,74 @@ const COPILOT_QUICK_QUESTIONS: ReadonlyArray<string> = [
   'Which NPCs or discoveries were logged?',
 ];
 
-const StoryDigestAndQaPanel: React.FC<{
+type Citation = CampaignNotesAskResult['citations'][number];
+
+/** The records an answer can cite. */
+interface CitedRecords {
   notes: Note[];
   sessionLogs: SessionLog[];
+  onNavigate?: Navigate;
+}
+
+/** The day of the session an answer cites, in words. Text that cannot be read as a date is shown as it was written. */
+const citedDay = ({ sessionDate }: Citation) => sessionDate && (sessionDateWords(sessionDate) ?? sessionDate);
+
+/** One place an answer came from. Its name opens it when it fits one session or note. */
+function CitationItem({ citation, sessionLogs, notes, onNavigate }: { citation: Citation } & CitedRecords) {
+  const day = citedDay(citation);
+  const target = onNavigate && citationTarget(citation, sessionLogs, notes);
+  return (
+    <li className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-2 text-xs">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="rounded-full border border-amber-300/30 bg-amber-300/10 px-2 py-0.5 font-medium text-amber-100">
+          {target ? (
+            <EntityLink
+              entityType={target.type}
+              entityId={target.id}
+              label={citation.label}
+              onNavigate={onNavigate}
+              className="text-inherit hover:text-amber-50"
+            />
+          ) : citation.label}
+        </span>
+        <span className="text-slate-400">
+          {COPILOT_SOURCE_LABEL[citation.source] ?? citation.source}
+        </span>
+        {day && <span className="text-slate-400">· {day}</span>}
+      </div>
+      {citation.snippet && <p className="mt-1 text-slate-300 leading-relaxed">“{citation.snippet}”</p>}
+    </li>
+  );
+}
+
+/** An answer to the GM's question, with where each part of it came from. */
+function Answer({ result, onSave, ...cited }: { result: CampaignNotesAskResult; onSave: () => void } & CitedRecords) {
+  return (
+    <div className="space-y-2.5 rounded-lg border border-white/10 bg-slate-950/70 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+        <span>Answer &amp; citations</span>
+        <Button variant="secondary" size="sm" onClick={onSave}>
+          <Icons.Save className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+          Save as Note
+        </Button>
+      </div>
+      <p className="text-sm leading-relaxed text-slate-100">{result.answer}</p>
+      {result.citations.length > 0 ? (
+        <ul className="space-y-1.5 pt-1">
+          {result.citations.map((citation, idx) => (
+            <CitationItem key={`qa-cit-${idx}`} citation={citation} {...cited} />
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+const StoryDigestAndQaPanel: React.FC<{
   isMockMode: boolean;
   campaignContext?: string;
   onNoteCreated: (data: Omit<Note, 'id' | 'createdAt' | 'lastModified'>) => void;
-}> = ({ notes, sessionLogs, isMockMode, campaignContext, onNoteCreated }) => {
+} & CitedRecords> = ({ notes, sessionLogs, isMockMode, campaignContext, onNoteCreated, onNavigate }) => {
   const panelBodyId = useId();
   const questionInputId = useId();
 
@@ -234,7 +303,7 @@ const StoryDigestAndQaPanel: React.FC<{
         `Citations:\n${askResult.citations
           .map(
             (c) =>
-              `- [${c.label}${c.sessionDate ? ` · ${c.sessionDate}` : ''}] ${c.snippet}`,
+              `- [${[c.label, citedDay(c)].filter(Boolean).join(' · ')}] ${c.snippet}`,
           )
           .join('\n')}`,
       );
@@ -448,41 +517,7 @@ const StoryDigestAndQaPanel: React.FC<{
             ) : null}
 
             {askResult ? (
-              <div className="space-y-2.5 rounded-lg border border-white/10 bg-slate-950/70 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-                  <span>Answer &amp; citations</span>
-                  <Button variant="secondary" size="sm" onClick={handleSaveAnswerAsNote}>
-                    <Icons.Save className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                    Save as Note
-                  </Button>
-                </div>
-                <p className="text-sm leading-relaxed text-slate-100">{askResult.answer}</p>
-                {askResult.citations.length > 0 ? (
-                  <ul className="space-y-1.5 pt-1">
-                    {askResult.citations.map((citation, idx) => (
-                      <li
-                        key={`qa-cit-${idx}`}
-                        className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-2 text-xs"
-                      >
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-full border border-amber-300/30 bg-amber-300/10 px-2 py-0.5 font-medium text-amber-100">
-                            {citation.label}
-                          </span>
-                          <span className="text-slate-400">
-                            {COPILOT_SOURCE_LABEL[citation.source] ?? citation.source}
-                          </span>
-                          {citation.sessionDate ? (
-                            <span className="text-slate-400">· {citation.sessionDate}</span>
-                          ) : null}
-                        </div>
-                        {citation.snippet ? (
-                          <p className="mt-1 text-slate-300 leading-relaxed">“{citation.snippet}”</p>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
+              <Answer result={askResult} onSave={handleSaveAnswerAsNote} notes={notes} sessionLogs={sessionLogs} onNavigate={onNavigate} />
             ) : null}
           </div>
         </div>
@@ -496,6 +531,7 @@ export const NoteDashboard: React.FC<NoteDashboardProps> = ({
   sessionLogs = [],
   onNoteCreated,
   onSelectNote,
+  onNavigate,
   isMockMode = false,
   campaignContext,
 }) => {
@@ -534,6 +570,7 @@ export const NoteDashboard: React.FC<NoteDashboardProps> = ({
         isMockMode={isMockMode}
         campaignContext={campaignContext}
         onNoteCreated={onNoteCreated}
+        onNavigate={onNavigate}
       />
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
         <h2 className="text-2xl font-semibold font-serif text-slate-100">All notes ({notes.length})</h2>

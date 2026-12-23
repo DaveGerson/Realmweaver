@@ -8,8 +8,10 @@ import { campaignService } from '../../services/campaignService';
 import { generateSessionRecap } from '../../services/aiService';
 import { buildCampaignContext } from '../../services/contextBuilder';
 import { getSessionAppearanceIds, getSessionOnStageIds, resolveSceneById } from '../../utils/storyDerivations';
+import { letGoOf, looseEndKey, looseEndLines, stillOpen } from '../../utils/sessionFacts';
+import { sceneRoster } from '../../utils/sessionRoster';
 import { formatRecapNotes } from '../../utils/recapNotes';
-import { recordLabels } from '../../utils/recordLabels';
+import { answersTo, recordLabels } from '../../utils/recordLabels';
 import { sessionPlotIds } from '../../utils/sessionPlots';
 import { DialogShell } from '../common/DialogShell';
 import { DialogPanel, DialogHeader, DialogBody, DialogFooter } from '../common/DialogFrame';
@@ -19,7 +21,9 @@ import { useAiRequest } from '@/hooks/useAiRequest';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { useToast } from '@/hooks/useToast';
 import { requestErrorText } from './requestErrorText';
-import { appendLooseEnds, hasUnsavedWords, withGeneratedRecap, type RecapDraft } from './sessionRecapDraft';
+import { ReplacedWords } from '../common/ReplacedWords';
+import { useDraftUndo } from '../common/useDraftUndo';
+import { appendLooseEnds, hasUnsavedWords, withGeneratedRecap, withoutLooseEnd, type RecapDraft } from './sessionRecapDraft';
 
 type WizardStep = 'recap' | 'plots' | 'loose-ends' | 'player-recap' | 'confirm';
 
@@ -57,11 +61,28 @@ interface SessionEndWizardProps {
 // With sparse notes the AI tends to hallucinate; let the DM decide instead.
 const AUTO_TRIGGER_NOTE_THRESHOLD = 5;
 
-/** What the notes are worth to a recap, before one is written. */
-function recapNotesHint(noteCount: number): string {
-  if (noteCount >= AUTO_TRIGGER_NOTE_THRESHOLD) return `${noteCount} session notes ready for recap.`;
-  if (noteCount === 0) return 'No session notes recorded. You can generate a recap from running notes, or write your own below.';
-  return `Only ${noteCount} note${noteCount !== 1 ? 's' : ''} recorded — for best results, use ${AUTO_TRIGGER_NOTE_THRESHOLD}+ notes. You can still generate a recap manually.`;
+/** What the recap can be written from: how many notes are the GM's own, and which other sources there are. */
+interface RecapSources {
+  ownNotes: number;
+  hasLog: boolean;
+  hasScratchpad: boolean;
+}
+
+/** What a recap will be written from, before one is. */
+function recapNotesHint({ ownNotes, hasLog, hasScratchpad }: RecapSources): string {
+  const notes = `your ${ownNotes} note${ownNotes === 1 ? '' : 's'}`;
+  if (ownNotes && hasScratchpad) return `Written from ${notes} and your Scratchpad.`;
+  if (ownNotes) return `Written from ${notes}.`;
+  if (hasScratchpad) return 'Written from your Scratchpad.';
+  if (hasLog) return "Written from tonight's automatic log only.";
+  return 'No notes from this session. Write the recap yourself below.';
+}
+
+/** The GM's recap reads the whole log and the Scratchpad. */
+function gmRecapNotes(log: string, runningNotes: string | undefined): string {
+  const scratchpad = runningNotes?.trim() ? runningNotes : '';
+  if (log && scratchpad) return `${log}\n\nScratchpad:\n${scratchpad}`;
+  return log || scratchpad || 'No notes recorded.';
 }
 
 /** The recap is being written: shown on every step, so the GM can always stop it. */
@@ -88,14 +109,16 @@ function RecapProgress({ onCancel, onRecapStep }: { onCancel: () => void; onReca
   );
 }
 
-function RecapStep({ recap, noteCount, isGenerating, error, onGenerate, onChange }: {
+function RecapStep({ recap, sources, isGenerating, error, putMineBack, onGenerate, onChange }: {
   recap: string;
-  noteCount: number;
+  sources: RecapSources;
   isGenerating: boolean;
   error: string | null;
+  putMineBack: (() => void) | null;
   onGenerate: () => void;
   onChange: (recap: string) => void;
 }) {
+  const boxId = useId();
   return (
     <div className="space-y-4">
       <div>
@@ -106,7 +129,7 @@ function RecapStep({ recap, noteCount, isGenerating, error, onGenerate, onChange
       {!recap && !isGenerating && (
         <div className={twMerge(ROW_CLASSES, 'flex flex-col items-center px-5 py-7 text-center')}>
           <Icons.Sparkles className="mb-3 h-7 w-7 text-amber-300/70" aria-hidden="true" />
-          <p className="mb-4 max-w-md text-sm text-slate-400">{recapNotesHint(noteCount)}</p>
+          <p className="mb-4 max-w-md text-sm text-slate-400">{recapNotesHint(sources)}</p>
           {/* Secondary: Next is the one gilded action on this step. */}
           <Button onClick={onGenerate} variant="secondary">
             <Icons.Sparkles className="mr-2 h-4 w-4" aria-hidden="true" />
@@ -136,15 +159,19 @@ function RecapStep({ recap, noteCount, isGenerating, error, onGenerate, onChange
             </Button>
           </div>
         )}
-        <textarea
-          value={recap}
-          onChange={(e) => onChange(e.target.value)}
-          rows={10}
-          disabled={isGenerating}
-          aria-label="Session recap"
-          placeholder="Or write the recap yourself — what happened, in the order it happened..."
-          className={PROSE_FIELD_CLASSES}
-        />
+        <div>
+          <textarea
+            id={boxId}
+            value={recap}
+            onChange={(e) => onChange(e.target.value)}
+            rows={10}
+            disabled={isGenerating}
+            aria-label="Session recap"
+            placeholder="Or write the recap yourself — what happened, in the order it happened..."
+            className={PROSE_FIELD_CLASSES}
+          />
+          <ReplacedWords boxId={boxId} putMineBack={putMineBack} />
+        </div>
       </div>
     </div>
   );
@@ -163,7 +190,7 @@ function NpcAppearanceReview({ campaign, sessionLog, selected, onChange }: {
   // A GM can also go off the prepared list or leave a scene on the Stage.
   if (campaign.activeSessionId === sessionLog.id) {
     const active = resolveSceneById(campaign, campaign.activeSceneId)?.scene;
-    for (const id of active?.npcIds ?? []) suggested.add(id);
+    for (const id of active ? sceneRoster(sessionLog, active).npcIds : []) suggested.add(id);
     for (const id of sessionLog.stage?.npcIds ?? []) suggested.add(id);
   }
   const query = search.trim().toLowerCase();
@@ -172,7 +199,7 @@ function NpcAppearanceReview({ campaign, sessionLog, selected, onChange }: {
   const labels = recordLabels(npcs);
   const already = npcs.filter(n => recorded.has(n.id));
   const choices = npcs.filter(n => !recorded.has(n.id)
-    && (selected.includes(n.id) || (query ? labels.get(n.id)?.toLowerCase().includes(query) : suggested.has(n.id))));
+    && (selected.includes(n.id) || (query ? answersTo(n, query) || labels.get(n.id)?.toLowerCase().includes(query) : suggested.has(n.id))));
   return (
     <fieldset className="min-w-0 px-4 py-3">
       <legend className={twMerge(EYEBROW_CLASSES, 'pt-3')}>Who appeared?</legend>
@@ -207,6 +234,130 @@ function NpcAppearanceReview({ campaign, sessionLog, selected, onChange }: {
   );
 }
 
+const CHECK_ROW_CLASSES = 'flex min-h-11 cursor-pointer items-center gap-3 py-1 text-sm leading-relaxed text-slate-200';
+
+/** Last time's loose ends. Each is carried into this session's unless the GM lets it go. */
+function StillOpen({ lines, letGo, onKeep }: { lines: string[]; letGo: string[]; onKeep: (line: string, keep: boolean) => void }) {
+  const hintId = useId();
+  if (lines.length === 0) return null;
+  return (
+    <fieldset aria-describedby={hintId} className={twMerge(ROW_CLASSES, 'min-w-0 px-3.5 pb-2')}>
+      <legend className={twMerge(EYEBROW_CLASSES, 'float-left w-full pt-3')}>Still open from last time</legend>
+      <p id={hintId} className="clear-both pt-1 text-sm text-slate-400">They stay on your list until you untick them.</p>
+      <ul className="mt-1">
+        {lines.map((line) => (
+          <li key={line}>
+            <label className={CHECK_ROW_CLASSES}>
+              <input
+                type="checkbox" checked={!letGo.includes(line)} onChange={(e) => onKeep(line, e.target.checked)}
+                className="h-4 w-4 shrink-0 accent-amber-400"
+              />
+              <span className="min-w-0 break-words">{line}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </fieldset>
+  );
+}
+
+/** The AI's loose ends, saved only when the GM adds them. Focus stays on the row whose button goes away. */
+function SuggestedLooseEnds({ lines, looseEnds, onAdd }: { lines: string[]; looseEnds: string; onAdd: (lines: string[]) => void }) {
+  const headingId = useId();
+  if (lines.length === 0) return null;
+  const held = new Set(looseEndLines(looseEnds).map(looseEndKey));
+  const add = (event: React.MouseEvent<HTMLButtonElement>, added: string[]) => {
+    event.currentTarget.closest<HTMLElement>('[tabindex="-1"]')?.focus();
+    onAdd(added);
+  };
+  return (
+    <section aria-labelledby={headingId} tabIndex={-1} className={twMerge(ROW_CLASSES, 'px-3.5 py-2', FOCUS_RING)}>
+      <div className="flex min-h-11 items-center justify-between gap-2">
+        <h4 id={headingId} className={twMerge(EYEBROW_CLASSES, 'text-amber-300/90')}>
+          <Icons.Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+          AI suggestions
+        </h4>
+        {lines.some((line) => !held.has(looseEndKey(line))) && (
+          <Button variant="ghost" size="sm" onClick={(event) => add(event, lines)}>Add all</Button>
+        )}
+      </div>
+      <ul>
+        {lines.map((line) => (
+          <li
+            key={line} tabIndex={-1}
+            className={twMerge('flex min-h-11 items-center justify-between gap-3 rounded-lg py-1 text-sm leading-relaxed text-slate-300', FOCUS_RING)}
+          >
+            <span className="min-w-0 break-words">{line}</span>
+            {held.has(looseEndKey(line)) ? (
+              <span className="flex flex-shrink-0 items-center gap-1 text-xs text-slate-400">
+                <Icons.Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                Added
+              </span>
+            ) : (
+              <Button variant="secondary" size="sm" aria-label={`Add: ${line}`} onClick={(event) => add(event, [line])} className="flex-shrink-0">
+                Add
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** What is still unresolved: last time's, the GM's own words, the beats nobody reached and the AI's offers. */
+function LooseEndsStep({ looseEnds, openBefore, letGo, beats, suggested, lineBeingTyped, onKeep, onChange, onTypeLine, onAdd }: {
+  looseEnds: string;
+  /** What was still open when the wrap-up began. */
+  openBefore: string[];
+  letGo: string[];
+  /** Titles of tonight's unfinished beats. */
+  beats: string[];
+  suggested: string[];
+  lineBeingTyped: string;
+  onKeep: (line: string, keep: boolean) => void;
+  onChange: (looseEnds: string) => void;
+  onTypeLine: (line: string) => void;
+  onAdd: (lines: string[]) => void;
+}) {
+  const typed = lineBeingTyped.trim();
+  const addTyped = () => {
+    if (!typed) return;
+    onChange(looseEnds ? `${looseEnds}\n${typed}` : typed);
+    onTypeLine('');
+  };
+  return (
+    <div className="space-y-4">
+      <div>
+        <h3 className={STEP_TITLE_CLASSES}>Loose Ends</h3>
+        <p className={STEP_LEDE_CLASSES}>Unresolved threads and hooks for future sessions.</p>
+      </div>
+      <StillOpen lines={openBefore} letGo={letGo} onKeep={onKeep} />
+      <textarea
+        value={looseEnds} onChange={(e) => onChange(e.target.value)} rows={6} aria-label="Loose ends"
+        placeholder="Add unresolved threads, cliffhangers, or hooks for next session..."
+        className={twMerge(textareaBaseClasses, 'block w-full resize-y px-4 py-3 text-sm leading-relaxed')}
+      />
+      <div className="flex gap-2">
+        <input
+          type="text" value={lineBeingTyped} onChange={(e) => onTypeLine(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') addTyped(); }}
+          aria-label="Add a loose end" placeholder="Add a loose end..."
+          className={`${inputBaseClasses} min-w-0 flex-1 px-3 py-2 text-sm`}
+        />
+        <Button onClick={addTyped} variant="secondary" disabled={!typed} className="flex-shrink-0">Add</Button>
+      </div>
+      {beats.length > 0 && (
+        <Button onClick={() => onAdd(beats)} variant="secondary" size="sm">
+          <Icons.List className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+          Add {beats.length} unfinished beat{beats.length !== 1 ? 's' : ''} to loose ends
+        </Button>
+      )}
+      <SuggestedLooseEnds lines={suggested} looseEnds={looseEnds} onAdd={onAdd} />
+    </div>
+  );
+}
+
 /** Finish the live session with the GM's recap, plot updates and cast confirmations. */
 export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
     campaign,
@@ -228,10 +379,9 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
     looseEnds: sessionLog.looseEnds || '',
     playerRecap: sessionLog.playerRecap || '',
     suggested: [],
-    added: [],
-    playerRecapEdited: false,
+    playerRecapEdited: !!sessionLog.playerRecap?.trim(),
   }));
-  const { recap, looseEnds, playerRecap, suggested: aiLooseEnds } = draft;
+  const { recap, playerRecap } = draft;
 
     // Plot status state -- initialized from existing plotProgressions
     const [plotStatuses, setPlotStatuses] = useState<Record<string, PlotSessionStatus>>(
@@ -247,12 +397,16 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
         [sessionLog.beats]
     );
 
-    // One click, idempotent: dedupe against whatever the loose-ends text
-    // already has (a prior click, the saved value, or the DM's own typing),
-    // matched by trimmed line — never against raw string identity.
-  const handleCarryForwardBeats = useCallback(() => {
-    setDraft(prev => ({ ...prev, looseEnds: appendLooseEnds(prev.looseEnds, incompleteBeats.map(b => b.title)) }));
-  }, [incompleteBeats]);
+  // What was still open is saved again in its own words, after tonight's own, so a promise stays open until the
+  // GM lets it go. The session then says which ones: with nothing else written, the old list would come back.
+  const openBefore = useMemo(() => stillOpen(campaign.sessionLogs ?? []).map(end => end.text), [campaign.sessionLogs]);
+  const [letGo, setLetGo] = useState<string[]>(sessionLog.looseEndsLetGo ?? []);
+  const looseEnds = appendLooseEnds(draft.looseEnds, openBefore.filter(line => !letGo.includes(line)));
+
+  const handleKeepOpen = (line: string, keep: boolean) => {
+    setLetGo(prev => keep ? prev.filter(other => other !== line) : [...prev, line]);
+    if (!keep) setDraft(prev => ({ ...prev, looseEnds: withoutLooseEnd(prev.looseEnds, line) }));
+  };
 
     const [showCopied, setShowCopied] = useState(false);
     const playerRecapHintId = useId();
@@ -276,7 +430,13 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
 
     // Generate AI recap
   const runRecap = recapRequest.run;
-    const handleGenerateRecap = useCallback(async () => {
+  const { noteDraft, putMineBack } = useDraftUndo((change) => {
+    recapRequest.cancel();
+    setDraft(prev => ({ ...prev, recap: change(prev.recap) }));
+  });
+  const handleGenerateRecap = async () => {
+    // The box is locked while the draft is written, so this is what the draft replaces.
+    const before = recap;
     const campaignContext = buildCampaignContext({
       variant: 'generation',
       campaign,
@@ -285,7 +445,7 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
     });
     const outcome = await runRecap(signal =>
       generateSessionRecap(
-        sessionNotesText || sessionLog.runningNotes || 'No notes recorded.',
+        gmRecapNotes(sessionNotesText, sessionLog.runningNotes),
         plotSummariesText,
         campaignContext,
         isMockMode,
@@ -294,16 +454,22 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
     );
     if (outcome.status !== 'success') return;
     setDraft(prev => withGeneratedRecap(prev, outcome.data));
-  }, [runRecap, sessionNotesText, plotSummariesText, campaign, isMockMode, sessionLog.id, sessionLog.runningNotes]);
+    noteDraft(before, outcome.data.recap);
+  };
 
-  const noteCount = sessionLog.structuredNotes?.length ?? 0;
-  const hasEnoughNotesForAutoRecap = noteCount >= AUTO_TRIGGER_NOTE_THRESHOLD;
+  const loggedLines = sessionLog.structuredNotes ?? [];
+  const sources: RecapSources = {
+    ownNotes: loggedLines.filter(line => !line.type || line.type === 'manual').length,
+    hasLog: loggedLines.length > 0,
+    hasScratchpad: !!sessionLog.runningNotes?.trim(),
+  };
+  const hasEnoughNotesForAutoRecap = loggedLines.length >= AUTO_TRIGGER_NOTE_THRESHOLD;
 
     useEffect(() => {
         if (!recap && hasEnoughNotesForAutoRecap && (sessionNotesText || sessionLog.runningNotes)) {
             handleGenerateRecap();
         }
-        // Run only on mount; handleGenerateRecap is stable via useCallback
+    // Run only on mount.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -318,14 +484,6 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
             return { ...prev, [plotId]: next };
         });
     }, []);
-
-    // Add manual loose end
-    const handleAddLooseEnd = useCallback(() => {
-        if (!manualLooseEnd.trim()) return;
-    const line = manualLooseEnd.trim();
-    setDraft(prev => ({ ...prev, looseEnds: prev.looseEnds ? `${prev.looseEnds}\n${line}` : line }));
-        setManualLooseEnd('');
-    }, [manualLooseEnd]);
 
     // Copy player recap
     const handleCopyPlayerRecap = useCallback(() => {
@@ -345,13 +503,16 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
 
   // Save the recap and appearances together, only if this log is still live.
   const handleSaveAndEnd = useCallback(() => {
+    const allEnds = appendLooseEnds(looseEnds, [manualLooseEnd]);
     const ended = campaignService.endSession({
       campaignId: campaign.id, sessionId: sessionLog.id, appearedNpcIds,
-      wrapUp: { recap, looseEnds, plotProgressions: plotStatuses, playerRecap },
+      wrapUp: {
+        recap, looseEnds: allEnds, looseEndsLetGo: letGoOf(openBefore, allEnds), plotProgressions: plotStatuses, playerRecap,
+      },
     });
     if (ended) onComplete();
     else addToast('This session is no longer active. Your changes were not saved.', 'error');
-  }, [recap, looseEnds, plotStatuses, playerRecap, campaign.id, sessionLog.id, appearedNpcIds, onComplete, addToast]);
+  }, [recap, looseEnds, manualLooseEnd, openBefore, plotStatuses, playerRecap, campaign.id, sessionLog.id, appearedNpcIds, onComplete, addToast]);
 
   // Every way out but End Session: the X, Cancel, Escape and the backdrop.
   const handleDismiss = async () => {
@@ -413,9 +574,10 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
           {currentStep === 'recap' && (
             <RecapStep
               recap={recap}
-              noteCount={noteCount}
+              sources={sources}
               isGenerating={isGenerating}
               error={requestErrorText(recapRequest.error, 'Failed to generate recap')}
+              putMineBack={putMineBack}
               onGenerate={handleGenerateRecap}
               onChange={(text) => setDraft(prev => ({ ...prev, recap: text }))}
             />
@@ -460,65 +622,21 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
                         </div>
                     )}
 
-                    {/* Step 3: Loose Ends */}
-                    {currentStep === 'loose-ends' && (
-                        <div className="space-y-4">
-                            <div>
-                                <h3 className={STEP_TITLE_CLASSES}>Loose Ends</h3>
-                                <p className={STEP_LEDE_CLASSES}>Unresolved threads and hooks for future sessions.</p>
-                            </div>
-
-                            {/* R5: carry forward beats left unchecked at the table. Purely
-                                additive — absent entirely when there's nothing to carry. */}
-                            {incompleteBeats.length > 0 && (
-                                <Button onClick={handleCarryForwardBeats} variant="secondary" size="sm">
-                                    <Icons.List className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                                    Add {incompleteBeats.length} unfinished beat{incompleteBeats.length !== 1 ? 's' : ''} to loose ends
-                                </Button>
-                            )}
-
-                            {aiLooseEnds.length > 0 && (
-                                <div className={twMerge(ROW_CLASSES, 'p-3.5')}>
-                                    <p className={twMerge(EYEBROW_CLASSES, 'mb-2 text-amber-300/90')}>
-                                        <Icons.Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                                        AI Suggested
-                                    </p>
-                                    <ul className="space-y-1">
-                                        {aiLooseEnds.map((end, i) => (
-                                            <li key={i} className="flex gap-2 text-sm leading-relaxed text-slate-300">
-                                                <span className="flex-shrink-0 text-amber-300/70" aria-hidden="true">–</span>
-                                                {end}
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </div>
-                            )}
-
-                            <textarea
-                                value={looseEnds}
-                onChange={(e) => setDraft(prev => ({ ...prev, looseEnds: e.target.value }))}
-                                rows={6}
-                                aria-label="Loose ends"
-                                placeholder="Add unresolved threads, cliffhangers, or hooks for next session..."
-                                className={twMerge(textareaBaseClasses, 'w-full resize-y px-4 py-3 text-sm leading-relaxed')}
-                            />
-
-                            <div className="flex gap-2">
-                                <input
-                                    type="text"
-                                    value={manualLooseEnd}
-                                    onChange={(e) => setManualLooseEnd(e.target.value)}
-                                    onKeyDown={(e) => { if (e.key === 'Enter') handleAddLooseEnd(); }}
-                                    aria-label="Add a loose end"
-                                    placeholder="Add a loose end..."
-                                    className={`${inputBaseClasses} min-w-0 flex-1 px-3 py-2 text-sm`}
-                                />
-                                <Button onClick={handleAddLooseEnd} variant="secondary" disabled={!manualLooseEnd.trim()} className="flex-shrink-0">
-                                    Add
-                                </Button>
-                            </div>
-                        </div>
-                    )}
+          {/* Step 3: Loose Ends */}
+          {currentStep === 'loose-ends' && (
+            <LooseEndsStep
+              looseEnds={draft.looseEnds}
+              openBefore={openBefore}
+              letGo={letGo}
+              beats={incompleteBeats.map(beat => beat.title)}
+              suggested={draft.suggested}
+              lineBeingTyped={manualLooseEnd}
+              onKeep={handleKeepOpen}
+              onChange={(text) => setDraft(prev => ({ ...prev, looseEnds: text }))}
+              onTypeLine={setManualLooseEnd}
+              onAdd={(lines) => setDraft(prev => ({ ...prev, looseEnds: appendLooseEnds(prev.looseEnds, lines) }))}
+            />
+          )}
 
                     {/* Step 4: Player-Facing Recap */}
                     {currentStep === 'player-recap' && (
@@ -605,7 +723,7 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
                                 {looseEnds && (
                                     <div className="px-4 py-3">
                                         <h4 className={twMerge(EYEBROW_CLASSES, 'mb-2')}>Loose Ends</h4>
-                                        <p className="line-clamp-4 whitespace-pre-wrap text-sm leading-relaxed text-slate-300">{looseEnds}</p>
+                    <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-300">{looseEnds}</p>
                                     </div>
                                 )}
                             </div>

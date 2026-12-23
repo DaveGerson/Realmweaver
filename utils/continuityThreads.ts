@@ -5,8 +5,9 @@
  * Given a Campaign, compute the threads a GM should pick back up next
  * session:
  *
- *   - `session-loose-ends` — the free-text `looseEnds` recorded on the most
- *     recent COMPLETED session (SessionEndWizard writes it).
+ *   - `session-loose-ends` — one per line of the `looseEnds` the GM wrote, from
+ *     the last completed session with anything written up (SessionEndWizard
+ *     writes it).
  *   - `plot`               — every plot whose status is not `resolved`, annotated
  *     with how it fared in the most recent completed session's
  *     `plotProgressions`.
@@ -17,9 +18,10 @@
  *     something on stage in the last completed session or a planned/live one
  *     (`storyDerivations.deriveLoadedGuns`, reused verbatim).
  *
- * Threads are ranked by recency: the thread touched by the newest played
- * session comes first; untouched threads sink to the bottom. Ties break by
- * kind (order above), then active-before-dormant for plots, then title.
+ * The GM's own loose ends come first, in the order they wrote them. The rest
+ * rank by recency: the thread touched by the newest played session comes
+ * first; untouched threads sink to the bottom. Ties break by kind (order
+ * above), then active-before-dormant for plots, then title.
  *
  * Built on `utils/storyDerivations.ts` (the Tonight's Table derivations) —
  * same played-session order, same last-completed-session rule, same
@@ -33,6 +35,9 @@
  */
 import type { Campaign, SessionLog, PlotSessionStatus } from '../types/index';
 import type { QuickCardEntityType } from './entityDetailExtractors';
+import { secretScope, type SecretScope } from './secretLinks';
+import { stillOpen } from './sessionFacts';
+import { plotMark } from './sessionPlots';
 import {
     getPlayedSessionsInOrder,
     getLastCompletedSession,
@@ -44,7 +49,7 @@ import {
 export type ContinuityThreadKind = 'session-loose-ends' | 'plot' | 'scene' | 'adventure' | 'secret';
 
 export interface ContinuityThread {
-    /** Stable unique key: `${kind}:${entityId}`. */
+  /** Stable unique key: `${kind}:${entityId}`, plus `:${line}` for a loose end. */
     id: string;
     kind: ContinuityThreadKind;
     /** Id of the underlying entity (session log, plot, scene, adventure, secret). */
@@ -68,7 +73,7 @@ const KIND_ORDER: Record<ContinuityThreadKind, number> = {
 };
 
 export const CONTINUITY_THREAD_LABELS: Record<ContinuityThreadKind, string> = {
-    'session-loose-ends': 'Loose ends',
+  'session-loose-ends': 'Loose end',
     plot: 'Plot',
     scene: 'Scene',
     adventure: 'Adventure',
@@ -76,7 +81,6 @@ export const CONTINUITY_THREAD_LABELS: Record<ContinuityThreadKind, string> = {
 };
 
 const SUMMARY_EXCERPT = 160;
-const LOOSE_ENDS_EXCERPT = 280;
 
 const excerpt = (text: string | undefined, max: number): string => {
     const t = (text ?? '').replace(/\s+/g, ' ').trim();
@@ -111,9 +115,66 @@ export const resolveContinuityEntity = (
     return scene ? { type: 'scene', name: scene.scene.title } : null;
 };
 
-const sessionTouchesPlot = (s: SessionLog, plotId: string): boolean =>
-    (s.relatedPlotIds ?? []).includes(plotId) ||
-    Object.prototype.hasOwnProperty.call(s.plotProgressions ?? {}, plotId);
+/** Legacy inquiry links can name a scene, PC or adventure outside the picker. */
+function linkedEntity(campaign: Campaign, scope: SecretScope, ref: string) {
+  const target = scope.byRef.get(ref);
+  if (target) return target;
+  if (ref.startsWith('rec:') || !scope.tagRefs(ref).length) return null;
+  const other = resolveContinuityEntity(campaign, ref);
+  return other && { id: ref, ...other };
+}
+
+// The thread only needs the destination, never the full record.
+const navigation = (target?: ContinuityThread['navigateTo']) =>
+  target ? { navigateTo: { type: target.type, id: target.id } } : {};
+
+/** Use the same typed links to date a lead, describe it and open its record. */
+function secretThreads(campaign: Campaign, played: SessionLog[]): ContinuityThread[] {
+  const scope = secretScope(campaign);
+  const onStage = played.map(s => ({ session: s, ids: getSessionOnStageIds(campaign, s, scope) }));
+  const linkedDetails = (secretId: string) => {
+    const refs = scope.selected(secretId);
+    const touched = onStage.find(({ ids }) => refs.some(ref => ids.has(ref)));
+    const entities = refs.flatMap(ref => linkedEntity(campaign, scope, ref) ?? []);
+    const names = entities.map(entity => entity.name).filter(Boolean);
+    return { lastTouchedSessionId: touched?.session.id, entities, names };
+  };
+
+  const threads: ContinuityThread[] = [];
+  const guns = deriveLoadedGuns(campaign, scope);
+  for (const gun of guns) {
+    const { lastTouchedSessionId, entities, names } = linkedDetails(gun.secretId);
+    const target = gun.triggeringEntities[0] ?? entities.find(e => gun.triggeringEntityIds.includes(e.id));
+    const lead = gun.reason === 'planned' ? 'On stage tonight' : 'Primed from last session';
+    const tied = names.length ? `, tied to ${names.join(', ')}` : '';
+    threads.push({
+      id: `secret:${gun.secretId}`,
+      kind: 'secret',
+      entityId: gun.secretId,
+      title: gun.secretTitle,
+      lastTouchedSessionId,
+      summary: `${lead}: ${gun.category} not yet learned${tied}.`,
+      ...navigation(target),
+    });
+  }
+
+  return threads;
+}
+
+/** What the GM wrote down as still open, one thread per line, whole, each on the session that first wrote it. */
+export function looseEndThreads(campaign: Campaign): ContinuityThread[] {
+  const sessions = campaign.sessionLogs ?? [];
+  const titles = new Map(sessions.map((session) => [session.id, session.title]));
+  return stillOpen(sessions).map(({ text, since, listed }, index) => ({
+    id: `session-loose-ends:${listed}:${index}`,
+    kind: 'session-loose-ends',
+    entityId: since,
+    title: text,
+    lastTouchedSessionId: listed,
+    summary: `From "${titles.get(since)}"`,
+    navigateTo: { type: 'session-log', id: since },
+  }));
+}
 
 /**
  * Compute the ranked list of continuity threads ("loose ends") for the next
@@ -127,24 +188,11 @@ export const computeContinuityThreads = (campaign: Campaign): ContinuityThread[]
     const threads: ContinuityThread[] = [];
     const dormantPlotIds = new Set<string>();
 
-    // ── Previous session's free-text loose ends ────────────────────────────
-    if (previous && previous.looseEnds?.trim()) {
-        threads.push({
-            id: `session-loose-ends:${previous.id}`,
-            kind: 'session-loose-ends',
-            entityId: previous.id,
-            title: `Loose ends from "${previous.title}"`,
-            lastTouchedSessionId: previous.id,
-            summary: excerpt(previous.looseEnds, LOOSE_ENDS_EXCERPT),
-            navigateTo: { type: 'session-log', id: previous.id },
-        });
-    }
-
     // ── Unresolved plots ───────────────────────────────────────────────────
     for (const plot of campaign.plots ?? []) {
         if (plot.status === 'resolved') continue;
         if (plot.status === 'dormant') dormantPlotIds.add(plot.id);
-        const touched = played.find(s => sessionTouchesPlot(s, plot.id));
+    const touched = played.find(s => plotMark(s, plot.id) !== null);
         const lastProgression = previous?.plotProgressions?.[plot.id];
         const parts: string[] = [];
         if (plot.status === 'dormant') parts.push('Dormant.');
@@ -197,50 +245,19 @@ export const computeContinuityThreads = (campaign: Campaign): ContinuityThread[]
         }
     }
 
-    // ── Loaded guns: unrevealed secrets tied to what's on stage ────────────
-    const guns = deriveLoadedGuns(campaign);
-    if (guns.length > 0) {
-        const secretsById = new Map((campaign.secrets ?? []).map(sec => [sec.id, sec]));
-        const onStage = played.map(s => ({ session: s, ids: getSessionOnStageIds(campaign, s) }));
-        for (const gun of guns) {
-            const linked = secretsById.get(gun.secretId)?.linkedEntityIds ?? gun.triggeringEntityIds;
-            const touched = onStage.find(({ ids }) => linked.some(id => ids.has(id)));
-            const names = linked
-                .map(id => resolveContinuityEntity(campaign, id)?.name)
-                .filter((n): n is string => Boolean(n));
-            const target = gun.triggeringEntityIds
-                .map(id => ({ id, r: resolveContinuityEntity(campaign, id) }))
-                .find(x => x.r !== null);
-            const lead = gun.reason === 'planned' ? 'On stage tonight' : 'Primed from last session';
-            threads.push({
-                id: `secret:${gun.secretId}`,
-                kind: 'secret',
-                entityId: gun.secretId,
-                title: gun.secretTitle,
-                lastTouchedSessionId: touched?.session.id,
-                summary: names.length > 0
-                    ? `${lead}: ${gun.category} not yet learned, tied to ${names.join(', ')}.`
-                    : `${lead}: ${gun.category} not yet learned.`,
-                ...(target?.r ? { navigateTo: { type: target.r.type, id: target.id } } : {}),
-            });
-        }
-    }
+  threads.push(...secretThreads(campaign, played));
 
-    const rank = (t: ContinuityThread) =>
-        t.lastTouchedSessionId !== undefined ? (recency.get(t.lastTouchedSessionId) ?? Number.POSITIVE_INFINITY) : Number.POSITIVE_INFINITY;
-
-    return threads.sort((a, b) => {
-        const ra = rank(a);
-        const rb = rank(b);
-        if (ra !== rb) return ra < rb ? -1 : 1;
-        const k = KIND_ORDER[a.kind] - KIND_ORDER[b.kind];
-        if (k !== 0) return k;
-        const da = dormantPlotIds.has(a.entityId) ? 1 : 0;
-        const db = dormantPlotIds.has(b.entityId) ? 1 : 0;
-        if (da !== db) return da - db;
-        return a.title.localeCompare(b.title);
-    });
+  const rank = (t: ContinuityThread) => recency.get(t.lastTouchedSessionId ?? '') ?? Number.MAX_SAFE_INTEGER;
+  const isDormant = (t: ContinuityThread) => Number(dormantPlotIds.has(t.entityId));
+  threads.sort((a, b) =>
+    rank(a) - rank(b)
+    || KIND_ORDER[a.kind] - KIND_ORDER[b.kind]
+    || isDormant(a) - isDormant(b)
+    || a.title.localeCompare(b.title));
+  return [...looseEndThreads(campaign), ...threads];
 };
+
+const CARRIED_HEADING = 'Carried forward from previous sessions:';
 
 /**
  * Render a set of threads as plain text suitable for appending to a
@@ -253,5 +270,17 @@ export const formatThreadsForPrep = (threads: ContinuityThread[]): string => {
         const summary = t.summary ? ` — ${t.summary}` : '';
         return `- [${CONTINUITY_THREAD_LABELS[t.kind]}] ${t.title}${summary}`;
     });
-    return ['Carried forward from previous sessions:', ...lines].join('\n');
+  return [CARRIED_HEADING, ...lines].join('\n');
 };
+
+/** Prep notes without what an earlier session of this group carried into them. The GM's own notes stay. */
+export function withoutCarriedThreads(prepNotes: string): string {
+  // "Loose ends" is how an earlier version of the app labelled them.
+  const bullets = [...Object.values(CONTINUITY_THREAD_LABELS), 'Loose ends'].map(label => `- [${label}] `);
+  let carried = false;
+  const kept = prepNotes.split('\n').filter(line => {
+    carried = line === CARRIED_HEADING || (carried && bullets.some(bullet => line.startsWith(bullet)));
+    return !carried;
+  });
+  return kept.join('\n').trimEnd();
+}

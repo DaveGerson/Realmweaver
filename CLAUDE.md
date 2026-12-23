@@ -52,6 +52,7 @@ REALMWEAVER_API_BASE_URL=            # anthropic-api only; proxy / self-hosted b
 ANTHROPIC_API_KEY=your_key_here      # only if anthropic-api (stub — see below)
 CLAUDE_CLI_PATH=claude               # path to the `claude` binary (default: on $PATH)
 REALMWEAVER_DEV_HOST=127.0.0.1       # widen the dev-server bind at your own risk
+REALMWEAVER_PICTURES_DIR=            # where places' pictures are kept (default ~/.realmweaver/pictures)
 ```
 
 `anthropic-api` is a **stub** — `services/ai/providers/anthropic-api.ts` throws
@@ -73,7 +74,8 @@ All code lives at the **project root**. Import alias: `@/` maps to root.
 ```
 Realmweaver/
 ├── App.tsx, index.tsx, index.html, index.css, vite.config.ts, vite-plugin-ai-proxy.ts,
-│   vite-plugin-sheet-reader.ts (D&D Beyond and PDF sheets, no AI; PDFs need `pdftotext`)
+│   vite-plugin-sheet-reader.ts (D&D Beyond and PDF sheets, no AI; PDFs need `pdftotext`),
+│   vite-plugin-pictures.ts (places' pictures, kept as files on this computer)
 ├── hooks/           # useEntitySelection, useModalState, useConfirmDialog, useToast,
 │                      useEntitySearch, useRovingTabIndex, useDebouncedFieldCommit,
 │                      useAiRequest (abortable AI calls), useIncrementalList (bounded big lists)
@@ -104,8 +106,9 @@ Realmweaver/
 │   │                  SessionEndWizard, ExportModal, StartTableDialog, AddSavedModuleDialog,
 │   │                  SavedCharacterSheetDialog
 │   ├── characterLibrary/ # characters across campaigns, copy a hero
-│   ├── tools/       # CombatTracker, EncounterZonesPanel, PlannedFightBar, DiceRoller, SecretsTracker
-│   ├── visualizers/ # RelationshipGraph, PlotTimeline
+│   ├── tools/       # CombatTracker (parts in combat/), EncounterZonesPanel, EncounterDifficultyReadout, DiceRoller,
+│   │                  SecretsTracker
+│   ├── visualizers/ # WorldGraphView (RelationshipGraph and PlaceMap, the region maps), PlotTimeline
 │   └── RealmChat/   # RealmChatWidget (indigo accent ONLY here)
 ├── services/
 │   ├── aiService.ts          # AI facade — THE ONLY import point for components
@@ -115,6 +118,9 @@ Realmweaver/
 │   ├── continuityChecker.ts  # Rule-based consistency checks
 │   ├── importExportService.ts
 │   ├── sheetReader.ts        # client of vite-plugin-sheet-reader.ts
+│   ├── pictureClient.ts      # keeps a portrait (inside the campaign) or a place's picture (a file, by link)
+│   ├── campaignMarkdown.ts   # the Obsidian export
+│   ├── campaign/             # sessions.ts: the store's live-session methods
 │   ├── linking/              # matchingEngine.ts (TextMatchingEngine), engineRegistry.ts,
 │   │                           autoLinker.ts, sceneLinks.ts, batchLinks.ts — swappable entity-name matching
 │   └── ai/                   # core.ts, modelConfig.ts, realmWeaver.ts, dmCoach.ts,
@@ -135,7 +141,10 @@ Realmweaver/
 │                      continuityThreads (ranked loose ends for prep/runner), encounterDifficulty
 │                      (5e XP budget), abort (AbortError helpers), modalStack (dialog inert stack),
 │                      partyKnowledge (what the party has learned), recordEntry (one shape check for
-│                      optional record fields), mirrorReconcile (repairs two-ended links on import)
+│                      optional record fields), mirrorReconcile (repairs two-ended links on import),
+│                      placePictures / pins / placeZones / placeWays / mapLayers (a place's pictures, pins, zones,
+│                      roads and map layers), sessionFacts / sessionRoster / preparedSessions / sessionDates (what the
+│                      sessions say), plannedFight (a prepared fight's foes and their numbers)
 ├── data/            # templates/ (4 campaign JSONs), randomTables.ts (canned Quick Tables)
 ├── tests/           # Vitest — top-level suites + components/, services/, helpers/,
 │                      and ship/ (the ship-readiness regression suite, wp-*.test.ts[x])
@@ -327,7 +336,7 @@ integrity contract each one carries): `NPC.voiceNotes?`, `Secret.revealsSecretId
 `cluesNeeded?`, `SessionLog.stage?` (**id-bearing** — in the purge sweep and both remap passes),
 `Plot.clock?` / `Plot.ifIgnored?` (read through `utils/plotClock`), `PlayerCharacter.playerFlags?`,
 `Location.aspects?`. The shared-model fields (`aliases?`, `tags?`, `statBlock?`, `lifeStatus?`, `Item.holderId?`,
-`Location.lair?`, `Scene.encounter?`, `PlayerCharacter.storyProfile?` and the rest) are listed in `types/CLAUDE.md`;
+`Location.lair?` / `pictures?`, `Scene.encounter?`, `PlayerCharacter.storyProfile?` and the rest) are listed in `types/CLAUDE.md`;
 they come from the AI DM app's model so a campaign can move between the two apps without loss. Every one of them is optional on every surface and never lints as a gap; an old save
 without them is exactly as valid as a new one.
 

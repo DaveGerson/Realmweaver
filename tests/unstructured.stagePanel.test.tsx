@@ -12,7 +12,9 @@
  *     search, or three words typed at the table (kept as a freeform place),
  *     with a way to clear it.
  *  3. Shows who is here as chips — the scene's own cast fixed, the DM's
- *     additions removable — and adds someone from a search.
+ *     additions removable — and adds someone from a search, or someone new by
+ *     name alone when nobody has that name or answers to it. Whoever the
+ *     scene was written with and does not show is named, one tap away.
  *  4. Takes a one-line "what's happening" that commits on Enter or blur and
  *     never fires when unchanged.
  *  5. With a scene active, offers Done / Next Scene / Set Aside, hides Next
@@ -97,12 +99,16 @@ const makeHandlers = (): Handlers => ({
 });
 
 interface RenderOptions {
+  campaign?: Campaign;
     activeScene?: Scene | null;
     stage?: SessionStage;
     stageNpcs?: NPC[];
     presentNpcs?: NPC[];
     presentLocation?: Location | null;
     hasNextScene?: boolean;
+  expected?: { npcIds: string[]; locationIds: string[] };
+  leftOut?: { npcIds: string[]; locationIds: string[] };
+  onNameNpc?: (name: string) => void;
 }
 
 const renderStaged = (handlers: Handlers, opts: RenderOptions = {}) => {
@@ -116,7 +122,7 @@ const renderStaged = (handlers: Handlers, opts: RenderOptions = {}) => {
             activeSceneNpcs={sceneCast}
             sceneNpcRelationshipMap={new Map()}
             castDynamicsSummary={null}
-            campaign={campaign}
+      campaign={opts.campaign ?? campaign}
             previousSession={null}
             mobileTab="active"
             onAdvanceScene={handlers.onAdvanceScene}
@@ -129,9 +135,12 @@ const renderStaged = (handlers: Handlers, opts: RenderOptions = {}) => {
             onSetAsideScene={handlers.onSetAsideScene}
             onSetStageLocation={handlers.onSetStageLocation}
             onAddNpcToStage={handlers.onAddNpcToStage}
+      onNameNpc={opts.onNameNpc}
             onRemoveNpcFromStage={handlers.onRemoveNpcFromStage}
             onSetStageFocus={handlers.onSetStageFocus}
             onSaveFreeformPlace={handlers.onSaveFreeformPlace}
+      expected={opts.expected}
+      leftOut={opts.leftOut}
         />
     );
 };
@@ -164,6 +173,26 @@ describe('2. Putting the party somewhere', () => {
         // The picker closes after a choice.
         expect(screen.queryByLabelText('Search places')).toBeNull();
     });
+
+  it('finds a place by another name it goes by', () => {
+    const handlers = makeHandlers();
+    const nicknamed = { ...campaign, locations: [tavern, { ...chapel, aliases: ['The Sunk Bell'] }] } as Campaign;
+    renderStaged(handlers, { campaign: nicknamed });
+    fireEvent.click(screen.getByRole('button', { name: 'Set the place' }));
+    fireEvent.change(screen.getByLabelText('Search places'), { target: { value: 'sunk' } });
+    expect(screen.queryByRole('button', { name: 'The Gull and Gallows' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'The Drowned Chapel' }));
+    expect(handlers.onSetStageLocation).toHaveBeenCalledWith('loc-2');
+  });
+
+  it('offers the places expected tonight first', () => {
+    const handlers = makeHandlers();
+    renderStaged(handlers, { expected: { npcIds: [], locationIds: ['loc-2'] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set the place' }));
+    expect(within(screen.getByRole('list', { name: 'Everywhere else' })).getByRole('button', { name: 'The Gull and Gallows' })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('list', { name: 'Expected tonight' })).getByRole('button', { name: 'The Drowned Chapel' }));
+    expect(handlers.onSetStageLocation).toHaveBeenCalledWith('loc-2');
+  });
 
     it('takes a freeform place with Enter and offers to save it as a location', () => {
         const handlers = makeHandlers();
@@ -255,6 +284,121 @@ describe('3. Who is here', () => {
         expect(document.activeElement).toBe(screen.getByLabelText('Search NPCs'));
     });
 
+  it('offers the people expected tonight first, and still finds everyone else', () => {
+    const handlers = makeHandlers();
+    renderStaged(handlers, { expected: { npcIds: ['npc-3', 'npc-1'], locationIds: [] }, stage: { npcIds: ['npc-1'] }, stageNpcs: [serah] });
+    fireEvent.click(screen.getByRole('button', { name: /Add someone/ }));
+    // Serah is already here, so only Old Pell is still expected.
+    const expected = screen.getByRole('list', { name: 'Expected tonight' });
+    expect(within(expected).getAllByRole('button').map(b => b.textContent)).toEqual([expect.stringContaining('Old Pell')]);
+    const others = screen.getByRole('list', { name: 'Everyone else' });
+    expect(within(others).getAllByRole('button').map(b => b.textContent)).toEqual([expect.stringContaining('Gundren Mott')]);
+    fireEvent.click(within(expected).getByRole('button', { name: /Old Pell/ }));
+    expect(handlers.onAddNpcToStage).toHaveBeenCalledWith('npc-3');
+  });
+
+  it('keeps people the scene was written with apart from people expected tonight, and lists them first', () => {
+    renderStaged(makeHandlers(), { expected: { npcIds: ['npc-3'], locationIds: [] }, leftOut: { npcIds: ['npc-1'], locationIds: [] } });
+    fireEvent.click(screen.getByRole('button', { name: /Add someone/ }));
+    const lists = within(screen.getByLabelText('Search NPCs').parentElement as HTMLElement).getAllByRole('list');
+    expect(lists.map(list => within(list).getAllByRole('button').map(b => b.textContent))).toEqual([
+      [expect.stringContaining('Serah Vane')], [expect.stringContaining('Old Pell')], [expect.stringContaining('Gundren Mott')],
+    ]);
+    expect(within(screen.getByRole('list', { name: 'Expected tonight' })).queryByRole('button', { name: /Serah Vane/ })).toBeNull();
+    expect(lists[0].getAttribute('aria-label')).toBeTruthy();
+  });
+
+  it('names whoever the scene was written with and does not show, each one tap from the stage', () => {
+    const handlers = makeHandlers();
+    renderStaged(handlers, { activeScene: scene, leftOut: { npcIds: ['npc-1', 'gone', 'npc-3'], locationIds: [] } });
+    const line = screen.getByRole('group', { name: 'Also in this scene as written' });
+    expect(within(line).getAllByRole('button').map(b => b.textContent)).toEqual(['+ Serah Vane', '+ Old Pell']);
+    fireEvent.click(within(line).getByRole('button', { name: '+ Old Pell' }));
+    expect(handlers.onAddNpcToStage).toHaveBeenCalledWith('npc-3');
+    // The picker has the same people at its top, so they are not on screen twice.
+    fireEvent.click(screen.getByRole('button', { name: /Add someone/ }));
+    expect(screen.queryByRole('group', { name: 'Also in this scene as written' })).toBeNull();
+  });
+
+  it('folds a long list after a few names, and opens Add someone for the rest', () => {
+    const crowd = Array.from({ length: 11 }, (_, i) => npc(`crowd-${i}`, `Lamplighter ${i}`));
+    const full = { ...campaign, npcs: [...campaign.npcs, ...crowd] } as Campaign;
+    renderStaged(makeHandlers(), { campaign: full, activeScene: scene, leftOut: { npcIds: crowd.map(n => n.id), locationIds: [] } });
+    const line = screen.getByRole('group', { name: 'Also in this scene as written' });
+    expect(within(line).getAllByRole('button', { name: /Lamplighter/ })).toHaveLength(5);
+    fireEvent.click(within(line).getByRole('button', { name: 'and 6 more' }));
+    expect(within(screen.getByRole('list', { name: 'Also in this scene as written' })).getAllByRole('button')).toHaveLength(11);
+  });
+
+  it('says nothing of anyone left out when the scene shows everyone', () => {
+    renderStaged(makeHandlers(), { activeScene: scene, leftOut: { npcIds: [], locationIds: [] } });
+    expect(screen.queryByRole('group', { name: 'Also in this scene as written' })).toBeNull();
+  });
+
+  it('never cuts the expected list short, however many are expected', () => {
+    const crowd = Array.from({ length: 12 }, (_, i) => npc(`crowd-${i}`, `Lamplighter ${i}`));
+    const full = { ...campaign, npcs: [...campaign.npcs, ...crowd] } as Campaign;
+    renderStaged(makeHandlers(), { campaign: full, expected: { npcIds: crowd.map(n => n.id), locationIds: [] } });
+    fireEvent.click(screen.getByRole('button', { name: /Add someone/ }));
+    expect(within(screen.getByRole('list', { name: 'Expected tonight' })).getAllByRole('button')).toHaveLength(12);
+  });
+
+  describe('a name nobody has', () => {
+    const typeName = (handlers: Handlers, name: string, over = {}) => {
+      const onNameNpc = vi.fn<(name: string) => void>();
+      const nicknamed = { ...campaign, npcs: [serah, gundren, { ...barkeep, aliases: ['Lantern-Eye'] }] } as Campaign;
+      renderStaged(handlers, { campaign: nicknamed, onNameNpc, ...over });
+      fireEvent.click(screen.getByRole('button', { name: /Add someone/ }));
+      const search = screen.getByLabelText('Search NPCs');
+      fireEvent.change(search, { target: { value: name } });
+      return { onNameNpc, search, someoneNew: () => screen.queryByRole('button', { name: /as someone new/ }) };
+    };
+
+    it('is offered as someone new, by a press or by Enter, and the search is ready for the next', () => {
+      const { onNameNpc, search, someoneNew } = typeName(makeHandlers(), ' Marta ');
+      expect(someoneNew()?.textContent).toContain('Marta');
+      fireEvent.keyDown(search, { key: 'Enter' });
+      expect(onNameNpc.mock.calls).toEqual([['Marta']]);
+      expect((search as HTMLInputElement).value).toBe('');
+      fireEvent.change(search, { target: { value: 'Joss' } });
+      fireEvent.click(someoneNew()!);
+      expect(onNameNpc).toHaveBeenLastCalledWith('Joss');
+      expect(document.activeElement).toBe(search);
+    });
+
+    it('never makes a second person of someone who has the name or answers to it', () => {
+      for (const known of ['old pell', 'lantern-eye']) {
+        const { onNameNpc, search, someoneNew } = typeName(makeHandlers(), known);
+        expect(screen.getByRole('button', { name: /Old Pell/ })).toBeTruthy();
+        expect(someoneNew()).toBeNull();
+        fireEvent.keyDown(search, { key: 'Enter' });
+        expect(onNameNpc).not.toHaveBeenCalled();
+        cleanup();
+      }
+    });
+
+    it('leaves Enter alone while the list still offers people, and offers the new name last', () => {
+      const { onNameNpc, search, someoneNew } = typeName(makeHandlers(), 'Pell');
+      const known = screen.getByRole('button', { name: /Old Pell/ });
+      expect(Boolean(known.compareDocumentPosition(someoneNew()!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+      fireEvent.keyDown(search, { key: 'Enter' });
+      expect(onNameNpc).not.toHaveBeenCalled();
+    });
+
+    it('says so when they are already here', () => {
+      const { onNameNpc, search, someoneNew } = typeName(makeHandlers(), 'serah vane', { stage: { npcIds: ['npc-1'] }, stageNpcs: [serah] });
+      expect(screen.getByRole('status').textContent).toMatch(/Serah Vane.*already here/);
+      expect(someoneNew()).toBeNull();
+      fireEvent.keyDown(search, { key: 'Enter' });
+      expect(onNameNpc).not.toHaveBeenCalled();
+    });
+
+    it('is not offered where a screen cannot add people', () => {
+      const { someoneNew } = typeName(makeHandlers(), 'Marta', { onNameNpc: undefined });
+      expect(someoneNew()).toBeNull();
+    });
+  });
+
     it('scene cast chips are fixed; Stage chips can be taken off stage', () => {
         const handlers = makeHandlers();
         renderStaged(handlers, { activeScene: scene, stage: { npcIds: ['npc-1'] }, stageNpcs: [serah] });
@@ -289,7 +433,7 @@ describe('5. Scene controls read the menu, not the track', () => {
         const handlers = makeHandlers();
         renderStaged(handlers, { activeScene: scene });
         expect(screen.getByRole('region', { name: 'On stage' })).toBeTruthy();
-        expect(screen.getByText('Anything you add here joins the scene')).toBeTruthy();
+    expect(screen.getByText('Someone new stays with the scene. Someone picked is here until the party moves on.')).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: /^Done$/ }));
         expect(handlers.onFinishScene).toHaveBeenCalledTimes(1);
         fireEvent.click(screen.getByRole('button', { name: /Next Scene/ }));

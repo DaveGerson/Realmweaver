@@ -16,6 +16,10 @@ export interface ExportEntityCounts {
   sessionLogs: number;
   plots: number;
   playerCharacters: number;
+  secrets: number;
+  notes: number;
+  /** The pictures the records link to on this computer. A file holds the links alone. */
+  pictures: number;
 }
 
 interface ExportModalProps {
@@ -41,6 +45,8 @@ const COUNT_PARTS: Array<[keyof ExportEntityCounts, string, string]> = [
   ['sessionLogs', 'session log', 'session logs'],
   ['plots', 'plot', 'plots'],
   ['playerCharacters', 'PC', 'PCs'],
+  ['secrets', 'lead', 'leads'],
+  ['notes', 'note', 'notes'],
 ];
 
 export const ExportModal: React.FC<ExportModalProps> = ({
@@ -63,7 +69,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           // (download already triggered inside exportCampaignAsJson)
           addToast(result.warning, 'error');
         } else {
-          addToast(`"${campaignTitle}" exported as JSON backup.`, 'success');
+          addToast(`"${campaignTitle}" exported as a JSON file.`, 'success');
         }
       } else {
         onExportObsidian();
@@ -114,15 +120,22 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           {totalEntities !== null && (
             <p className="text-xs leading-relaxed text-slate-400">
               {totalEntities === 0
-                ? 'No entities yet — the export holds the campaign setting.'
-                : `${countLabel(totalEntities, 'entity', 'entities')} will be included${breakdown ? ` (${breakdown})` : ''}.`}
+                ? 'No records yet — the export holds the campaign setting.'
+                : `${countLabel(totalEntities, 'record', 'records')} will be included${breakdown ? ` (${breakdown})` : ''}.`}
+            </p>
+          )}
+          {entityCounts && entityCounts.pictures > 0 && (
+            <p className="text-xs leading-relaxed text-amber-200">
+              {entityCounts.pictures === 1
+                ? '1 picture stays on this computer. The JSON file holds a link to it, not the picture.'
+                : `${entityCounts.pictures} pictures stay on this computer. The JSON file holds links to them, not the pictures.`}
             </p>
           )}
           <div className="space-y-3">
             <ExportOption
               icon={Icons.FileCode}
-              title="JSON Backup"
-              description="A complete backup of your campaign data. Use this to save your work or move it to another device."
+              title="JSON file"
+              description="A backup of your campaign’s records. Use this to save your work or move it to another device."
               onClick={() => handleExport('json')}
               isLoading={loadingFormat === 'json'}
               disabled={isLoading}
@@ -130,7 +143,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <ExportOption
               icon={Icons.FileText}
               title="Obsidian Markdown"
-              description="A single, formatted Markdown file compatible with Obsidian and other note-taking apps."
+              description="One file to read, print or open in Obsidian, with your people, places, leads, plots, notes, characters, house rules and session records. It holds your secrets, so don’t hand it to players. Full character sheets, stat blocks, fight details, dice rolls and your style, voice and table settings are only in the JSON file."
               onClick={() => handleExport('obsidian')}
               isLoading={loadingFormat === 'obsidian'}
               disabled={isLoading}

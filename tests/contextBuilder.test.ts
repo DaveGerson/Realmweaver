@@ -125,6 +125,16 @@ describe('buildCampaignContext', () => {
     expect(ctx).not.toContain('Aldric');
   });
 
+  it('coach variant keeps a combatant whose HP is not on file, and says so', () => {
+    const campaign = makeCampaign({
+      activeEncounter: {
+        id: 'enc1', round: 1, turnIndex: 0,
+        combatants: [{ id: 'c1', name: 'Town Thug', type: 'monster', initiative: 5, hp: 0, maxHp: 0 }],
+      },
+    });
+    expect(buildCampaignContext({ variant: 'coach', campaign })).toContain('Town Thug (HP not on file)');
+  });
+
   it('generation variant excludes active encounter info', () => {
     const campaign = makeCampaign({
       activeEncounter: {

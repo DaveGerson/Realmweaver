@@ -4,8 +4,8 @@
 // with them, and what is happening RIGHT NOW, independent of any prepped
 // Scene. It is the centre of a freeform session and a live overlay on a
 // scene-driven one: the scene's own cast renders as fixed chips, everyone the
-// DM adds on the fly renders as removable chips, and the place can be a linked
-// Location or three words typed at the table.
+// DM adds on the fly or made up tonight renders as removable chips,
+// and the place can be a linked Location or three words typed at the table.
 //
 // Copy rules (docs/design/schema-presentation-guide.md): second person, plain
 // verbs, no data words, no exclamation marks. Nothing here is a required
@@ -16,17 +16,20 @@ import type { Campaign, Location, NPC, SessionStage } from '@/types';
 import { Icons } from '@/components/common/Icons';
 import { Button } from '@/components/common/Button';
 import { EntityLink } from '@/components/common/EntityLink';
-import { inputBaseClasses } from '@/components/common/Textarea';
 import { twMerge } from 'tailwind-merge';
 import type { QuickCardEntityType } from '@/components/common/EntityQuickCard';
+import { answersTo } from '@/utils/recordLabels';
+import { sceneMadeUpIn } from '@/utils/sessionRoster';
+import { AddSomeone } from './AddSomeone';
+import { PANEL, PANEL_HEADING } from './panelStyles';
+import { PlaceAsWritten, WrittenInScene } from './WrittenInScene';
+import { PICKER, PICKER_OPTION, PickerList, pickerGroups, pickerInputClasses, type PickerRoster } from './PickerList';
 
-/** How many matches a picker lists before asking for a narrower search. */
-const PICKER_LIMIT = 8;
-
-export interface StagePanelProps {
+/** The Stage as it stands, and where each change the GM makes to it goes. */
+export interface StagePanelProps extends PickerRoster {
     campaign: Campaign;
     stage: SessionStage;
-    /** The active scene's own cast — on stage because the scene says so; not removable here. */
+  /** The active scene's own cast — on stage because the scene says so. Only someone made up tonight is removable. */
     sceneCast: NPC[];
     /** NPCs the DM put on the Stage — removable. */
     stageCast: NPC[];
@@ -35,6 +38,8 @@ export interface StagePanelProps {
     hasActiveScene: boolean;
     onSetLocation: (locationId: string | null, place?: string) => void;
     onAddNpc: (npcId: string) => void;
+  /** Makes a person of a name nobody has and puts them on stage. */
+  onNameNpc?: (name: string) => void;
     onRemoveNpc: (npcId: string) => void;
     onSetFocus: (focus: string) => void;
     /** Promotes a freeform place to a real Location (improv becomes canon). */
@@ -42,19 +47,39 @@ export interface StagePanelProps {
     onNavigate?: (entityType: QuickCardEntityType, entityId: string) => void;
 }
 
-/** Every field on the Stage is the app's recessed ink well. */
-const pickerInputClasses = twMerge(inputBaseClasses, 'w-full h-10 px-3 text-sm');
-
-/** A picker's pop-down: one quiet well under the control that opened it. */
-const PICKER = 'rounded-xl border border-white/[0.08] bg-slate-950/50 p-3 space-y-2';
-
-/** An option row in a picker — a real tap target on a phone, compact on a desk. */
-const OPTION =
-    'w-full min-h-10 md:min-h-9 text-left px-2.5 py-1.5 rounded-lg text-sm transition-colors hover:bg-white/[0.06] ' +
-    'focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70';
-
 /** The quiet text buttons on the Stage ("Change place", "Add someone"). */
-const TEXT_BUTTON = 'h-10 md:h-8 text-xs text-slate-400 hover:text-amber-200';
+const TEXT_BUTTON = 'h-10 @min-[60rem]/runner:h-8 text-xs text-slate-400 hover:text-amber-200';
+
+/** Someone on stage. With `onRemove` the GM can take them off; the written cast is here because the scene says so. */
+function CastChip({ npc, onRemove, onNavigate }: { npc: NPC; onRemove?: (npcId: string) => void } & Pick<StagePanelProps, 'onNavigate'>) {
+  const name = onNavigate
+    ? <EntityLink entityType="npc" entityId={npc.id} label={npc.name} onNavigate={onNavigate} className="text-[13px] no-underline text-amber-100 hover:text-amber-50" />
+    : npc.name;
+  if (!onRemove) {
+    return (
+      <span
+        className="inline-flex h-9 md:h-8 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-3 font-serif text-[13px] text-amber-100"
+        title="Here because the scene says so"
+      >
+        {name}
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex h-9 md:h-8 items-center gap-0.5 rounded-full border border-amber-300/30 bg-amber-400/10 pl-3 pr-0.5 font-serif text-[13px] text-amber-100">
+      {name}
+      <button
+        type="button"
+        onClick={() => onRemove(npc.id)}
+        aria-label={`Take ${npc.name} off stage`}
+        title="They leave"
+        className="flex h-8 w-8 md:h-7 md:w-7 items-center justify-center rounded-full text-amber-200/70 transition-colors hover:bg-red-500/15 hover:text-red-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+      >
+        <Icons.X className="w-3.5 h-3.5" aria-hidden="true" />
+      </button>
+    </span>
+  );
+}
 
 export const StagePanel: React.FC<StagePanelProps> = ({
     campaign,
@@ -62,9 +87,12 @@ export const StagePanel: React.FC<StagePanelProps> = ({
     sceneCast,
     stageCast,
     presentLocation,
+  leftOut,
+  expected,
     hasActiveScene,
     onSetLocation,
     onAddNpc,
+  onNameNpc,
     onRemoveNpc,
     onSetFocus,
     onSaveFreeformPlace,
@@ -77,13 +105,12 @@ export const StagePanel: React.FC<StagePanelProps> = ({
     const [castQuery, setCastQuery] = useState('');
     const [focusDraft, setFocusDraft] = useState(stage.focus ?? '');
 
-    // Focus handoff for keyboard users: the option they click inside a picker
-    // unmounts with it (or drops out of the list once that NPC is present), so
-    // focus would otherwise fall to <body> and the next Tab restarts from the
-    // top of the page. The place picker hands focus back to the control that
-    // opened it; the cast picker stays open, so it hands focus to its search.
+  // Focus handoff for keyboard users: the option they click inside the place picker unmounts with
+  // it, so focus would otherwise fall to <body> and the next Tab restarts from the top of the
+  // page. The picker hands focus back to the control that opened it. A name tapped on the Stage
+  // goes the same way, to "Add someone".
     const placeTriggerRef = useRef<HTMLButtonElement>(null);
-    const castSearchRef = useRef<HTMLInputElement>(null);
+  const castTriggerRef = useRef<HTMLButtonElement>(null);
 
     // The focus box mirrors the store but is edited locally, so a store update
     // from elsewhere (a beat played from the scene list, a Stage reset on
@@ -98,19 +125,17 @@ export const StagePanel: React.FC<StagePanelProps> = ({
         [sceneCast, stageCast]
     );
 
-    const placeMatches = useMemo(() => {
-        const q = placeQuery.trim().toLowerCase();
-        const pool = campaign.locations.filter(l => l.id !== presentLocation?.id);
-        const matched = q ? pool.filter(l => l.name.toLowerCase().includes(q)) : pool;
-        return matched.slice(0, PICKER_LIMIT);
-    }, [campaign.locations, placeQuery, presentLocation?.id]);
-
-    const castMatches = useMemo(() => {
-        const q = castQuery.trim().toLowerCase();
-        const pool = campaign.npcs.filter(n => !presentIds.has(n.id));
-        const matched = q ? pool.filter(n => n.name.toLowerCase().includes(q)) : pool;
-        return matched.slice(0, PICKER_LIMIT);
-    }, [campaign.npcs, castQuery, presentIds]);
+  const placeGroups = useMemo(
+    () => pickerGroups<Location>({
+      options: campaign.locations.filter(l => l.id !== presentLocation?.id),
+      matches: answersTo,
+      query: placeQuery,
+      leftOut: leftOut?.locationIds,
+      expected: expected?.locationIds,
+      othersLabel: 'Everywhere else',
+    }),
+    [campaign.locations, expected?.locationIds, leftOut?.locationIds, placeQuery, presentLocation?.id],
+  );
 
     const isFreeformPlace = !presentLocation && !!stage.place?.trim();
     const isEmpty =
@@ -145,29 +170,28 @@ export const StagePanel: React.FC<StagePanelProps> = ({
         closePlacePicker();
     };
 
+  const bringOn = (npcId: string) => {
+    onAddNpc(npcId);
+    castTriggerRef.current?.focus();
+  };
+
     const clearPlace = () => {
         onSetLocation(null);
         closePlacePicker();
     };
 
-    const addNpc = (npcId: string) => {
-        onAddNpc(npcId);
-        setCastQuery('');
-        castSearchRef.current?.focus();
-    };
-
     return (
         <section
             aria-label="On stage"
-            className="rounded-xl border border-white/[0.08] bg-slate-800/45 p-4 md:p-5 space-y-3 shadow-card backdrop-blur-sm"
+      className={twMerge(PANEL, 'space-y-3')}
         >
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                <h3 className="text-[11px] font-semibold text-amber-300/90 uppercase tracking-[0.18em] flex items-center gap-2">
+        <h3 className={twMerge(PANEL_HEADING, 'text-amber-300/90')}>
                     <Icons.Roleplay className="w-3.5 h-3.5" aria-hidden="true" />
                     On stage
                 </h3>
                 {hasActiveScene && (
-                    <span className="text-[11px] text-slate-500">Anything you add here joins the scene</span>
+          <span className="text-[11px] text-slate-500">Someone new stays with the scene. Someone picked is here until the party moves on.</span>
                 )}
             </div>
 
@@ -215,6 +239,11 @@ export const StagePanel: React.FC<StagePanelProps> = ({
                 )}
             </div>
 
+      <PlaceAsWritten
+        places={campaign.locations} leftOut={leftOut} hidden={placePickerOpen}
+        here={presentLocation?.name ?? stage.place} onChoose={choosePlace}
+      />
+
             {placePickerOpen && (
                 <div className={PICKER}>
                     <input
@@ -226,25 +255,22 @@ export const StagePanel: React.FC<StagePanelProps> = ({
                         className={pickerInputClasses}
                         autoFocus
                     />
-                    {placeMatches.length > 0 ? (
-                        <ul className="space-y-0.5">
-                            {placeMatches.map(loc => (
-                                <li key={loc.id}>
-                                    <button
-                                        type="button"
-                                        onClick={() => choosePlace(loc.id)}
-                                        className={twMerge(OPTION, 'font-serif text-emerald-200')}
-                                    >
-                                        {loc.name}
-                                    </button>
-                                </li>
-                            ))}
-                        </ul>
-                    ) : (
-                        <p className="text-xs text-slate-400 italic px-1">
-                            {campaign.locations.length === 0 ? 'No places written yet — name one below.' : 'Nothing matches — name the place below instead.'}
-                        </p>
-                    )}
+          {placeGroups.length === 0 && (
+            <p className="px-1 text-xs italic text-slate-400">
+              {campaign.locations.length === 0 ? 'No places written yet — name one below.' : 'Nothing matches — name the place below instead.'}
+            </p>
+          )}
+          <PickerList groups={placeGroups}>
+            {loc => (
+              <button
+                type="button"
+                onClick={() => choosePlace(loc.id)}
+                className={twMerge(PICKER_OPTION, 'font-serif text-emerald-200')}
+              >
+                {loc.name}
+              </button>
+            )}
+          </PickerList>
                     <div className="flex gap-1.5 pt-2 border-t border-white/[0.06]">
                         <input
                             type="text"
@@ -278,37 +304,14 @@ export const StagePanel: React.FC<StagePanelProps> = ({
                 {sceneCast.length === 0 && stageCast.length === 0 && (
                     <span className="text-sm text-slate-400 italic">No one here yet</span>
                 )}
-                {sceneCast.map(npc => (
-                    <span
-                        key={`scene-${npc.id}`}
-                        className="inline-flex h-9 md:h-8 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-3 font-serif text-[13px] text-amber-100"
-                        title="Here because the scene says so"
-                    >
-                        {onNavigate
-                            ? <EntityLink entityType="npc" entityId={npc.id} label={npc.name} onNavigate={onNavigate} className="text-[13px] no-underline text-amber-100 hover:text-amber-50" />
-                            : npc.name}
-                    </span>
-                ))}
-                {stageCast.map(npc => (
-                    <span
-                        key={`stage-${npc.id}`}
-                        className="inline-flex h-9 md:h-8 items-center gap-0.5 rounded-full border border-amber-300/30 bg-amber-400/10 pl-3 pr-0.5 font-serif text-[13px] text-amber-100"
-                    >
-                        {onNavigate
-                            ? <EntityLink entityType="npc" entityId={npc.id} label={npc.name} onNavigate={onNavigate} className="text-[13px] no-underline text-amber-100 hover:text-amber-50" />
-                            : npc.name}
-                        <button
-                            type="button"
-                            onClick={() => onRemoveNpc(npc.id)}
-                            aria-label={`Take ${npc.name} off stage`}
-                            title="They leave"
-                            className="flex h-8 w-8 md:h-7 md:w-7 items-center justify-center rounded-full text-amber-200/70 transition-colors hover:bg-red-500/15 hover:text-red-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
-                        >
-                            <Icons.X className="w-3.5 h-3.5" aria-hidden="true" />
-                        </button>
-                    </span>
-                ))}
+        {[...sceneCast, ...stageCast].map(npc => (
+          <CastChip
+            key={npc.id} npc={npc} onNavigate={onNavigate}
+            onRemove={stageCast.includes(npc) || sceneMadeUpIn(campaign, npc.id) ? onRemoveNpc : undefined}
+          />
+        ))}
                 <Button
+          ref={castTriggerRef}
                     variant="ghost"
                     size="sm"
                     onClick={() => setCastPickerOpen(o => !o)}
@@ -320,42 +323,22 @@ export const StagePanel: React.FC<StagePanelProps> = ({
                 </Button>
             </div>
 
+      <WrittenInScene
+        records={campaign.npcs} leftOut={leftOut?.npcIds} present={presentIds} hidden={castPickerOpen}
+        onAdd={bringOn} onMore={() => setCastPickerOpen(true)}
+      />
+
             {castPickerOpen && (
-                <div className={PICKER}>
-                    <input
-                        ref={castSearchRef}
-                        type="text"
-                        value={castQuery}
-                        onChange={e => setCastQuery(e.target.value)}
-                        placeholder="Who walks in?"
-                        aria-label="Search NPCs"
-                        className={pickerInputClasses}
-                        autoFocus
-                    />
-                    {castMatches.length > 0 ? (
-                        <ul className="space-y-0.5">
-                            {castMatches.map(npc => (
-                                <li key={npc.id}>
-                                    <button
-                                        type="button"
-                                        onClick={() => addNpc(npc.id)}
-                                        className={twMerge(OPTION, 'flex items-center gap-2')}
-                                    >
-                                        <Icons.Plus className="w-3.5 h-3.5 text-slate-500 flex-shrink-0" aria-hidden="true" />
-                                        {/* The name keeps its room; the traits give way first. */}
-                                        <span className="shrink-0 max-w-[55%] truncate font-serif text-amber-200">{npc.name}</span>
-                                        {npc.traits && <span className="min-w-0 truncate text-xs text-slate-400">— {npc.traits}</span>}
-                                    </button>
-                                </li>
-                            ))}
-                        </ul>
-                    ) : (
-                        <p className="text-xs text-slate-400 italic px-1">
-                            {campaign.npcs.length === 0 ? 'No one lives here yet.' : 'Nothing matches.'}
-                        </p>
-                    )}
-                    <p className="text-[11px] leading-snug text-slate-500 px-1">Someone brand new? Quick NPC in the tools column makes them and puts them on stage.</p>
-                </div>
+        <AddSomeone
+          campaign={campaign}
+          presentIds={presentIds}
+          leftOut={leftOut}
+          expected={expected}
+          query={castQuery}
+          onQuery={setCastQuery}
+          onAdd={onAddNpc}
+          onNameNpc={onNameNpc}
+        />
             )}
 
             {/* Focus */}

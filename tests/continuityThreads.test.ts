@@ -4,6 +4,7 @@ import {
     computeContinuityThreads,
     formatThreadsForPrep,
     resolveContinuityEntity,
+  withoutCarriedThreads,
 } from '../utils/continuityThreads';
 
 const session = (over: Partial<SessionLog> & { id: string; sessionDate: string }): SessionLog => ({
@@ -151,25 +152,46 @@ describe('computeContinuityThreads — plots', () => {
 });
 
 describe('computeContinuityThreads — previous session loose ends', () => {
-    it('surfaces the most recent completed session looseEnds text first', () => {
+  const LONG = `The harbourmaster ${'really '.repeat(60)}wants his ledger back`;
+
+  it('gives one thread per line, first of all, in the GM\'s order and uncut', () => {
         const c = makeCampaign({
             plots: [plot({ id: 'p' })],
             sessionLogs: [
                 session({ id: 's1', sessionDate: '2026-01-01', looseEnds: 'Old stuff' }),
-                session({ id: 's2', title: 'Session 2', sessionDate: '2026-02-01', looseEnds: '  The bridge is out.  ', relatedPlotIds: ['p'] }),
+        session({ id: 's2', title: 'Session 2', sessionDate: '2026-02-01', looseEnds: `  We owe Sal a mended sail  \n\n- ${LONG}\n* a bell rang under the harbour`, relatedPlotIds: ['p'] }),
             ],
         });
         const threads = computeContinuityThreads(c);
-        expect(threads[0]).toMatchObject({
-            kind: 'session-loose-ends',
-            entityId: 's2',
-            title: 'Loose ends from "Session 2"',
-            summary: 'The bridge is out.',
-            lastTouchedSessionId: 's2',
-            navigateTo: { type: 'session-log', id: 's2' },
+    expect(threads.map(t => t.title)).toEqual(['We owe Sal a mended sail', LONG, 'a bell rang under the harbour', 'p']);
+    for (const thread of threads.slice(0, 3)) {
+      expect(thread).toMatchObject({
+        kind: 'session-loose-ends',
+        entityId: 's2',
+        summary: 'From "Session 2"',
+        lastTouchedSessionId: 's2',
+        navigateTo: { type: 'session-log', id: 's2' },
+      });
+    }
+    expect(new Set(threads.map(t => t.id)).size).toBe(4);
+  });
+
+  it('keeps the lines of an earlier session when the newest ended with nothing written, still first', () => {
+    const c = makeCampaign({
+      plots: [plot({ id: 'p' })],
+      sessionLogs: [
+        session({ id: 's1', sessionDate: '2026-01-01', looseEnds: 'We owe Sal a mended sail' }),
+        session({ id: 's2', sessionDate: '2026-02-01', relatedPlotIds: ['p'] }),
+      ],
         });
-        expect(threads[1].entityId).toBe('p');
-        expect(threads.filter(t => t.kind === 'session-loose-ends')).toHaveLength(1);
+    expect(computeContinuityThreads(c).map(t => t.title)).toEqual(['We owe Sal a mended sail', 'p']);
+  });
+
+  it('reads as plain sentences in the prep notes', () => {
+    const c = makeCampaign({ sessionLogs: [session({ id: 's1', title: 'Session 1', sessionDate: '2026-01-01', looseEnds: '- We owe Sal a mended sail' })] });
+    expect(formatThreadsForPrep(computeContinuityThreads(c))).toBe(
+      'Carried forward from previous sessions:\n- [Loose end] We owe Sal a mended sail — From "Session 1"',
+    );
     });
 
     it('skips blank looseEnds', () => {
@@ -309,4 +331,28 @@ describe('formatThreadsForPrep', () => {
             'Carried forward from previous sessions:\n- [Plot] The Heir — Last session: advanced.\n- [Secret] Spy'
         );
     });
+});
+
+describe('withoutCarriedThreads', () => {
+  const carried = formatThreadsForPrep([
+    { id: 'plot:p', kind: 'plot', entityId: 'p', title: 'The Heir', summary: 'Last session: advanced.' },
+    { id: 'l', kind: 'session-loose-ends', entityId: 's1', title: 'We owe Sal a sail', summary: 'From "Session 1"' },
+  ]);
+
+  it('takes out what was carried and leaves the GM\'s own notes, before it and after it', () => {
+    expect(withoutCarriedThreads(`Use the accent.\n\n${carried}\n- [ ] Print the map\nThe ferry leaves at dusk.`))
+      .toBe('Use the accent.\n\n- [ ] Print the map\nThe ferry leaves at dusk.');
+    expect(withoutCarriedThreads(carried)).toBe('');
+  });
+
+  it('takes out a block an earlier version of the app carried', () => {
+    const older = 'Carried forward from previous sessions:\n'
+      + '- [Loose ends] Loose ends from "Session 1" — Wren owes Sal a sail\n'
+      + '- [Plot] The flood — Last session: advanced.';
+    expect(withoutCarriedThreads(`The ferry leaves at dusk.\n\n${older}`)).toBe('The ferry leaves at dusk.');
+  });
+
+  it('leaves notes with nothing carried as they are', () => {
+    expect(withoutCarriedThreads('- [Plot] my own bracket\nLights low.')).toBe('- [Plot] my own bracket\nLights low.');
+  });
 });

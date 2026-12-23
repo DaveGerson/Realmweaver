@@ -1,12 +1,12 @@
 /**
- * DM Tools tests — Session Weaver (DM Coach), Continuity Checker,
+ * DM Tools tests — DM Coach, Continuity Checker,
  * Leads & Lore tracker, and Keyboard Shortcuts help panel.
  *
  * Strategy notes
  * --------------
- * - "Session Weaver" (the DM Coach) is opened via the header button with
- *   aria-label="Toggle Session Weaver". It renders as an aside panel with
- *   the heading "Session Weaver".
+ * - The DM Coach is opened via the header button with
+ *   aria-label="Open or close DM Coach". It renders as an aside panel with
+ *   the heading "DM Coach".
  * - "Continuity" opens the ContinuityChecker modal. The header button has
  *   aria-label="Check campaign continuity". The modal has a heading that
  *   matches /continuity/i. Only visible in 'standard' or 'power' dmStyle
@@ -42,14 +42,14 @@ test.describe('DM Tools', () => {
   });
 
   // -------------------------------------------------------------------------
-  // 1. Session Weaver (DM Coach) opens from the header
+  // 1. DM Coach opens from the header
   // -------------------------------------------------------------------------
 
-  test('Session Weaver panel opens when header button is clicked', async ({ page }) => {
-    await clickHeaderTool(page, /toggle session weaver/i);
+  test('DM Coach panel opens when header button is clicked', async ({ page }) => {
+    await clickHeaderTool(page, /open or close dm coach/i);
 
-    // The panel is an <aside> containing the heading "Session Weaver"
-    await expect(page.getByRole('heading', { name: /session weaver/i })).toBeVisible({ timeout: 5000 });
+    // The panel is an <aside> containing the heading "DM Coach"
+    await expect(page.getByRole('heading', { name: /dm coach/i })).toBeVisible({ timeout: 5000 });
 
     // The tool tabs should be visible (Narrate, Improvise, Table, Roleplay)
     // Use exact: true to avoid matching prompt chip buttons that contain "Narrate"
@@ -60,17 +60,17 @@ test.describe('DM Tools', () => {
   });
 
   // -------------------------------------------------------------------------
-  // 2. Session Weaver closes when header button is clicked again
+  // 2. DM Coach closes when header button is clicked again
   // -------------------------------------------------------------------------
 
-  test('Session Weaver panel closes on second header button click', async ({ page }) => {
+  test('DM Coach panel closes on second header button click', async ({ page }) => {
     // Open
-    await clickHeaderTool(page, /toggle session weaver/i);
-    await expect(page.getByRole('heading', { name: /session weaver/i })).toBeVisible({ timeout: 5000 });
+    await clickHeaderTool(page, /open or close dm coach/i);
+    await expect(page.getByRole('heading', { name: /dm coach/i })).toBeVisible({ timeout: 5000 });
 
     // Close
-    await clickHeaderTool(page, /toggle session weaver/i);
-    await expect(page.getByRole('heading', { name: /session weaver/i })).not.toBeVisible({ timeout: 3000 });
+    await clickHeaderTool(page, /open or close dm coach/i);
+    await expect(page.getByRole('heading', { name: /dm coach/i })).not.toBeVisible({ timeout: 3000 });
   });
 
   // -------------------------------------------------------------------------

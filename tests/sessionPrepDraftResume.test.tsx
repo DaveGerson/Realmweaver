@@ -205,6 +205,7 @@ describe('SessionPrepWizard — resumable planned draft prep (Roadmap B3)', () =
 
   afterEach(() => {
     cleanup();
+    localStorage.clear(); // the wizard remembers Lazy prep here
   });
 
   it('saves a planned draft without going live and reuses the same SessionLog on subsequent saves and Go Live', () => {
@@ -301,15 +302,15 @@ describe('SessionPrepWizard — resumable planned draft prep (Roadmap B3)', () =
       />
     );
 
-    const resumeButtons = screen.getAllByRole('button', { name: /^Resume / });
+    const resumeButtons = screen.getAllByRole('button', { name: /^Keep prepping / });
     expect(resumeButtons.map(b => b.getAttribute('aria-label'))).toEqual([
-      'Resume Session 1 — Harbor Ambush',
-      'Resume Session 1 — Fog on the Quay',
+      'Keep prepping Session 1 — Harbor Ambush',
+      'Keep prepping Session 1 — Fog on the Quay',
     ]);
 
     fireEvent.click(screen.getByRole('button', { name: /^Save draft$/i }));
     expect(h.createSessionLog).toHaveBeenCalledTimes(1);
-    expect(screen.queryAllByRole('button', { name: /^Resume / })).toHaveLength(0);
+    expect(screen.queryAllByRole('button', { name: /^Keep prepping / })).toHaveLength(0);
   });
 
   it('restores saved draft selections when the GM resumes a planned session and passes them to generateStrongStart', async () => {
@@ -325,8 +326,8 @@ describe('SessionPrepWizard — resumable planned draft prep (Roadmap B3)', () =
     );
 
     // The GM asks for it by name; a plain line then says which session this is.
-    fireEvent.click(screen.getByRole('button', { name: /Resume.*Harbor Ambush/i }));
-    expect(screen.getByText('Resuming “Session 1 — Harbor Ambush”.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Keep prepping.*Harbor Ambush/i }));
+    expect(screen.getByText('Prepping “Session 1 — Harbor Ambush”.')).toBeTruthy();
 
     // Adventure and lazy prep mode are restored from the planned draft
     expect(screen.getByRole('button', { name: /The Sunken Ledger/i }).getAttribute('aria-pressed')).toBe('true');
@@ -489,8 +490,8 @@ describe('SessionPrepWizard — resumable planned draft prep (Roadmap B3)', () =
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Resume Untitled session' }));
-    expect(screen.getByText('Resuming “Untitled session”.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep prepping Untitled session' }));
+    expect(screen.getByText('Prepping “Untitled session”.')).toBeTruthy();
   });
 
   it('keeps each resumed beat’s tick on Go Live', () => {
@@ -677,7 +678,7 @@ describe('SessionPrepWizard — resumable planned draft prep (Roadmap B3)', () =
     gotoStep(/^Beats/i);
     fireEvent.change(screen.getByRole('textbox', { name: /Add a beat/i }), { target: { value: 'Beat intended only for the abandoned fresh plan' } });
     gotoStep(/^Adventure/i);
-    fireEvent.click(screen.getByRole('button', { name: /Resume.*Harbor Ambush/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Keep prepping.*Harbor Ambush/i }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); });
     gotoStep(/^Beats/i);
     expect((screen.getByRole('textbox', { name: /Add a beat/i }) as HTMLInputElement).value).toBe('');

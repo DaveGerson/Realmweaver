@@ -21,7 +21,6 @@ import { PageHeader } from '../common/PageHeader';
 import { ENTITY_TYPE_CONFIG } from '../../utils/entityUtils';
 import {
   type NpcLastAppearance,
-  getLastCompletedSession,
   getPlayedSessionsInOrder,
   deriveNpcLastAppearances,
   derivePlotThreadAges,
@@ -31,8 +30,12 @@ import {
   formatThreadAgeLabel,
   formatSpotlightLabel,
 } from '../../utils/storyDerivations';
+import { findLiveSession, preparedSessions } from '../../utils/preparedSessions';
+import { lastPlayedDay, planSlipped } from '../../utils/sessionDates';
 import { ClockPips } from '../common/ClockPips';
 import { normalizePlotClock } from '../../utils/plotClock';
+import { PreviouslyOn } from './session/PreviouslyOn';
+import { ReadyToRun } from './session/ReadyToRun';
 
 // Lazy-loaded — same mechanism SessionLogDashboard uses to open the wizard;
 // only bundled once the GM actually asks for it.
@@ -71,8 +74,6 @@ const PANEL = 'surface-card rounded-xl p-4 md:p-5 space-y-3';
 const PANEL_HEADING = 'flex items-center gap-2 text-[11px] font-semibold text-amber-300/90 uppercase tracking-[0.18em]';
 /** A clickable row inside a panel. */
 const ROW = 'w-full text-left px-3 py-2.5 rounded-lg border border-transparent bg-white/[0.025] hover:bg-white/[0.06] hover:border-white/[0.06] transition-colors';
-/** The recap is the lead narrative, set apart from the smaller story signals. */
-const RECAP_PANEL = 'surface-page rounded-2xl p-5 md:p-7 space-y-3';
 
 /** A starred running-log entry (P4's "engraved moment"), tied back to its session. */
 interface EngravedMoment {
@@ -142,8 +143,39 @@ function OffstagePanel({ offstage, onNavigate }: {
   );
 }
 
-function holdsRecap(session: ReturnType<typeof getLastCompletedSession>): boolean {
-  return !!session && !!((session.recap ?? '').trim() || (session.looseEnds ?? '').trim());
+interface HeaderActionsProps {
+  /** Set while a session is live: the way back to it is the only action. */
+  onContinue?: () => void;
+  /** A prepared session is on the page, and its Run button is the gilded one. */
+  hasPlanned: boolean;
+  onQuickStart?: () => void;
+  onPrep: () => void;
+}
+
+/** The ways into a session: back to the live one, straight in with no prep, or through the prep wizard. */
+function HeaderActions({ onContinue, hasPlanned, onQuickStart, onPrep }: HeaderActionsProps) {
+  if (onContinue) {
+    return (
+      <Button onClick={onContinue}>
+        <Icons.Play className="w-4 h-4 mr-2" aria-hidden="true" />
+        Continue Session
+      </Button>
+    );
+  }
+  return (
+    <>
+      {onQuickStart && (
+        <Button variant="secondary" onClick={onQuickStart} title="No prep tonight? Open a freeform session and run it live.">
+          <Icons.Live className="w-4 h-4 mr-2" aria-hidden="true" />
+          {hasPlanned ? 'Start without prep' : 'Start a live session'}
+        </Button>
+      )}
+      <Button variant={hasPlanned ? 'secondary' : 'primary'} onClick={onPrep}>
+        <Icons.Sparkles className="w-4 h-4 mr-2" aria-hidden="true" />
+        {hasPlanned ? 'Prep another session' : "Prep tonight's session"}
+      </Button>
+    </>
+  );
 }
 
 /** The starter wizard again, for a campaign with nobody, nowhere and nothing planned. */
@@ -157,12 +189,39 @@ function DraftStarterOffer({ campaign, onDraftStarter }: Pick<TonightsTableProps
   );
 }
 
+/** One invitation in place of the story signals that have nothing to show yet. */
+function StoryInvitation({ campaign, isSessionLive, onDraftStarter, onPrep, onQuickStart }: {
+  campaign: Campaign;
+  isSessionLive: boolean;
+  onDraftStarter?: () => void;
+  onPrep: () => void;
+  onQuickStart?: () => void;
+}) {
+  return (
+    <section aria-labelledby="tt-first-material" className="surface-card rounded-xl p-4 md:p-5 lg:col-span-2">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h2 id="tt-first-material" className="font-serif text-lg font-semibold text-slate-100">Give the story another thread to follow</h2>
+          <p className="mt-1 text-sm leading-relaxed text-slate-300">
+            Create a face in NPCs, a plot in Plots &amp; Arcs, or a clue in Leads &amp; Lore. Party &amp; Characters holds the heroes; starred moments appear here as you play.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2 sm:flex-shrink-0">
+          <DraftStarterOffer campaign={campaign} onDraftStarter={onDraftStarter} />
+          {!isSessionLive && <Button variant="ghost" size="sm" onClick={onPrep}>Shape tonight's session</Button>}
+          {!isSessionLive && onQuickStart && <Button variant="ghost" size="sm" onClick={onQuickStart}>Start live</Button>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 /** Tonight's Table: what matters tonight, read from what the GM has already written. */
 export const TonightsTable: React.FC<TonightsTableProps> = ({ campaign, onNavigate, onGoLive, onQuickStart, onDraftStarter, isMockMode = false }) => {
-  const [isPrepOpen, setIsPrepOpen] = useState(false);
+  // The wizard is open while this is set, on a planned session when it names one.
+  const [prep, setPrep] = useState<{ draftId?: string } | null>(null);
 
-  const lastCompleted = useMemo(() => getLastCompletedSession(campaign), [campaign]);
-  const openThreads = useMemo(() => derivePlotThreadAges(campaign), [campaign]);
+  const plotsInPlay = useMemo(() => derivePlotThreadAges(campaign), [campaign]);
   const spotlight = useMemo(() => derivePcSpotlight(campaign), [campaign]);
   const offstage = useMemo(
     () => deriveNpcLastAppearances(campaign).slice(0, OFFSTAGE_LIMIT),
@@ -170,27 +229,25 @@ export const TonightsTable: React.FC<TonightsTableProps> = ({ campaign, onNaviga
   );
   const loadedGuns = useMemo(() => deriveLoadedGuns(campaign), [campaign]);
   const moments = useMemo(() => deriveEngravedMoments(campaign), [campaign]);
-  const hasStorySignals = openThreads.length > 0 || offstage.length > 0 || spotlight.length > 0 || loadedGuns.length > 0 || moments.length > 0;
-  const hasRecap = holdsRecap(lastCompleted);
+  const hasStorySignals = plotsInPlay.length > 0 || offstage.length > 0 || spotlight.length > 0 || loadedGuns.length > 0 || moments.length > 0;
 
-  // Same live-session check the Session Timeline's "Prepare Session" button
-  // uses: prefer the explicit activeSessionId, fall back to status==='active'.
-  const liveSession = campaign.activeSessionId
-    ? campaign.sessionLogs?.find((s) => s.id === campaign.activeSessionId)
-    : campaign.sessionLogs?.find((s) => s.status === 'active');
+  const liveSession = findLiveSession(campaign);
   const isSessionLive = !!liveSession;
+  const planned = isSessionLive ? [] : preparedSessions(campaign);
+  const slipped = planned.length > 0 && planSlipped(planned[0], lastPlayedDay(campaign.sessionLogs));
 
   const plotAccent = ENTITY_TYPE_CONFIG.plot.color;
   const sessionLogAccent = ENTITY_TYPE_CONFIG['session-log'].color;
   const pcAccent = ENTITY_TYPE_CONFIG['player-character'].color;
 
   const handleWizardComplete = (sessionLogId: string) => {
-    setIsPrepOpen(false);
+    setPrep(null);
     onGoLive(sessionLogId);
   };
 
   return (
     <div className="p-6 md:p-10 h-full overflow-y-auto custom-scrollbar space-y-8 animate-fade-in max-w-[1400px] mx-auto">
+      {/* One gilded action on this surface: back to the live session, run the prepared one, or prep tonight's. */}
       <div className="space-y-5">
         <PageHeader
           eyebrow={
@@ -202,60 +259,31 @@ export const TonightsTable: React.FC<TonightsTableProps> = ({ campaign, onNaviga
           title="Tonight's Table"
           description="Everything the table is waiting on, gathered in one place."
           actions={
-            <>
-              {onQuickStart && (
-                <Button
-                  variant="secondary"
-                  onClick={onQuickStart}
-                  disabled={isSessionLive}
-                  title={isSessionLive ? 'A session is already live' : 'No prep tonight? Open a freeform session and run it live.'}
-                >
-                  <Icons.Live className="w-4 h-4 mr-2" aria-hidden="true" />
-                  Start a live session
-                </Button>
-              )}
-              <Button
-                onClick={() => setIsPrepOpen(true)}
-                disabled={isSessionLive}
-                title={isSessionLive ? 'A session is already live' : undefined}
-              >
-                <Icons.Sparkles className="w-4 h-4 mr-2" aria-hidden="true" />
-                Prep tonight's session
-              </Button>
-            </>
+            <HeaderActions
+              onContinue={liveSession && (() => onGoLive(liveSession.id))}
+              hasPlanned={planned.length > 0 && !slipped}
+              onQuickStart={onQuickStart}
+              onPrep={() => setPrep({})}
+            />
           }
         />
 
+        <ReadyToRun sessions={planned} slipped={slipped} onRun={onGoLive} onKeepPrepping={(draftId) => setPrep({ draftId })} />
       </div>
 
       <div className="space-y-5">
         {/* The recap and opening stay first and read like story, not another dashboard card. */}
-        {hasRecap && lastCompleted && (
-          <section role="region" aria-labelledby="tt-previously-on" className={RECAP_PANEL}>
-            <h2 id="tt-previously-on" className="text-[11px] font-semibold uppercase tracking-[0.18em] text-amber-300/90">
-              Previously on
-            </h2>
-            <div className="space-y-2">
-              <p className="font-serif text-lg font-semibold text-slate-100">{lastCompleted.title}</p>
-              {(lastCompleted.recap ?? '').trim() && (
-                <p className="font-serif text-base leading-relaxed text-slate-100 whitespace-pre-wrap">{lastCompleted.recap}</p>
-              )}
-              {(lastCompleted.looseEnds ?? '').trim() && (
-                <p className="text-sm leading-relaxed text-slate-300 whitespace-pre-wrap">{lastCompleted.looseEnds}</p>
-              )}
-            </div>
-          </section>
-        )}
+        <PreviouslyOn campaign={campaign} onNavigate={onNavigate} />
 
         {/* Populated signals lead; missing categories are gathered into one invitation below. */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 md:gap-5">
-          {openThreads.length > 0 && <section role="region" aria-labelledby="tt-open-threads" className={PANEL}>
-            <h2 id="tt-open-threads" className={PANEL_HEADING}>
+          {plotsInPlay.length > 0 && <section role="region" aria-labelledby="tt-plots-in-play" className={PANEL}>
+            <h2 id="tt-plots-in-play" className={PANEL_HEADING}>
               <Icons.Plot className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-              Open threads
+              Plots in play
             </h2>
             <ul className="space-y-1.5">
-              {openThreads.map((thread) => {
+              {plotsInPlay.map((thread) => {
                 // Pressure (unstructured play): the plot's countdown and its
                 // own move when the party looks away, read straight off the plot.
                 const plot = (campaign.plots ?? []).find((p) => p.id === thread.plotId);
@@ -333,27 +361,13 @@ export const TonightsTable: React.FC<TonightsTableProps> = ({ campaign, onNaviga
 
 
           {!hasStorySignals && (
-            <section aria-labelledby="tt-first-material" className="surface-card rounded-xl p-4 md:p-5 lg:col-span-2">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0">
-                  <h2 id="tt-first-material" className="font-serif text-lg font-semibold text-slate-100">Give the story another thread to follow</h2>
-                  <p className="mt-1 text-sm leading-relaxed text-slate-300">
-                    Create a face in NPCs, a plot in Plots &amp; Arcs, or a clue in Leads &amp; Lore. Party &amp; Characters holds the heroes; starred moments appear here as you play.
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2 sm:flex-shrink-0">
-                  <DraftStarterOffer campaign={campaign} onDraftStarter={onDraftStarter} />
-                  <Button variant="ghost" size="sm" onClick={() => setIsPrepOpen(true)} disabled={isSessionLive}>
-                    Shape tonight's session
-                  </Button>
-                  {onQuickStart && (
-                    <Button variant="ghost" size="sm" onClick={onQuickStart} disabled={isSessionLive}>
-                      Start live
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </section>
+            <StoryInvitation
+              campaign={campaign}
+              isSessionLive={isSessionLive}
+              onDraftStarter={onDraftStarter}
+              onPrep={() => setPrep({})}
+              onQuickStart={onQuickStart}
+            />
           )}
         </div>
 
@@ -381,12 +395,14 @@ export const TonightsTable: React.FC<TonightsTableProps> = ({ campaign, onNaviga
         </section>}
       </div>
 
-      {isPrepOpen && (
+      {prep && (
         <Suspense fallback={null}>
           <SessionPrepWizard
+            key={prep.draftId ?? 'new'}
             campaign={campaign}
+            draftSessionId={prep.draftId}
             onComplete={handleWizardComplete}
-            onClose={() => setIsPrepOpen(false)}
+            onClose={() => setPrep(null)}
             isMockMode={isMockMode}
           />
         </Suspense>

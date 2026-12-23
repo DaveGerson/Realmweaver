@@ -73,7 +73,9 @@ import * as core from '../../services/ai/core';
 import * as dmCoach from '../../services/ai/dmCoach';
 import * as aiService from '../../services/aiService';
 import * as mockService from '../../services/ai/mockService';
-import type { DormantPiece } from '../../utils/dormantMaterial';
+import { collectDormantCandidates, collectUnstagedPeople, type DormantPiece } from '../../utils/dormantMaterial';
+import { createDefaultNpc, createDefaultPlot, createDefaultScene } from '../../utils/entityUtils';
+import type { Campaign, NPC } from '../../types/index';
 
 const MATERIAL: DormantPiece[] = [
   { kind: 'npc', id: 'npc-serah', label: 'Serah Vane', reason: 'Last seen 3 sessions ago' },
@@ -154,6 +156,78 @@ describe('the prompt asks for one complication built from the DM own material', 
     expect(prompt).toContain("Sergeant $& O'Dell");
     expect(prompt).toContain('The $$500 Debt');
     expect(prompt).not.toContain('{{');
+  });
+});
+
+// --- 3b. the record's own words -------------------------------------------
+
+describe('each piece brings what the GM wrote about it', () => {
+  const person = (id: string, name: string, over: Partial<NPC> = {}): NPC => ({ ...createDefaultNpc(), id, name, ...over });
+  const zed = person('zed', 'Zed Marl', {
+    description: "The moneylender who holds the debt on the party's boat.",
+    motivations: 'To own the harbour before the thaw.',
+    secrets: 'She already sold the debt to the Tide Court.',
+  });
+  const aldous = person('aldous', 'King Aldous', { description: 'He wore the salt crown.', lifeStatus: 'dead' });
+  const serah = person('serah', 'Serah Vane', { motivations: 'To find her brother.', lifeStatus: 'missing' });
+  const session = (id: string, at: string, over: object = {}) => ({ id, title: id, status: 'completed', sessionDate: at, plannedSceneIds: [], ...over });
+  const world = {
+    id: 'saltmere', title: 'Saltmere', setting: 'A harbour.', factions: [], locations: [], items: [], articles: [], notes: [],
+    npcs: [zed, aldous, serah],
+    plots: [{ ...createDefaultPlot(), id: 'lamp', title: 'The Dark Lamp', description: 'Somebody puts the light out.' }],
+    adventures: [{ id: 'adv', title: 'Salt', scenes: [{ ...createDefaultScene(), id: 'cellar', title: 'The Cold Cellar', gmNotes: 'The ice hides a door.' }] }],
+    secrets: [{ id: 'key', title: 'The Ashen Key', content: 'The clerk keeps it.', category: 'clue', createdAt: '2026-01-01', linkedEntityIds: ['serah'] }],
+    sessionLogs: [
+      session('s1', '2026-01-01', { structuredNotes: [{ id: 'n1', timestamp: '2026-01-01T20:00:00.000Z', content: 'Serah bargained.', type: 'npc-appearance', taggedEntityIds: ['serah'] }] }),
+      session('s2', '2026-02-01'),
+      session('s3', '2026-03-01', { status: 'planned', plannedNpcIds: ['serah'] }),
+    ],
+  } as unknown as Campaign;
+
+  /** What the model is told when this one is spent. */
+  async function told(piece: DormantPiece): Promise<string> {
+    vi.mocked(core.generateText).mockClear();
+    await dmCoach.generateCallbackComplication({ material: [piece] });
+    return `${sentInstructions()}\n${sentPrompt()}`;
+  }
+  const unstaged = (name: string) => collectUnstagedPeople(world).find(piece => piece.label === name)!;
+
+  it('tells the AI who a person the table has not met is, what they want and what they hide', async () => {
+    const words = await told(unstaged('Zed Marl'));
+    expect(words).toContain("The moneylender who holds the debt on the party's boat.");
+    expect(words).toContain('To own the harbour before the thaw.');
+    expect(words).toContain('She already sold the debt to the Tide Court.');
+    expect(words).toMatch(/GM-only/);
+  });
+
+  it('asks for an introduction only for somebody the table has not met', async () => {
+    const [met] = collectDormantCandidates(world).npc;
+    expect(met.label).toBe('Serah Vane');
+    await told(unstaged('Zed Marl'));
+    expect(sentPrompt()).toMatch(/introduce/i);
+    await told(met);
+    expect(sentPrompt()).not.toMatch(/introduce/i);
+  });
+
+  it('says when somebody is not alive, whether the table met them or not', async () => {
+    expect(await told(unstaged('King Aldous'))).toMatch(/recorded dead/i);
+    expect(await told(collectDormantCandidates(world).npc[0])).toMatch(/recorded missing/i);
+    expect(await told(unstaged('Zed Marl'))).not.toMatch(/recorded (dead|undead|missing|alive)/i);
+  });
+
+  it('brings the words of a met person, a lead, a plot and a scene too', async () => {
+    const pools = collectDormantCandidates(world);
+    expect(await told(pools.npc[0])).toContain('To find her brother.');
+    expect(await told(pools.secret[0])).toContain('The clerk keeps it.');
+    expect(await told(pools.plot[0])).toContain('Somebody puts the light out.');
+    expect(await told(pools.scene[0])).toContain('The ice hides a door.');
+  });
+
+  it('says nothing of notes when the GM wrote only a name', async () => {
+    const bare = { ...world, npcs: [person('nob', 'Nobody Yet')] } as Campaign;
+    await told(collectUnstagedPeople(bare)[0]);
+    expect(sentPrompt()).toContain('Nobody Yet');
+    expect(sentPrompt()).not.toMatch(/GM-only|undefined/);
   });
 });
 

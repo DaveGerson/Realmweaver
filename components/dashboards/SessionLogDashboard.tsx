@@ -7,6 +7,9 @@ import { PageHeader } from '../common/PageHeader';
 import { inputBaseClasses } from '../common/Textarea';
 import { Button } from '../common/Button';
 import { createDefaultSession } from '../../utils/entityUtils';
+import { findLiveSession, preparedSessions } from '../../utils/preparedSessions';
+import { plannedDateWords, sessionDateWords } from '../../utils/sessionDates';
+import { prepNotesPreview } from '../../utils/strongStartFormat';
 // Lazy-loaded — only bundled when the prep wizard is opened
 const SessionPrepWizard = React.lazy(() => import('../dialogs/SessionPrepWizard').then(m => ({ default: m.SessionPrepWizard })));
 import { useRovingTabIndex } from '../../hooks/useRovingTabIndex';
@@ -44,6 +47,69 @@ interface SessionLogDashboardProps {
   isMockMode: boolean;
 }
 
+function PrepNotesLine({ prepNotes, empty, className }: { prepNotes: string; empty: string; className: string }) {
+  return <p className={className}>{prepNotesPreview(prepNotes) || empty}</p>;
+}
+
+interface SessionCardProps {
+  session: SessionLog;
+  adventures: Campaign['adventures'];
+  episode: ReturnType<ReturnType<typeof buildEpisodeLookup>['get']>;
+  onSelect: (id: string) => void;
+  roving: ReturnType<ReturnType<typeof useRovingTabIndex>['getRovingProps']>;
+}
+
+/** How much of a session is written up, as the dot in its card's corner. */
+function CompletenessDot({ session }: { session: SessionLog }) {
+  const pct = sessionCompleteness(session);
+  return <span className={`absolute right-2 top-2 h-1.5 w-1.5 rounded-full ${completenessColor(pct)}`} title={`${pct}% complete`} />;
+}
+
+/** A session still to be played. */
+function PlannedCard({ session, adventures, episode, onSelect, roving }: SessionCardProps) {
+  const day = plannedDateWords(session);
+  return (
+    <button
+      onClick={() => onSelect(session.id)}
+      className="card-parchment group relative w-full space-y-2 rounded-xl border border-white/[0.07] border-l-2 border-l-rose-400/80 p-4 text-left shadow-card transition-all hover:-translate-y-0.5 hover:border-white/[0.12] hover:border-l-rose-300"
+      {...roving}
+    >
+      <CompletenessDot session={session} />
+      <div className="flex items-start justify-between gap-2 pr-4">
+        <span className="font-serif text-[15px] font-medium leading-snug text-rose-100 transition-colors group-hover:text-rose-50">{session.title}</span>
+        {day && <span className="flex-shrink-0 rounded-full bg-white/[0.05] px-2 py-0.5 text-xs tabular-nums text-slate-400 ring-1 ring-inset ring-white/[0.08]">{day}</span>}
+      </div>
+      <PrepNotesLine prepNotes={session.prepNotes} empty="No prep notes yet." className="line-clamp-1 text-xs text-slate-400" />
+      <SessionLogStatusRow session={session} adventures={adventures} episode={episode} kind="planned" />
+    </button>
+  );
+}
+
+/** A session already played. */
+function PastCard({ session, adventures, episode, onSelect, roving }: SessionCardProps) {
+  const day = sessionDateWords(session.sessionDate);
+  return (
+    <button
+      onClick={() => onSelect(session.id)}
+      className="relative w-full space-y-2 rounded-xl border border-white/[0.06] border-l-2 border-l-rose-400/50 bg-slate-900/40 p-4 text-left transition-all hover:border-white/[0.12] hover:border-l-rose-300 hover:bg-slate-900/70"
+      {...roving}
+    >
+      <CompletenessDot session={session} />
+      <div className="flex items-start justify-between gap-2 pr-4">
+        <span className="font-serif text-[15px] leading-snug text-slate-200">{session.title}</span>
+        {day && <span className="flex-shrink-0 text-xs tabular-nums text-slate-500">{day}</span>}
+      </div>
+      {session.recap ? (
+        <p className="line-clamp-2 font-serif text-[13px] italic leading-relaxed text-slate-400">“{session.recap}”</p>
+      ) : (
+        <p className="text-xs italic text-slate-500">No recap recorded.</p>
+      )}
+      <SessionLogStatusRow session={session} adventures={adventures} episode={episode} kind="completed" />
+    </button>
+  );
+}
+
+/** The Session Timeline: the live session, what is planned and what was played. */
 export const SessionLogDashboard: React.FC<SessionLogDashboardProps> = ({
   campaign,
   sessionLogs,
@@ -73,9 +139,11 @@ export const SessionLogDashboard: React.FC<SessionLogDashboardProps> = ({
 
   // The live-session guard must reflect reality regardless of the search term —
   // only the rendered planned/past lists should use the filtered array.
-  const activeSession = sessionLogs.find(s => s.status === 'active');
+  const activeSession = findLiveSession(campaign);
+  const liveDay = sessionDateWords(activeSession?.sessionDate);
   const episodesById = useMemo(() => buildEpisodeLookup(sessionLogs), [sessionLogs]);
-  const plannedSessions = filteredSessionLogs.filter(s => s.status === 'planned').sort((a, b) => safeSessionTime(a.sessionDate) - safeSessionTime(b.sessionDate));
+  // In the order Tonight's Table and the play dialog list them: the next one to play is first.
+  const plannedSessions = preparedSessions(campaign).filter(s => s.status === 'planned' && filteredSessionLogs.some(({ id }) => id === s.id));
   const pastSessions = filteredSessionLogs.filter(s => s.status === 'completed').sort((a, b) => safeSessionTime(b.sessionDate) - safeSessionTime(a.sessionDate));
 
   // N4: each list renders a growing prefix above ~100 sessions (a long-running
@@ -166,9 +234,9 @@ export const SessionLogDashboard: React.FC<SessionLogDashboardProps> = ({
                         Live Now
                     </span>
                     <h2 className="break-words font-display text-[1.75rem] font-semibold leading-tight text-slate-50">{activeSession.title}</h2>
-                    <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-slate-300">{activeSession.prepNotes || "No prep notes yet..."}</p>
+              <PrepNotesLine prepNotes={activeSession.prepNotes} empty="No prep notes yet..." className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-slate-300" />
                     <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-400">
-                        <span className="flex items-center gap-1.5 tabular-nums"><Icons.Calendar className="h-3.5 w-3.5" aria-hidden="true" /> {new Date(activeSession.sessionDate).toLocaleDateString()}</span>
+                {liveDay && <span className="flex items-center gap-1.5 tabular-nums"><Icons.Calendar className="h-3.5 w-3.5" aria-hidden="true" /> {liveDay}</span>}
                         {activeSession.plannedSceneIds.length > 0 && <span className="flex items-center gap-1.5 tabular-nums"><Icons.Scenes className="h-3.5 w-3.5 text-blue-300" aria-hidden="true" /> {activeSession.plannedSceneIds.length} Scenes Planned</span>}
                     </div>
                 </div>
@@ -186,30 +254,16 @@ export const SessionLogDashboard: React.FC<SessionLogDashboardProps> = ({
                     {plannedSessions.length > 0 && <span className="tabular-nums text-slate-500">{plannedSessions.length}</span>}
                 </h3>
                 <div className="space-y-3">
-                    {plannedWindow.visibleItems.map((session, index) => {
-                        const pct = sessionCompleteness(session);
-                        return (
-                            <button
-                                key={session.id}
-                                onClick={() => onSelectSessionLog(session.id)}
-                                className="card-parchment group relative w-full space-y-2 rounded-xl border border-white/[0.07] border-l-2 border-l-rose-400/80 p-4 text-left shadow-card transition-all hover:-translate-y-0.5 hover:border-white/[0.12] hover:border-l-rose-300"
-                                {...getPlannedRovingProps(index)}
-                            >
-                                <span className={`absolute right-2 top-2 h-1.5 w-1.5 rounded-full ${completenessColor(pct)}`} title={`${pct}% complete`} />
-                                <div className="flex items-start justify-between gap-2 pr-4">
-                                    <span className="font-serif text-[15px] font-medium leading-snug text-rose-100 transition-colors group-hover:text-rose-50">{session.title}</span>
-                                    <span className="flex-shrink-0 rounded-full bg-white/[0.05] px-2 py-0.5 text-xs tabular-nums text-slate-400 ring-1 ring-inset ring-white/[0.08]">{new Date(session.sessionDate).toLocaleDateString()}</span>
-                                </div>
-                                <p className="line-clamp-1 text-xs text-slate-400">{session.prepNotes || 'No prep notes yet.'}</p>
-                                <SessionLogStatusRow
-                                    session={session}
-                                    adventures={campaign.adventures}
-                                    episode={episodesById.get(session.id)}
-                                    kind="planned"
-                                />
-                            </button>
-                        );
-                    })}
+              {plannedWindow.visibleItems.map((session, index) => (
+                <PlannedCard
+                  key={session.id}
+                  session={session}
+                  adventures={campaign.adventures}
+                  episode={episodesById.get(session.id)}
+                  onSelect={onSelectSessionLog}
+                  roving={getPlannedRovingProps(index)}
+                />
+              ))}
                     {plannedSessions.length === 0 && (
                         searchTerm ? (
                             <p className="py-2 text-sm italic text-slate-400">No planned sessions match "{searchTerm}".</p>
@@ -245,34 +299,16 @@ export const SessionLogDashboard: React.FC<SessionLogDashboardProps> = ({
                     {pastSessions.length > 0 && <span className="tabular-nums text-slate-500">{pastSessions.length}</span>}
                 </h3>
                 <div className="space-y-3">
-                    {pastWindow.visibleItems.map((session, index) => {
-                        const pct = sessionCompleteness(session);
-                        return (
-                            <button
-                                key={session.id}
-                                onClick={() => onSelectSessionLog(session.id)}
-                                className="relative w-full space-y-2 rounded-xl border border-white/[0.06] border-l-2 border-l-rose-400/50 bg-slate-900/40 p-4 text-left transition-all hover:border-white/[0.12] hover:border-l-rose-300 hover:bg-slate-900/70"
-                                {...getPastRovingProps(index)}
-                            >
-                                <span className={`absolute right-2 top-2 h-1.5 w-1.5 rounded-full ${completenessColor(pct)}`} title={`${pct}% complete`} />
-                                <div className="flex items-start justify-between gap-2 pr-4">
-                                    <span className="font-serif text-[15px] leading-snug text-slate-200">{session.title}</span>
-                                    <span className="flex-shrink-0 text-xs tabular-nums text-slate-500">{new Date(session.sessionDate).toLocaleDateString()}</span>
-                                </div>
-                                {session.recap ? (
-                                    <p className="line-clamp-2 font-serif text-[13px] italic leading-relaxed text-slate-400">“{session.recap}”</p>
-                                ) : (
-                                    <p className="text-xs italic text-slate-500">No recap recorded.</p>
-                                )}
-                                <SessionLogStatusRow
-                                    session={session}
-                                    adventures={campaign.adventures}
-                                    episode={episodesById.get(session.id)}
-                                    kind="completed"
-                                />
-                            </button>
-                        );
-                    })}
+              {pastWindow.visibleItems.map((session, index) => (
+                <PastCard
+                  key={session.id}
+                  session={session}
+                  adventures={campaign.adventures}
+                  episode={episodesById.get(session.id)}
+                  onSelect={onSelectSessionLog}
+                  roving={getPastRovingProps(index)}
+                />
+              ))}
                     {pastSessions.length === 0 && (
                         <p className="py-2 text-sm italic text-slate-400">
                             {searchTerm ? `No completed sessions match "${searchTerm}".` : 'Nothing played yet — every session you finish gathers here.'}

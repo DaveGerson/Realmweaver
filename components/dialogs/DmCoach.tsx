@@ -15,6 +15,10 @@ import { campaignService } from '../../services/campaignService';
 import { logNpcQuote, selectRecentQuoteLines } from '../views/session/ActiveScenePanel';
 import { CancelRequestButton } from './CancelRequestButton';
 import { CheckInPanel } from './DmCoachCheckIn';
+import {
+  KeepButton, KeepNotice, tableResult, useKeepResult, type CoachKeeping, type CoachResult, type KeepState,
+} from './DmCoachKeep';
+import { firstWords } from './keepAsNote';
 import { useCoachGeneration } from './useCoachGeneration';
 import { useRoleplayChat, type AskNpc, type RoleplayMessage } from './useRoleplayChat';
 import { resolveSceneById } from '../../utils/storyDerivations';
@@ -92,18 +96,17 @@ interface DmCoachProps {
   /** IDs of NPCs in the currently active scene, used to group the NPC selector. */
   activeSceneNpcIds?: string[];
   onClose: () => void;
-  /**
-   * Returns whether the note actually landed in a live session's log —
-   * campaignService.addAutoEvent no-ops without an active session, and the
-   * send buttons below only show their sent-confirmation on `true`.
-   */
+  /** Adds a line to the live session's log. Returns whether it landed: it does not once the session has ended. */
   onSendToNotes?: (content: string) => boolean;
+  /** Keeps a result as a Campaign Note when no session is live. Returns whether it was saved. */
+  onSaveAsNote?: (title: string, content: string) => boolean;
   onResultGenerated?: (content: string) => void;
   isMockMode: boolean;
   onNavigate?: (entityType: QuickCardEntityType, entityId: string) => void;
 }
 
-export const DmCoach: React.FC<DmCoachProps> = ({ campaign, activeContext, activeLocationName, activeSceneNpcIds, onClose, onSendToNotes, onResultGenerated, isMockMode, onNavigate }) => {
+/** The coach beside the campaign: words to read aloud, ideas, tables, an NPC to talk to, and questions for the players. */
+export const DmCoach: React.FC<DmCoachProps> = ({ campaign, activeContext, activeLocationName, activeSceneNpcIds, onClose, onSendToNotes, onSaveAsNote, onResultGenerated, isMockMode, onNavigate }) => {
     const [activeTool, setActiveTool] = useState<CoachTool>('narrate');
     // Roadmap X9: prompt drafts (and the @-mention ids parsed from them) are
     // kept per tool, so switching Narrate → Table → Narrate restores what the
@@ -123,8 +126,11 @@ export const DmCoach: React.FC<DmCoachProps> = ({ campaign, activeContext, activ
         });
     }, [activeTool]);
   const [useLiteModel, setUseLiteModel] = useState(false);
-  const generation = useCoachGeneration<string | RollableTable>();
+  const generation = useCoachGeneration<CoachAnswer>();
   const roleplay = useRoleplayChat(campaign.npcs, (...asked) => askNpcInCampaign(campaign, isMockMode, ...asked));
+  const keeping: CoachKeeping = { isLive: Boolean(campaign.activeSessionId), log: onSendToNotes, saveNote: onSaveAsNote };
+  // Held here so that a look at another tool does not forget what was kept.
+  const keptConversation = useKeepResult(keeping, conversationResult(roleplay.npc, roleplay.messages));
   const roleplayInputRef = useRef<HTMLInputElement>(null);
     // The roleplay panel's own scroller (the whole panel scrolls on a phone)
     // and its conversation list (scrolls on its own from md up).
@@ -228,8 +234,11 @@ export const DmCoach: React.FC<DmCoachProps> = ({ campaign, activeContext, activ
       return;
     }
     const campaignContext = coachContext(campaign, activeContext, mentionedEntityIds);
-    const made = await generation.generate(signal => currentTool!.action(prompt, campaignContext, useLiteModel, isMockMode, signal));
-    if (made) onResultGenerated?.(typeof made === 'string' ? made : `[Table] ${made.title}`);
+    const answer = await generation.generate(async signal => ({
+      asked: prompt,
+      made: await currentTool!.action(prompt, campaignContext, useLiteModel, isMockMode, signal),
+    }));
+    if (answer?.made) onResultGenerated?.(typeof answer.made === 'string' ? answer.made : `[Table] ${answer.made.title}`);
   };
 
   const handleSwitchTool = (tool: CoachTool) => {
@@ -257,11 +266,6 @@ export const DmCoach: React.FC<DmCoachProps> = ({ campaign, activeContext, activ
     }
   };
 
-  const handleSendConversationToNotes = () => {
-    if (!onSendToNotes || roleplay.messages.length === 0 || !roleplay.npc) return;
-    onSendToNotes(conversationNotes(roleplay.npc.name, roleplay.messages));
-  };
-
     return (
         <aside
             ref={asideRef}
@@ -285,15 +289,15 @@ export const DmCoach: React.FC<DmCoachProps> = ({ campaign, activeContext, activ
                     <span className="hidden h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-amber-400/10 text-amber-300 ring-1 ring-inset ring-amber-400/25 sm:flex" aria-hidden="true">
                         <Icons.Coach className="h-[18px] w-[18px]" />
                     </span>
-                    <h2 className="truncate font-display text-xl font-semibold text-slate-50 sm:text-2xl">Session Weaver</h2>
+          <h2 className="truncate font-display text-xl font-semibold text-slate-50 sm:text-2xl">DM Coach</h2>
                 </div>
                 <div className="flex flex-shrink-0 items-center gap-2">
                     {activeTool !== 'roleplay' && (
                         <Switch
                             checked={useLiteModel}
                             onChange={setUseLiteModel}
-                            label="Low-Latency"
-                            title="Answer faster with the lighter model"
+              label="Faster answers"
+              title="Quicker, simpler answers."
                         />
                     )}
                     <Button variant="icon" onClick={onClose} aria-label="Close DM Coach">
@@ -355,7 +359,7 @@ export const DmCoach: React.FC<DmCoachProps> = ({ campaign, activeContext, activ
           error={roleplay.error}
           onClearError={roleplay.dismissError}
           onClear={roleplay.clear}
-          onSendToNotes={onSendToNotes ? handleSendConversationToNotes : undefined}
+          kept={keptConversation}
           onLogLine={handleLogRoleplayLine}
           scrollerRef={roleplayScrollerRef}
           conversationRef={conversationRef}
@@ -405,11 +409,7 @@ export const DmCoach: React.FC<DmCoachProps> = ({ campaign, activeContext, activ
 
           {generation.result && (
             <div className="mt-6" key={generation.result.id}>
-              {typeof generation.result.value === 'string' ? (
-                <TextResultDisplay text={generation.result.value} onSendToNotes={onSendToNotes} toolLabel={currentTool.title} onNavigate={onNavigate} />
-              ) : (
-                <RollableTableDisplay table={generation.result.value} onSendToNotes={onSendToNotes} />
-              )}
+              <CoachAnswerDisplay answer={generation.result.value} keeping={keeping} toolLabel={currentTool.title} onNavigate={onNavigate} />
             </div>
           )}
                 </div>
@@ -445,7 +445,20 @@ function askNpcInCampaign(campaign: Campaign, isMockMode: boolean, ...[npc, befo
   return generateNpcRoleplay(buildNpcRoleplayContext(npc, faction), before, line, isMockMode, campaignContext, signal);
 }
 
-/** The conversation as one session note. */
+/** What the coach made, and what it was asked for. */
+interface CoachAnswer {
+  asked: string;
+  made: string | RollableTable;
+}
+
+/** The conversation as the session log and as a note hold it. Nothing before anyone has spoken. */
+function conversationResult(npc: NPC | undefined, messages: RoleplayMessage[]): CoachResult | null {
+  if (!npc || messages.length === 0) return null;
+  const content = conversationNotes(npc.name, messages);
+  return { title: `Roleplay: ${npc.name}`, content, logLine: content };
+}
+
+/** The conversation as text. */
 function conversationNotes(npcName: string, messages: RoleplayMessage[]): string {
   const lines = messages.map((message) => {
     if (message.role === 'user') return `Player: ${message.text}`;
@@ -597,7 +610,8 @@ interface RoleplayPanelProps {
     error: string | null;
     onClearError: () => void;
     onClear: () => void;
-    onSendToNotes?: () => void;
+  /** Keeping the conversation in the session log or as a note. */
+  kept: KeepState;
     onLogLine: (message: RoleplayMessage) => void;
     /** The panel's own scroller (it scrolls as a whole on a phone). */
     scrollerRef: React.RefObject<HTMLDivElement | null>;
@@ -635,7 +649,7 @@ const RoleplayPanel: React.FC<RoleplayPanelProps> = ({
     error,
     onClearError,
     onClear,
-    onSendToNotes,
+  kept,
     onLogLine,
     scrollerRef,
     conversationRef,
@@ -827,20 +841,10 @@ const RoleplayPanel: React.FC<RoleplayPanelProps> = ({
                         >
                             Clear
                         </Button>
-                        {onSendToNotes && (
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={onSendToNotes}
-                                className="gap-1 px-2 py-1 text-xs text-slate-400 hover:text-amber-200"
-                                title="Send conversation to session notes"
-                            >
-                                <Icons.FileText className="mr-1 h-3.5 w-3.5" />
-                                Send to Notes
-                            </Button>
-                        )}
+            <KeepButton state={kept} className="px-2 py-1" />
                     </div>
                 )}
+        <KeepNotice state={kept} className="text-right" />
                 <div className="flex items-center gap-2">
                     <input
             ref={inputRef}
@@ -874,10 +878,18 @@ const RoleplayPanel: React.FC<RoleplayPanelProps> = ({
 /** Result actions — their own row above the text, never floated over it. */
 const resultActionClasses = 'h-9 w-9 flex-shrink-0 rounded-lg p-0 text-slate-400 hover:bg-white/[0.07] hover:text-slate-100';
 
-const TextResultDisplay = ({ text, onSendToNotes, toolLabel, onNavigate }: { text: string; onSendToNotes?: (content: string) => boolean; toolLabel?: string; onNavigate?: (entityType: QuickCardEntityType, entityId: string) => void }) => {
-    const [hasCopied, setHasCopied] = useState(false);
-    const [hasSent, setHasSent] = useState(false);
-    const [sendNotice, setSendNotice] = useState<string | null>(null);
+interface TextResultProps {
+  text: string;
+  keeping: CoachKeeping;
+  /** What a note of it is called. */
+  title: string;
+  toolLabel: string;
+  onNavigate?: (entityType: QuickCardEntityType, entityId: string) => void;
+}
+
+const TextResultDisplay: React.FC<TextResultProps> = ({ text, keeping, title, toolLabel, onNavigate }) => {
+  const [hasCopied, setHasCopied] = useState(false);
+  const kept = useKeepResult(keeping, { title, content: text, logLine: `[${toolLabel}] ${text}` });
 
     const handleCopyToClipboard = () => {
         if (!navigator.clipboard?.writeText) return;
@@ -889,36 +901,12 @@ const TextResultDisplay = ({ text, onSendToNotes, toolLabel, onNavigate }: { tex
             .catch(() => { /* copy failed silently; no success state shown */ });
     };
 
-    const handleSendToNotes = () => {
-        if (!onSendToNotes) return;
-        const prefix = toolLabel ? `[${toolLabel}] ` : '[Coach] ';
-        // The write no-ops without a live session — never show the sent
-        // checkmark for a note that went nowhere.
-        if (!onSendToNotes(prefix + text)) {
-            setSendNotice('No live session — start a session to log notes.');
-            return;
-        }
-        setSendNotice(null);
-        setHasSent(true);
-        setTimeout(() => setHasSent(false), 2000);
-    };
-
     return (
         <div className="surface-inset rounded-xl p-4">
             <div className="mb-2.5 flex items-center justify-between gap-2">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-amber-300/90">{toolLabel ?? 'Result'}</p>
-                <div className="flex gap-1">
-                    {onSendToNotes && (
-                        <Button
-                            variant="icon"
-                            onClick={handleSendToNotes}
-                            className={resultActionClasses}
-                            aria-label="Send to session notes"
-                            title="Send to session notes"
-                        >
-                            {hasSent ? <Icons.Check className="h-4 w-4 text-emerald-300" /> : <Icons.FileText className="h-4 w-4" />}
-                        </Button>
-                    )}
+        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-amber-300/90">{toolLabel}</p>
+        <div className="flex items-center gap-1">
+          <KeepButton state={kept} />
                     <Button
                         variant="icon"
                         onClick={handleCopyToClipboard}
@@ -937,17 +925,14 @@ const TextResultDisplay = ({ text, onSendToNotes, toolLabel, onNavigate }: { tex
             ) : (
                 <p className="whitespace-pre-wrap font-serif text-[15px] leading-relaxed text-slate-100">{text}</p>
             )}
-            {sendNotice && (
-                <p role="status" className="mt-3 text-xs text-amber-200">{sendNotice}</p>
-            )}
+      <KeepNotice state={kept} className="mt-3" />
         </div>
     );
 };
 
-const RollableTableDisplay = ({ table, onSendToNotes }: { table: RollableTable; onSendToNotes?: (content: string) => boolean }) => {
+const RollableTableDisplay: React.FC<{ table: RollableTable; keeping: CoachKeeping }> = ({ table, keeping }) => {
     const [rollResult, setRollResult] = useState<{ roll: number; result: string } | null>(null);
-    const [hasSent, setHasSent] = useState(false);
-    const [sendNotice, setSendNotice] = useState<string | null>(null);
+  const kept = useKeepResult(keeping, tableResult(table));
 
     const handleRoll = () => {
         const die = table.dieType.toLowerCase();
@@ -996,38 +981,15 @@ const RollableTableDisplay = ({ table, onSendToNotes }: { table: RollableTable; 
                     ))}
                 </tbody>
             </table>
-            <div className="flex gap-2 pt-1">
+      <div className="flex flex-wrap gap-2 pt-1">
                 {/* Secondary: Generate above is the one gilded action in this panel. */}
                 <Button onClick={handleRoll} variant="secondary" className="flex-1">
                     <Icons.Dice className="mr-2 h-4 w-4" />
                     Roll on Table
                 </Button>
-                {onSendToNotes && (
-                    <Button
-                        variant="secondary"
-                        onClick={() => {
-                            const tableText = `[Table] ${table.title} (${table.dieType}): ${table.entries.map(e => `${e.range}. ${e.result}`).join('; ')}`;
-                            // The write no-ops without a live session — never
-                            // show the sent checkmark for a note that went
-                            // nowhere.
-                            if (!onSendToNotes(tableText)) {
-                                setSendNotice('No live session — start a session to log notes.');
-                                return;
-                            }
-                            setSendNotice(null);
-                            setHasSent(true);
-                            setTimeout(() => setHasSent(false), 2000);
-                        }}
-                        title="Send to session notes"
-                        aria-label="Send table to session notes"
-                    >
-                        {hasSent ? <Icons.Check className="h-4 w-4 text-emerald-300" /> : <Icons.FileText className="h-4 w-4" />}
-                    </Button>
-                )}
+        <KeepButton state={kept} />
             </div>
-            {sendNotice && (
-                <p role="status" className="text-xs text-amber-200">{sendNotice}</p>
-            )}
+      <KeepNotice state={kept} />
             {rollResult && (
                 <div className="animate-fade-in rounded-xl border border-amber-300/40 bg-amber-400/[0.08] p-3.5 text-center">
                     <p className="text-sm text-slate-300">You rolled a <span className="mx-1 font-mono text-2xl font-semibold tabular-nums text-amber-100">{rollResult.roll}</span></p>
@@ -1038,6 +1000,11 @@ const RollableTableDisplay = ({ table, onSendToNotes }: { table: RollableTable; 
     );
 };
 
+/** What the coach made, as text or as a table to roll on. */
+function CoachAnswerDisplay({ answer: { asked, made }, ...rest }: { answer: CoachAnswer } & Pick<TextResultProps, 'keeping' | 'toolLabel' | 'onNavigate'>) {
+  if (typeof made !== 'string') return <RollableTableDisplay table={made} keeping={rest.keeping} />;
+  return <TextResultDisplay text={made} title={firstWords(asked)} {...rest} />;
+}
 
 const ActiveToolIcon = ({ tool }: { tool: { icon: React.ElementType } }) => {
     const Icon = tool.icon;

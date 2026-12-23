@@ -8,7 +8,8 @@ import { campaignService } from '@/services/campaignService';
 
 import { ContentWrapper } from '@/components/layout/ContentWrapper';
 import { SessionRunner } from '@/components/views/SessionRunner';
-import { SceneGenerator } from '@/components/generators/SceneGenerator';
+import { CombatPage } from '@/components/views/session/CombatPage';
+import { NewScenePage } from '@/components/generators/NewScenePage';
 import { NpcDashboard } from '@/components/dashboards/NpcDashboard';
 import { LocationDashboard } from '@/components/dashboards/LocationDashboard';
 import { FactionDashboard } from '@/components/dashboards/FactionDashboard';
@@ -32,15 +33,21 @@ import { NoteEditor } from '@/components/editors/NoteEditor';
 import { NoteDashboard } from '@/components/dashboards/NoteDashboard';
 import { CampaignSettingEditor } from '@/components/editors/CampaignSettingEditor';
 import { CombatTracker } from '@/components/tools/CombatTracker';
-import { PlannedFightBar } from '@/components/tools/PlannedFightBar';
-import { resolveSceneById } from '@/utils/storyDerivations';
 import { SecretsTracker } from '@/components/tools/SecretsTracker';
 import type { StoryEntityChoice } from '@/components/editors/StoryProfileEditor';
 import { LoadingState } from '@/components/common/LoadingState';
 import { TonightsTable } from '@/components/views/TonightsTable';
+import { createDefaultScene } from '@/utils/entityUtils';
+import { findLiveSession } from '@/utils/preparedSessions';
 
-// Lazy-loaded RelationshipGraph — pulls in D3
-const RelationshipGraph = React.lazy(() => import('@/components/visualizers/RelationshipGraph').then(m => ({ default: m.RelationshipGraph })));
+// Lazy-loaded: pulls in D3
+const WorldGraphView = React.lazy(() => import('@/components/visualizers/WorldGraphView').then(m => ({ default: m.WorldGraphView })));
+
+/** The live session, only when the campaign names it: that is the one a fight or a lead learned here is saved to. */
+function sessionSavedTo(campaign: Campaign) {
+  const live = findLiveSession(campaign);
+  return live?.id === campaign.activeSessionId ? live : undefined;
+}
 
 export interface ViewRouterProps {
   campaign: Campaign;
@@ -66,6 +73,8 @@ export interface ViewRouterProps {
   selectedPlayerCharacter: NonNullable<Campaign['playerCharacters']>[number] | null;
   selectedPlot: NonNullable<Campaign['plots']>[number] | null;
   selectedNote: NonNullable<Campaign['notes']>[number] | null;
+  /** The lead Leads & Lore opens: one asked for by name from a search, a link or a pin. */
+  askedLead?: { id: string } | null;
 
   // Callbacks
   onEndSession: () => void;
@@ -93,6 +102,8 @@ export interface ViewRouterProps {
   /** The NPC list shows creature records only. */
   bestiaryOnly?: boolean;
   onSetBestiaryOnly?: (value: boolean) => void;
+  /** Opens the wizard where the GM's own adventure text goes. */
+  onBringInText?: () => void;
   onImportPC: (file: File) => Promise<string>;
   onAddToast: (message: string, variant?: 'success' | 'error' | 'info') => void;
 }
@@ -137,6 +148,7 @@ export const ViewRouter: React.FC<ViewRouterProps> = ({
   selectedPlayerCharacter,
   selectedPlot,
   selectedNote,
+  askedLead,
   onEndSession,
   onOpenCoach,
   onNavigate,
@@ -159,6 +171,7 @@ export const ViewRouter: React.FC<ViewRouterProps> = ({
   onDraftStarter,
   bestiaryOnly,
   onSetBestiaryOnly,
+  onBringInText,
   onImportPC,
   onAddToast,
 }) => {
@@ -178,6 +191,15 @@ export const ViewRouter: React.FC<ViewRouterProps> = ({
     setPendingSceneId(null);
     onNavigate('scene', pendingSceneId);
   }, [pendingSceneId, campaign, onNavigate]);
+
+  /**
+   * A new scene at the end of an adventure, on its own page, for words the GM already has. Words typed before it opens
+   * go to its GM notes: a pasted scene holds what the players must not hear, and the read-aloud text is read to them.
+   */
+  const writeScene = (adventureId: string, words = '') => {
+    setPendingSceneId(campaignService.createScene(adventureId, { ...createDefaultScene(), gmNotes: words }));
+    if (words.trim()) onAddToast('What you typed is in GM Notes.', 'info');
+  };
 
   // Session Runner takes priority when active
   if (activeView === 'session-runner' && campaign.activeSessionId) {
@@ -206,21 +228,19 @@ export const ViewRouter: React.FC<ViewRouterProps> = ({
   // Render Generators
   if (activeGenerator === 'scene' && selectedAdventure) {
     return (
-      <ContentWrapper title="Create New Scene" eyebrow={selectedAdventure.title} icon="Scenes">
-        <SceneGenerator
-          campaign={campaign}
-          allNpcs={campaign.npcs}
-          allLocations={campaign.locations}
-          onSceneCreated={(s) => {
-            const sceneId = campaignService.createScene(selectedAdventure.id, s);
-            onAddToast(`Added “${s.title || 'New scene'}” to ${selectedAdventure.title}.`, 'success');
-            setPendingSceneId(sceneId);
-          }}
-          isMockMode={isMockMode}
-          isOfficialSetting={isOfficialSetting}
-          campaignContext={campaignContext}
-        />
-      </ContentWrapper>
+      <NewScenePage
+        campaign={campaign}
+        adventure={selectedAdventure}
+        onWrite={(words) => writeScene(selectedAdventure.id, words)}
+        onSceneCreated={(s) => {
+          const sceneId = campaignService.createScene(selectedAdventure.id, s);
+          onAddToast(`Added “${s.title || 'New scene'}” to ${selectedAdventure.title}.`, 'success');
+          setPendingSceneId(sceneId);
+        }}
+        isMockMode={isMockMode}
+        isOfficialSetting={isOfficialSetting}
+        campaignContext={campaignContext}
+      />
     );
   }
 
@@ -306,6 +326,7 @@ export const ViewRouter: React.FC<ViewRouterProps> = ({
         onNavigate={onNavigate}
         isMockMode={isMockMode}
         campaignContext={campaignContext}
+        onWriteScene={writeScene}
       />
     );
   }
@@ -404,6 +425,8 @@ export const ViewRouter: React.FC<ViewRouterProps> = ({
           onSetActiveView('adventures');
           onSetSelectedAdventureId(id);
         }}
+        onAddToast={onAddToast}
+        onBringInText={onBringInText}
         isMockMode={isMockMode}
         isOfficialSetting={isOfficialSetting}
         campaignContext={campaignContext}
@@ -501,6 +524,7 @@ export const ViewRouter: React.FC<ViewRouterProps> = ({
           onSetSelectedNoteId(newId);
         }}
         onSelectNote={onSetSelectedNoteId}
+        onNavigate={onNavigate}
       />
     );
   }
@@ -600,29 +624,14 @@ export const ViewRouter: React.FC<ViewRouterProps> = ({
   }
 
   if (activeView === 'combat') {
-    const encounter = campaign.activeEncounter || { id: 'default', round: 1, turnIndex: 0, combatants: [] };
-    // The scene being played, as in the Session Runner: its prepared fight is offered here too.
-    const liveScene = campaign.activeSceneId ? resolveSceneById(campaign, campaign.activeSceneId)?.scene : undefined;
-    const liveSession = campaign.sessionLogs.find(log => log.id === campaign.activeSessionId && log.status === 'active');
-    const placeId = liveSession?.stage?.locationId ?? liveScene?.locationId;
-    return (
-      <>
-        {liveScene?.encounter && (
-          <PlannedFightBar
-            plan={liveScene.encounter}
-            encounter={encounter}
-            npcs={campaign.npcs}
-            zones={campaign.locations.find(location => location.id === placeId)?.zones}
-            onUpdate={campaignService.updateEncounter}
-          />
-        )}
-        <CombatTracker
-          encounter={encounter}
-          onUpdate={campaignService.updateEncounter}
-          campaignNpcs={campaign.npcs}
-          campaignPcs={campaign.playerCharacters || []}
-        />
-      </>
+    const liveSession = sessionSavedTo(campaign);
+    return liveSession ? <CombatPage campaign={campaign} sessionLog={liveSession} /> : (
+      <CombatTracker
+        encounter={campaign.activeEncounter || { id: 'default', round: 1, turnIndex: 0, combatants: [] }}
+        onUpdate={campaignService.updateEncounter}
+        campaignNpcs={campaign.npcs}
+        campaignPcs={campaign.playerCharacters || []}
+      />
     );
   }
 
@@ -630,7 +639,7 @@ export const ViewRouter: React.FC<ViewRouterProps> = ({
     return (
       <ContentWrapper title="World Graph" eyebrow="World" icon="WorldGraph" fill>
         <Suspense fallback={<LoadingState size="panel" label="Drawing the World Graph…" />}>
-          <RelationshipGraph campaign={campaign} onNodeSelect={handleGraphNodeSelect} />
+          <WorldGraphView campaign={campaign} onNodeSelect={handleGraphNodeSelect} />
         </Suspense>
       </ContentWrapper>
     );
@@ -638,10 +647,17 @@ export const ViewRouter: React.FC<ViewRouterProps> = ({
 
   if (activeView === 'secrets') {
     // A lead ticked here mid-session lands in tonight's log; otherwise in the "Outside a session" log.
-    const liveSession = campaign.sessionLogs.find(log => log.id === campaign.activeSessionId && log.status === 'active');
+    const liveSession = sessionSavedTo(campaign);
     return (
       <ContentWrapper title="Leads & Lore" eyebrow="Prepared leads" icon="Lock">
-        <SecretsTracker campaign={campaign} activeSessionId={liveSession?.id} isMockMode={isMockMode} variant="page" />
+        <SecretsTracker
+          campaign={campaign}
+          activeSessionId={liveSession?.id}
+          isMockMode={isMockMode}
+          variant="page"
+          openLead={askedLead}
+          onNavigate={onNavigate}
+        />
       </ContentWrapper>
     );
   }

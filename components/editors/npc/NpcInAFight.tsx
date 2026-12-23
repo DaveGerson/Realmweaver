@@ -55,7 +55,7 @@ const FightStatSummary: React.FC<{
       {sentence && <p className="rw-body">{sentence}</p>}
       {view && view.abilities.length > 0 && (
         <p className="rw-body">
-          {view.abilities.map((ability) => `${ability.name} ${ability.score} (${ability.modifier})`).join(', ')}.
+          {view.abilities.map((ability) => `${ability.name} ${ability.score} (${ability.modifier}${ability.save ? `, save ${ability.save}` : ''})`).join(', ')}.
         </p>
       )}
       {view &&

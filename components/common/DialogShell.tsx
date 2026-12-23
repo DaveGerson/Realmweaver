@@ -227,7 +227,8 @@ function useKeyboardSpace(
   }, [backdrop, enabled, bannerHeight]);
 }
 
-function trapModalTab(e: React.KeyboardEvent<HTMLDivElement>, dialog: HTMLElement | null): void {
+/** Keeps Tab inside `dialog`: past its last control comes its first, and the other way round. */
+export function trapModalTab(e: React.KeyboardEvent, dialog: HTMLElement | null): void {
   if (!dialog) return;
   const allFocusable: HTMLElement[] = Array.from(
     dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTORS),

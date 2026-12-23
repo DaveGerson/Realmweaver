@@ -159,7 +159,7 @@ describe('Header responsive tool overflow', () => {
 
     // Inline clutter is removed from the < 640px bar until More workspace options opens.
     expect(screen.queryByRole('button', { name: /Check campaign continuity/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Toggle Session Weaver/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /DM Coach/ })).toBeNull();
     // Mock Mode remains the first switch on the page for workspace E2Es.
     expect(screen.getByRole('switch', { name: 'Mock Mode' })).toBeTruthy();
 
@@ -173,7 +173,7 @@ describe('Header responsive tool overflow', () => {
     expect(screen.queryByRole('menu', { name: 'Workspace options' })).toBeNull();
 
     fireEvent.click(moreTrigger);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Toggle Session Weaver' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /DM Coach/ }));
     expect(openCoach).toHaveBeenCalledTimes(1);
 
     fireEvent.click(moreTrigger);

@@ -5,6 +5,7 @@
  * on a line turns that one line into its field (`components/editors/record/`).
  *
  * Where each field of the record is on the page:
+ *   portraitUrl     the picture, with "Add a portrait" under it
  *   name            the title            aliases         "Also known as…", under the name
  *   description     the first sentence   exampleQuote    the quote, set large
  *   voiceNotes      "How they sound."
@@ -23,17 +24,16 @@ import type { NPC, Faction, PlayerCharacter, Campaign } from '../../types/index'
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { TextButton, type PageLight } from '../common/page';
 import { readPageAtmosphere } from '../../utils/pageAtmosphere';
-import { safePortraitUrl } from '../../utils/portraitUrl';
 import { buildEntityContext } from '../../utils/entityUtils';
 import type { QuickCardEntityType } from '../common/EntityQuickCard';
 import { ClassicNpcEditor } from './ClassicNpcEditor';
 import { NpcInAFight } from './npc/NpcInAFight';
+import { NpcPortrait } from './npc/NpcPortrait';
 import { NpcTies } from './npc/NpcTies';
 import { RecordAliases } from './record/RecordAliases';
 import { RecordFoot, type AskAiLine } from './record/RecordFoot';
 import { RecordHistory } from './record/RecordHistory';
 import { RecordPage } from './record/RecordPage';
-import { RecordPlate } from './record/RecordPlate';
 import { RecordPutBackScope } from './record/RecordPutBack';
 import { RecordSecret } from './record/RecordSecret';
 import { RecordReworkScope, RecordTextLine, type ReworkScope } from './record/RecordTextLine';
@@ -79,7 +79,7 @@ const AI_LINES: readonly AskAiLine[] = [
 ];
 
 /**
- * The line over the name: "A person", or "A creature" for a creature record (the fight build's `kind: 'creature'`, set
+ * The line over the name: "A person", or "A creature" for a creature record (`kind: 'creature'`, set
  * on the classic stat tab: an unnamed monster kept as setting content; this page reads the stored mark and never
  * edits it), and the faction it belongs to.
  */
@@ -141,27 +141,17 @@ const IllustratedNpcEditor: React.FC<NpcLayoutProps> = ({
   };
 
   const faction = factions.find((f) => f.id === form.factionId);
-  const name = form.name || 'Unnamed NPC';
-  const portraitSrc = safePortraitUrl(form.portraitUrl);
-  const portraitImage = portraitSrc ? { src: portraitSrc, alt: `${name} portrait` } : undefined;
 
   return (
     <RecordReworkScope value={reworkScope}>
       <RecordPutBackScope resetOn={npc.id}>
         <RecordPage
-        kind="person"
-        light={light}
-        mood={atmosphere.pageMood ?? 'paper'}
-        weather={atmosphere.pageWeather}
-        still={still}
-        picture={
-          <RecordPlate
-            kind="person"
-            name={form.name}
-            drawing={atmosphere.plateDrawing}
-            image={portraitImage}
-          />
-        }
+          kind="person"
+          light={light}
+          mood={atmosphere.pageMood ?? 'paper'}
+          weather={atmosphere.pageWeather}
+          still={still}
+          picture={<NpcPortrait draft={draft} drawing={atmosphere.plateDrawing} isDraftPreview={isDraftPreview} />}
         ties={
           <NpcTies
             draft={draft}

@@ -103,14 +103,14 @@ const campaign = {
 
 type OnUpdate = (id: string, updates: Partial<SessionLog>) => void;
 
-function renderEditor() {
+function renderEditor(world: Campaign = campaign) {
   const onUpdate = vi.fn<OnUpdate>();
   render(
     <ConfirmDialogProvider>
       <ToastProvider>
         <SessionLogEditor
           log={log}
-          campaign={campaign}
+          campaign={world}
           onUpdate={onUpdate}
           onDelete={vi.fn()}
           isMockMode={true}
@@ -161,7 +161,7 @@ describe('SessionLogEditor — Make this canon (post-hoc)', () => {
     expect(h.addAutoEvent).not.toHaveBeenCalled();
     const notes = lastWrittenNotes(onUpdate);
     expect(notes).toHaveLength(3);
-    expect(notes[2]).toEqual(expect.objectContaining({ type: 'npc-created', content: 'NPC created: Borin', taggedEntityIds: [] }));
+    expect(notes[2]).toEqual(expect.objectContaining({ type: 'npc-created', content: 'NPC created: Borin', taggedEntityIds: ['new-npc-id'] }));
     expect(notes[2].id).toBeTruthy();
 
     // The picker closes after a successful save.
@@ -175,7 +175,7 @@ describe('SessionLogEditor — Make this canon (post-hoc)', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'New Location' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(h.createLocation).toHaveBeenCalledTimes(1);
-    expect(lastWrittenNotes(onUpdate).at(-1)).toEqual(expect.objectContaining({ type: 'entity-created', content: 'Location created: Borin' }));
+    expect(lastWrittenNotes(onUpdate).at(-1)).toEqual(expect.objectContaining({ type: 'entity-created', content: 'Location created: Borin', taggedEntityIds: ['new-loc-id'] }));
     // The promotion note is an auto entry: it is NOT itself offered for promotion.
     expect(screen.getAllByRole('button', { name: 'Make this canon' })).toHaveLength(1);
 
@@ -183,7 +183,7 @@ describe('SessionLogEditor — Make this canon (post-hoc)', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'New Item' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(h.createItem).toHaveBeenCalledTimes(1);
-    expect(lastWrittenNotes(onUpdate).at(-1)).toEqual(expect.objectContaining({ type: 'entity-created', content: 'Item created: Borin' }));
+    expect(lastWrittenNotes(onUpdate).at(-1)).toEqual(expect.objectContaining({ type: 'entity-created', content: 'Item created: Borin', taggedEntityIds: ['new-item-id'] }));
 
     openPicker();
     fireEvent.click(screen.getByRole('radio', { name: 'New Note' }));
@@ -191,10 +191,18 @@ describe('SessionLogEditor — Make this canon (post-hoc)', () => {
     expect(h.createNote).toHaveBeenCalledTimes(1);
     expect(h.createNote.mock.calls[0][0]).toEqual({ title: 'Borin', content: MANUAL_NOTE_CONTENT, tags: ['Canon'] });
     const finalNotes = lastWrittenNotes(onUpdate);
-    expect(finalNotes.at(-1)).toEqual(expect.objectContaining({ type: 'entity-created', content: 'Note created: Borin' }));
+    expect(finalNotes.at(-1)).toEqual(expect.objectContaining({ type: 'entity-created', content: 'Note created: Borin', taggedEntityIds: ['new-note-id'] }));
     // Three promotions on top of the two original notes — nothing overwritten.
     expect(finalNotes).toHaveLength(5);
     expect(h.addAutoEvent).not.toHaveBeenCalled();
+  });
+
+  it('offers a note once: what it was made into takes the place of the button', () => {
+    renderEditor({ ...campaign, npcs: [{ id: 'new-npc-id', name: 'Borin', history: [] }] } as unknown as Campaign);
+    openPicker();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('Made canon: Borin')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Make this canon' })).toBeNull();
   });
 
   it('Cancel is a no-op', () => {

@@ -197,7 +197,10 @@ beforeEach(() => {
     mutators().forEach(m => m.mockClear());
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear(); // the wizard remembers Lazy prep here
+});
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
@@ -265,6 +268,7 @@ describe('SessionPrepWizard — the Leads for tonight step narrows to tonight', 
         expect(screen.queryByText(SECRET_SPENT)).toBeNull();
 
         cleanup();
+    localStorage.clear();
 
         openSecretsCheck(baseCampaign);
         expect(screen.queryByText(SECRET_SPENT)).toBeNull();

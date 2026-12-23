@@ -1,17 +1,13 @@
 /**
  * RecordPlate: the picture at the head of a record's page.
  *
- * How to use it: `<RecordPlate kind="person" name={npc.name} />` or `kind="place"`.
+ * How to use it: `<RecordPlate kind="person" name={npc.name} />` or `kind="place"`, with the
+ * record's own picture as `image` when it has one (a portrait, a place's first view).
  *
- * What it does. There are no pictures yet (the art style is the owner's to settle), so it
- * draws a placeholder and says so in its caption: a person's initial in an oval (the shared
- * `Plate`), or, for a place, a bare headland under a ruled sky. On a wide page it is the framed
+ * What it does. With no picture it draws a placeholder and says so in its caption: a person's
+ * initial in an oval (the shared `Plate`), or, for a place, the drawing its GM chose
+ * (`plateDrawing`), else a bare headland under a ruled sky. On a wide page it is the framed
  * plate with its caption; on a narrow one it is a band across the top, as at the table.
- *
- * The shared `Plate` has four place drawings (a harbour, a cellar, a lighthouse, a beehive)
- * and which one suits a place is a choice the DM makes and a record does not yet hold. Until a
- * record has a picture field, every place gets the same plain drawing, drawn here; it belongs
- * in `components/common/page/plateDrawings.tsx` beside the others.
  */
 import React from 'react';
 import { Plate } from '@/components/common/page';
@@ -26,7 +22,7 @@ interface RecordPlateProps {
   /** Optional plate drawing facet (`'harbour' | 'cellar' | 'lighthouse' | 'beehive'`). */
   drawing?: PlacePlateDrawing;
   /** Optional real image (e.g. a 1:1 D&D Beyond / Workbench portrait or location plate). */
-  image?: { src: string; alt: string } | null;
+  image?: { src: string; alt: string; onError?: () => void } | null;
   /** Optional caption when rendering a real image. */
   caption?: React.ReactNode;
 }

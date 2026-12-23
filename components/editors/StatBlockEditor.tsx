@@ -5,13 +5,17 @@ import { LEGACY_MAX_HP_KEYS, readStatBlock } from '../../utils/statBlock5e/readS
 import { readStatBlock as readOlderStatBlock } from '../../utils/mechanicsReaders';
 import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
-import { inputBaseClasses, textareaBaseClasses } from '../common/Textarea';
+import { textareaBaseClasses } from '../common/Textarea';
 import { fieldLabelClasses } from '../common/fieldStyles';
 import { useAiRequest } from '../../hooks/useAiRequest';
 import { LocalDraftFieldCommitContext, useDebouncedFieldCommit } from '../../hooks/useDebouncedFieldCommit';
 import { campaignService } from '../../services/campaignService';
 import { generateNpcTactics } from '../../services/aiService';
 import { createBlankStatBlock, upgradeLegacyStatBlock } from '../../utils/npcCombatStats';
+import { TACTICS_LABELS } from './npc/statBlock';
+import { ChallengeRatingBox, ratingEdit } from './statBlock/ChallengeRatingBox';
+import { LegendarySection } from './statBlock/LegendarySection';
+import { NumberField } from './statBlock/NumberField';
 import { StatBlockFeaturesEditor } from './statBlock/StatBlockFeaturesEditor';
 import { StatBlockIdentityAndDefenses } from './statBlock/StatBlockIdentityAndDefenses';
 
@@ -46,21 +50,6 @@ const BRIEF_OPTIONAL = [
   'moraleStyle',
   'personalAgenda',
 ] as const;
-const BRIEF_LABELS: Record<(typeof BRIEF_REQUIRED)[number] | (typeof BRIEF_OPTIONAL)[number], string> = {
-  wants: 'Wants',
-  opening: 'Opening',
-  targets: 'Targets',
-  signature: 'Signature',
-  breaksWhen: 'Breaks when',
-  protects: 'Protects',
-  whenBloodied: 'When bloodied',
-  talks: 'Talks',
-  combatRole: 'Role in a fight',
-  positioning: 'Where it stands',
-  actionLoop: 'Usual turn',
-  moraleStyle: 'Morale',
-  personalAgenda: 'Personal agenda',
-};
 const NOTE_FIELDS = [
   ['voice', 'Voice'],
   ['manner', 'Manner'],
@@ -71,8 +60,7 @@ const NOTE_LIMIT = 600;
 const LINES_LIMIT = 12;
 const REGIONAL_LIMIT = 2000;
 
-type BriefKey = keyof typeof BRIEF_LABELS;
-type LegendaryCount = 'uses' | 'usesInLair' | 'resistance' | 'resistanceInLair';
+type BriefKey = keyof typeof TACTICS_LABELS;
 /** One GM edit: it sets one field to what was typed, so it can be put on any block the record holds. */
 type Edit = (next: StatBlock5e) => void;
 
@@ -110,56 +98,6 @@ function withEdits(block: StatBlock5e, edits: Iterable<Edit>): StatBlock5e {
   for (const edit of edits) edit(next);
   return promoteTableSyncSource(next);
 }
-
-/** A whole-number box that keeps what the GM is typing; a blank or invalid entry changes nothing unless `optional`. */
-const NumberField: React.FC<{
-  id: string;
-  label: string;
-  value: number | undefined;
-  low: number;
-  high: number;
-  optional?: boolean;
-  disabled?: boolean;
-  onValue: (value: number | undefined) => void;
-}> = ({ id, label, value, low, high, optional = false, disabled, onValue }) => {
-  const shown = value === undefined ? '' : String(value);
-  const [text, setText] = useState(shown);
-  useEffect(() => {
-    // The record changed under the box (an undo, another tab): show it.
-    setText((prev) => {
-      const parsed = prev.trim() === '' ? undefined : Number(prev);
-      return parsed === value ? prev : shown;
-    });
-  }, [value, shown]);
-  return (
-    <div>
-      <label htmlFor={id} className={fieldLabelClasses}>
-        {label}
-      </label>
-      <input
-        id={id}
-        type="number"
-        inputMode="numeric"
-        min={low}
-        max={high}
-        step={1}
-        value={text}
-        disabled={disabled}
-        onChange={(e) => {
-          const next = e.target.value;
-          setText(next);
-          if (next.trim() === '') {
-            if (optional) onValue(undefined);
-            return;
-          }
-          const number = Number(next);
-          if (Number.isInteger(number) && number >= low && number <= high) onValue(number);
-        }}
-        className={`${inputBaseClasses} mt-1 w-full px-3 py-1.5 font-mono text-sm`}
-      />
-    </div>
-  );
-};
 
 const TextBox: React.FC<{
   id: string;
@@ -370,15 +308,6 @@ function noteEdit(key: keyof RoleplayNotes, value: string | string[]): Edit {
   };
 }
 
-/** An edit of one legendary count; a blank count is one the block does not state. */
-function countEdit(key: LegendaryCount, value: number | undefined): Edit {
-  return (next) => {
-    if (!next.legendary) return;
-    if (value === undefined) delete next.legendary[key];
-    else next.legendary[key] = value;
-  };
-}
-
 /** An edit of the lair's regional effects. */
 function regionalEdit(value: string): Edit {
   return (next) => {
@@ -491,19 +420,22 @@ function useStatBlockDraft(npc: NPC, onUpdate: StatBlockEditorProps['onUpdate'])
   return { block, change, flush, land, replace };
 }
 
-/** The block's numbers: its type line, AC and HP (editable), CR, speed and ability scores. */
+/** The block's numbers: its type line, AC, HP and CR (editable), speed and ability scores. */
 function StatNumbers({ block, prefix, change }: { block: StatBlock5e; prefix: string; change: Change }) {
   const speed = speedText(block.speed);
   const typeLine = [[block.size, block.creatureType].filter(Boolean).join(' '), block.alignment]
     .filter(Boolean)
     .join(', ');
   const abilityRows = ABILITIES.filter((key) => block.abilities?.[key] !== undefined);
-  const onAc = (value: number | undefined) => {
-    if (value !== undefined) change('ac.value', (next) => void (next.ac = { ...(next.ac ?? {}), value }));
-  };
-  const onHp = (value: number | undefined) => {
-    if (value !== undefined) change('hp.average', (next) => void (next.hp = { ...(next.hp ?? {}), average: value }));
-  };
+  // Neither box saves a blank. Nothing comes back only when a creature had no number and the GM left one it cannot have.
+  const onAc = (value: number | undefined) => change('ac.value', (next) => {
+    if (value === undefined) delete next.ac;
+    else next.ac = { ...(next.ac ?? {}), value };
+  });
+  const onHp = (value: number | undefined) => change('hp.average', (next) => {
+    if (value === undefined) delete next.hp;
+    else next.hp = { ...(next.hp ?? {}), average: value };
+  });
   return (
     <>
       {typeLine && <p className="text-xs italic capitalize text-slate-300">{typeLine}</p>}
@@ -516,10 +448,7 @@ function StatNumbers({ block, prefix, change }: { block: StatBlock5e; prefix: st
           <NumberField id={fieldIdOf(prefix, 'hp')} label="HP" value={block.hp?.average} low={0} high={100000} onValue={onHp} />
           {block.hp?.formula && <p className="mt-1 text-[11px] text-slate-400">{block.hp.formula}</p>}
         </div>
-        <div className="rounded-lg border border-white/[0.06] bg-white/[0.025] px-3 py-2">
-          <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">CR</span>
-          <span className="mt-0.5 block font-mono text-sm font-semibold text-amber-200">{block.cr ?? '—'}</span>
-        </div>
+        <ChallengeRatingBox id={fieldIdOf(prefix, 'cr')} value={block.cr} onRating={(cr) => change('cr', ratingEdit(cr))} />
         <div className="rounded-lg border border-white/[0.06] bg-white/[0.025] px-3 py-2">
           <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Speed</span>
           <span className="mt-0.5 block text-xs font-medium text-slate-200">{speed ?? '—'}</span>
@@ -541,38 +470,6 @@ function StatNumbers({ block, prefix, change }: { block: StatBlock5e; prefix: st
         </div>
       )}
     </>
-  );
-}
-
-const LEGENDARY_COUNTS = [
-  ['uses', 'Legendary action uses'],
-  ['usesInLair', 'Uses in lair'],
-  ['resistance', 'Legendary resistance'],
-  ['resistanceInLair', 'Resistance in lair'],
-] as const;
-
-/** The legendary section the 2024 way: the counts the block states (blank when it states none) and its actions. */
-function LegendarySection({ block, prefix, change }: { block: StatBlock5e; prefix: string; change: Change }) {
-  if (!block.legendary) return null;
-  return (
-    <div className="space-y-3 border-t border-white/[0.06] pt-3">
-      <h4 className="text-[11px] font-semibold uppercase tracking-wider text-amber-200/90">Legendary</h4>
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        {LEGENDARY_COUNTS.map(([key, label]) => (
-          <NumberField
-            key={key}
-            id={fieldIdOf(prefix, key)}
-            label={label}
-            value={block.legendary?.[key]}
-            low={0}
-            high={10}
-            optional
-            onValue={(value) => change(`legendary.${key}`, countEdit(key, value))}
-          />
-        ))}
-      </div>
-      <FeatureList title="Legendary Actions" features={block.legendary.actions} />
-    </div>
   );
 }
 
@@ -728,7 +625,7 @@ function TacticsBriefSection({ brief, prefix, change, button, error }: TacticsBr
           <TextBox
             key={key}
             id={fieldIdOf(prefix, `brief-${key}`)}
-            label={BRIEF_LABELS[key]}
+            label={TACTICS_LABELS[key]}
             value={brief?.[key] ?? ''}
             limit={BRIEF_LIMIT}
             onValue={(value) => change(`tactics.${key}`, briefEdit(key, value))}
@@ -887,7 +784,7 @@ export function StatBlockEditor({ npc, campaign, onUpdate, isPreview = false, is
       <FeatureList title="Actions" features={block.actions} />
       <FeatureList title="Bonus Actions" features={block.bonusActions} />
       <FeatureList title="Reactions" features={block.reactions} />
-      <LegendarySection block={block} prefix={prefix} change={change} />
+      <LegendarySection key={npc.id} block={block} prefix={prefix} change={change} disabled={isPreview} />
       <LairSection block={block} prefix={prefix} change={change} />
       <UnparsedEntries entries={block.unparsed} />
       <TacticsBriefSection brief={block.tactics} prefix={prefix} change={change} button={button} error={briefError} />

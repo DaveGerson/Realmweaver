@@ -11,8 +11,10 @@
 import type { Campaign, SessionLog, SessionLogEntry, Scene, Secret, Adventure, PlayerCharacter } from '../types/index';
 import { getMatchingEngine } from '../services/linking/engineRegistry';
 import type { EntityCandidate } from '../services/linking/matchingEngine';
-import { stageEventKind } from './stageEvents';
+import { listOf, stageEventKind } from './stageEvents';
 import { unlearnedSecrets } from './partyKnowledge';
+import { entryKind } from './sessionFacts';
+import { plotMark } from './sessionPlots';
 import { secretScope, type SecretScope, type NamedSecretTarget, secretLinkId } from './secretLinks';
 
 // ---------------------------------------------------------------------------
@@ -177,7 +179,7 @@ function sortSessionsByDate(sessions: SessionLog[]): SessionLog[] {
  * campaign array's own order. `planned` sessions are excluded: they have not
  * happened yet.
  */
-export function getPlayedSessionsInOrder(campaign: Campaign): SessionLog[] {
+export function getPlayedSessionsInOrder(campaign: Pick<Campaign, 'sessionLogs'>): SessionLog[] {
   const played = (campaign.sessionLogs ?? []).filter(
     (s) => s.status === 'completed' || s.status === 'active'
   );
@@ -195,18 +197,18 @@ export function getLastCompletedSession(campaign: Campaign): SessionLog | null {
   return ordered[ordered.length - 1];
 }
 
+/**
+ * The newest `completed` session with a recap to read, or null. One ended without a recap does not
+ * hide the one before it. What is still open is `stillOpen` (`sessionFacts.ts`).
+ */
+export function getLastRecappedSession(campaign: Campaign): SessionLog | null {
+  const told = (campaign.sessionLogs ?? []).filter((s) => s.status === 'completed' && s.recap?.trim());
+  return sortSessionsByDate(told).at(-1) ?? null;
+}
+
 /** Finds a scene by id across every adventure in the campaign. */
 function findSceneById(campaign: Campaign, sceneId: string): Scene | undefined {
   return resolveSceneById(campaign, sceneId)?.scene;
-}
-
-// Stage entries carry a specific kind even when an NPC
-// and location share a bare ID. Ordinary GM tags remain untyped.
-function appearanceKind(note: SessionLogEntry): 'npc' | 'location' | undefined {
-  if (note.type === 'npc-appearance') return 'npc';
-  const event = stageEventKind(note);
-  if (event === 'move') return 'location';
-  if (event === 'enter') return 'npc';
 }
 
 /**
@@ -217,9 +219,9 @@ function appearanceKind(note: SessionLogEntry): 'npc' | 'location' | undefined {
  */
 export function getSessionAppearanceIds(campaign: Campaign, session: SessionLog): Set<string> {
   if (session.status !== 'active' && session.status !== 'completed') return new Set();
-  const ids = (session.structuredNotes ?? [])
-    .filter(note => appearanceKind(note) === 'npc')
-    .flatMap(note => (note.taggedEntityIds ?? []));
+  const ids = listOf(session.structuredNotes)
+    .filter(note => entryKind(note) === 'npc')
+    .flatMap(note => listOf(note.taggedEntityIds));
   if (!ids.length) return new Set();
   const roster = new Set((campaign.npcs ?? []).map(n => n.id));
   return new Set(ids.filter(id => roster.has(id)));
@@ -228,23 +230,27 @@ export function getSessionAppearanceIds(campaign: Campaign, session: SessionLog)
 type AddSessionRef = (id: string, type?: string) => void;
 
 function addLoggedReferences(session: SessionLog, add: AddSessionRef) {
-  for (const note of (session.structuredNotes ?? [])) {
-    if (note.type === 'discovery-withdrawn') continue;
-    const kind = appearanceKind(note);
-    if (note.type === 'scene-transition' && !kind) continue;
-    for (const id of (note.taggedEntityIds ?? [])) add(id, kind);
+  for (const note of listOf(session.structuredNotes)) {
+    if (note?.type === 'discovery-withdrawn') continue;
+    // Stage entries carry a specific kind even when an NPC and location share a bare ID.
+    // Ordinary GM tags remain untyped.
+    const kind = entryKind(note);
+    if (note?.type === 'scene-transition' && !kind) continue;
+    for (const id of listOf(note?.taggedEntityIds)) add(id, kind);
   }
   for (const id of Object.keys(session.plotProgressions ?? {})) add(id, 'plot');
 }
 
 function addPlannedReferences(campaign: Campaign, session: SessionLog, add: AddSessionRef) {
-  for (const id of (session.plannedNpcIds ?? [])) add(id, 'npc');
-  for (const id of (session.plannedLocationIds ?? [])) add(id, 'location');
-  for (const id of (session.relatedPlotIds ?? [])) add(id, 'plot');
-  for (const sceneId of (session.plannedSceneIds ?? [])) {
+  for (const id of listOf(session.plannedNpcIds)) add(id, 'npc');
+  for (const id of listOf(session.plannedLocationIds)) add(id, 'location');
+  for (const id of listOf(session.relatedPlotIds)) add(id, 'plot');
+  // The lists above say who and where the planned scenes show (utils/sessionRoster.ts); a session
+  // without them shows its scenes as written.
+  for (const sceneId of listOf(session.plannedSceneIds)) {
     const scene = findSceneById(campaign, sceneId);
-    for (const id of (scene?.npcIds ?? [])) add(id, 'npc');
-    if (scene?.locationId) add(scene.locationId, 'location');
+    if (!session.plannedNpcIds) for (const id of listOf(scene?.npcIds)) add(id, 'npc');
+    if (!session.plannedLocationIds && scene?.locationId) add(scene.locationId, 'location');
   }
 }
 
@@ -312,9 +318,8 @@ export function deriveNpcLastAppearances(campaign: Campaign): NpcLastAppearance[
 
 /**
  * One entry per **active** plot, stalest first (`sessionsStale` descending,
- * then title ascending). A session moves a thread only when its
- * `plotProgressions` entry for that plot reads `'advanced'`; `'stalled'` and
- * `'unchanged'` do not count, and neither does `relatedPlotIds` on its own.
+ * then title ascending). A session moves a thread only when the GM marked it
+ * `'advanced'` (`plotMark`); a link on its own does not count.
  */
 export function derivePlotThreadAges(campaign: Campaign): PlotThreadAge[] {
   const playedSessions = getPlayedSessionsInOrder(campaign);
@@ -330,8 +335,7 @@ export function derivePlotThreadAges(campaign: Campaign): PlotThreadAge[] {
 
   const results: PlotThreadAge[] = activePlots.map((plot) => {
     for (let i = total - 1; i >= 0; i--) {
-      const progressions = playedSessions[i].plotProgressions ?? {};
-      if (progressions[plot.id] === 'advanced') {
+      if (plotMark(playedSessions[i], plot.id) === 'advanced') {
         const sessionsSinceAdvanced = total - 1 - i;
         return {
           plotId: plot.id,
@@ -483,7 +487,18 @@ function spotlightNameForms(fullName: string): string[] {
   return forms;
 }
 
-type SpotlightCharacter = { id: string; name: string };
+type SpotlightCharacter = { id: string; name: string; playerName?: string };
+
+/**
+ * Every form that means this character: their own name, then their player's, since a GM writes down either. A form
+ * another character bears stays that character's, so a player called Sam never blurs a character called Sam.
+ */
+function spotlightForms({ id, name, playerName = '' }: SpotlightCharacter, characters: SpotlightCharacter[]): string[] {
+  const borne = new Set(
+    characters.filter(other => other.id !== id).flatMap(other => spotlightNameForms(other.name)).map(form => form.toLowerCase()),
+  );
+  return [...spotlightNameForms(name), ...spotlightNameForms(playerName).filter(form => !borne.has(form.toLowerCase()))];
+}
 
 /** Stable party-wide arrays let the shared matching engine reuse its compiled index. */
 const spotlightCandidateCache = new Map<string, EntityCandidate[]>();
@@ -492,9 +507,9 @@ function spotlightCandidates(characters: SpotlightCharacter[]): EntityCandidate[
   const key = JSON.stringify(characters);
   let cached = spotlightCandidateCache.get(key);
   if (!cached) {
-    cached = characters.flatMap(({ id, name }) => {
-      const [full, ...aliases] = spotlightNameForms(name);
-      return full ? [{ id, name: full, type: 'player-character', aliases }] : [];
+    cached = characters.flatMap(character => {
+      const [full, ...aliases] = spotlightForms(character, characters);
+      return full ? [{ id: character.id, name: full, type: 'player-character', aliases }] : [];
     });
     if (spotlightCandidateCache.size >= 256) spotlightCandidateCache.clear();
     spotlightCandidateCache.set(key, cached);
@@ -531,25 +546,26 @@ function pcDisplayName(pc: PlayerCharacter): string {
   return pc.characterSocial?.characterName?.trim() || '';
 }
 
-// Automatic NPC and location entries cannot establish that a player
-// character with the same ID or first name had a moment.
-function isStageOrNpcEntry(note: SessionLogEntry): boolean {
-  return note.type === 'npc-created' || note.type === 'npc-appearance' || !!stageEventKind(note);
+// Automatic NPC and location entries cannot establish that a player character with the same ID or
+// first name had a moment, and the end of a fight names everyone who was in it.
+function isNobodysMoment(note: SessionLogEntry): boolean {
+  return note.type === 'npc-created' || note.type === 'npc-appearance' || note.type === 'combat' || !!stageEventKind(note);
 }
 
 /**
  * How many running-log entries in `session` put each player character in the
- * spotlight (named in the text, or tagged by id). Every PC gets a key, so a
+ * spotlight (named in the text, themselves or their player, or tagged by id). Every PC gets a key, so a
  * zero reads as "hasn't had a moment tonight" rather than as absence.
  */
 export function countPcSpotlightInSession(campaign: Campaign, session: SessionLog): Map<string, number> {
   const counts = new Map<string, number>();
   const pcs = campaign.playerCharacters ?? [];
   for (const pc of pcs) counts.set(pc.id, 0);
-  const characters = pcs.map(pc => ({ id: pc.id, name: pcDisplayName(pc) })).filter(pc => pc.name);
-  for (const note of (session.structuredNotes ?? [])) {
-    if (isStageOrNpcEntry(note)) continue;
-    const tagged = new Set((note.taggedEntityIds ?? []));
+  const characters = pcs.map(pc => ({ id: pc.id, name: pcDisplayName(pc), playerName: pc.playerName?.trim() }));
+  for (const note of listOf(session.structuredNotes)) {
+    if (!note || isNobodysMoment(note)) continue;
+    // A scene's place can share an id with a character.
+    const tagged = new Set(entryKind(note) ? [] : listOf(note.taggedEntityIds));
     const inferred = confidentlyMentionedIds(note.content ?? '', characters);
     for (const pc of pcs) {
       if (tagged.has(pc.id) || inferred.has(pc.id)) {

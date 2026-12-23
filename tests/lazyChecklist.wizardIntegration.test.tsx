@@ -140,7 +140,10 @@ beforeEach(() => {
   h.goLive.mockClear();
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear(); // the wizard remembers Lazy prep here
+});
 
 // ── 1 & 2. collapsed by default, all eight rows on open ──────────────────────
 

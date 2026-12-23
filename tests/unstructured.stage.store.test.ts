@@ -25,7 +25,14 @@
 
 import { describe, it, expect, beforeAll } from 'vitest';
 import { setupTestEnvironment, type CreateCampaignStoreFn } from './helpers/testStoreFactory';
-import type { AdventureForBatchAdd } from '../types/index';
+import type { AdventureForBatchAdd, Campaign, SessionLog, SessionLogEntry } from '../types/index';
+import { buildCampaignContext } from '../services/contextBuilder';
+import { createDefaultNpc } from '../utils/entityUtils';
+import { countPcSpotlightInSession } from '../utils/storyDerivations';
+import { expectedTonight } from '../utils/sessionRoster';
+import { layeredMap } from '../utils/mapLayers';
+import { sessionsNaming } from '../components/common/textMentions';
+import type { PlacePicture } from '../types/index';
 
 setupTestEnvironment();
 
@@ -103,6 +110,16 @@ function liveSession(service: ReturnType<CreateCampaignStoreFn>, over: Partial<P
 }
 
 describe('The Stage — live where/who/what on the active session', () => {
+  it('logs one move when the place the party stands in is saved as a location', () => {
+    const { service, activeSession } = setup();
+    liveSession(service);
+    service.setStageLocation(null, 'a rope ferry');
+    const ferry = service.createLocation({ name: 'a rope ferry', description: '', secrets: '', subLocationIds: [], history: [] });
+    service.setStageLocation(ferry);
+    expect(activeSession().stage?.locationId).toBe(ferry);
+    expect(activeSession().structuredNotes!.filter(note => note.content.startsWith('Moved to: '))).toHaveLength(1);
+  });
+
     it('starts empty on a freeform session and puts the party somewhere with one call, logging the move', () => {
         const { service, activeSession, tavernId } = setup();
         liveSession(service);
@@ -179,6 +196,245 @@ describe('The Stage — live where/who/what on the active session', () => {
     });
 });
 
+describe('bringIntoScene: someone made up at the table goes in one way', () => {
+  const made = (activeSession: () => { structuredNotes: SessionLogEntry[] }) =>
+    activeSession().structuredNotes.filter(note => note.type === 'npc-created');
+  const castOf = (campaign: () => Campaign, sceneId: string) =>
+    campaign().adventures.flatMap(adventure => adventure.scenes).find(one => one.id === sceneId)!.npcIds;
+
+  it('joins the scene on now, in any adventure, and the Stage, in one step said once', () => {
+    const { service, campaign, activeSession, gundrenId, sceneIdsB } = setup();
+    liveSession(service, { plannedSceneIds: sceneIdsB });
+    let steps = 0;
+    const stop = service.subscribe(() => { steps += 1; });
+    service.bringIntoScene(gundrenId);
+    stop();
+    expect(steps).toBe(1);
+    expect(castOf(campaign, sceneIdsB[0])).toContain(gundrenId);
+    expect(activeSession().stage?.npcIds).toEqual([gundrenId]);
+    expect(activeSession().plannedNpcIds).toBeUndefined();
+    expect(made(activeSession)).toMatchObject([{ content: 'NPC created: Gundren Mott', taggedEntityIds: [gundrenId] }]);
+    expect(activeSession().structuredNotes.filter(note => note.content === 'Gundren Mott enters the scene')).toHaveLength(1);
+  });
+
+  it('counts them in tonight, and in a later session planned with the same scene', () => {
+    const { service, campaign, activeSession, serahId, gundrenId, sceneIdsA } = setup();
+    const planned = { plannedSceneIds: [sceneIdsA[0]], plannedNpcIds: [gundrenId], plannedLocationIds: [] };
+    liveSession(service, planned);
+    const nextId = service.createSessionLog({ ...activeSession(), ...planned, title: 'Session 2', status: 'planned', structuredNotes: [] });
+    service.bringIntoScene(serahId);
+    expect(activeSession().plannedNpcIds).toEqual([gundrenId, serahId]);
+    // As when the GM edits the scene's cast.
+    const next = campaign().sessionLogs.find(log => log.id === nextId)!;
+    expect(next.plannedNpcIds).toEqual([gundrenId, serahId]);
+  });
+
+  it('with no scene on, writes the line and puts them on the Stage', () => {
+    const { service, campaign, activeSession, serahId } = setup();
+    liveSession(service);
+    const adventures = campaign().adventures;
+    service.bringIntoScene(serahId);
+    expect(activeSession().stage?.npcIds).toEqual([serahId]);
+    expect(made(activeSession)).toHaveLength(1);
+    expect(campaign().adventures).toEqual(adventures);
+  });
+
+  it('does nothing for an unknown person or with no session on', () => {
+    const { service, campaign, activeSession, serahId } = setup();
+    service.bringIntoScene(serahId);
+    expect(campaign().sessionLogs).toHaveLength(0);
+    liveSession(service);
+    service.bringIntoScene('ghost');
+    expect(activeSession().stage?.npcIds ?? []).toEqual([]);
+    expect(made(activeSession)).toEqual([]);
+  });
+
+  it('taken off the Stage in another scene or in none, someone made up tonight leaves the one they were made in', () => {
+    const { service, campaign, activeSession, serahId, gundrenId, sceneIdsA } = setup();
+    liveSession(service, { plannedSceneIds: sceneIdsA });
+    service.bringIntoScene(serahId);
+    service.enterScene(sceneIdsA[1]);
+    service.addNpcToStage(serahId);
+    service.removeNpcFromStage(serahId);
+    expect(castOf(campaign, sceneIdsA[0])).toEqual([gundrenId]);
+    service.leaveScene({ complete: false });
+    service.bringIntoScene(serahId);
+    service.removeNpcFromStage(serahId);
+    expect(activeSession().stage?.npcIds).toEqual([]);
+    expect(campaign().adventures.flatMap(adventure => adventure.scenes).filter(one => one.npcIds.includes(serahId))).toHaveLength(1);
+  });
+
+  it.each([[true, 'a list of people'], [false, 'no list']])('takes them off next week too, and keeps a scene the GM wrote them into (%s: %s)', listed => {
+    const { service, campaign, activeSession, serahId, gundrenId, advA, sceneIdsA } = setup();
+    const planned = { plannedSceneIds: sceneIdsA, ...(listed && { plannedNpcIds: [gundrenId], plannedLocationIds: [] }) };
+    const sessionId = liveSession(service, planned);
+    const nextId = service.createSessionLog({
+      ...activeSession(), plannedSceneIds: [sceneIdsA[0]], plannedNpcIds: [gundrenId], title: 'Session 2', status: 'planned', structuredNotes: [],
+    });
+    const lastId = service.createSessionLog({
+      ...activeSession(), ...planned, plannedNpcIds: [gundrenId], title: 'Session 3', status: 'planned', structuredNotes: [],
+    });
+    service.bringIntoScene(serahId);
+    service.updateScene(advA, sceneIdsA[1], { npcIds: [serahId] });
+    service.leaveScene({ complete: false });
+    service.removeNpcFromStage(serahId);
+    const log = (id: string) => campaign().sessionLogs.find(one => one.id === id)!;
+    expect(castOf(campaign, sceneIdsA[0])).toEqual([gundrenId]);
+    expect(castOf(campaign, sceneIdsA[1])).toEqual([serahId]);
+    expect(log(nextId).plannedNpcIds).toEqual([gundrenId]);
+    expect(expectedTonight(campaign(), log(nextId)).npcIds).toEqual([]);
+    // The other scene still has her, tonight and in the session that plans it.
+    expect(log(lastId).plannedNpcIds).toEqual([gundrenId, serahId]);
+    expect(log(sessionId).plannedNpcIds).toEqual(listed ? [gundrenId, serahId] : undefined);
+  });
+
+  it('knows the scene after the GM renames it', () => {
+    const { service, campaign, gundrenId, advA, sceneIdsA } = setup();
+    liveSession(service, { plannedSceneIds: sceneIdsA });
+    const oonaId = service.createNpc({ ...createDefaultNpc(), name: 'Oona Fell' });
+    service.bringIntoScene(oonaId);
+    service.updateScene(advA, sceneIdsA[0], { title: 'A quieter night' });
+    service.leaveScene({ complete: false });
+    service.removeNpcFromStage(oonaId);
+    expect(castOf(campaign, sceneIdsA[0])).toEqual([gundrenId]);
+  });
+
+  it('taken off the Stage, someone made up tonight leaves the scene, and its written cast stays', () => {
+    const { service, campaign, activeSession, serahId, gundrenId, sceneIdsA } = setup();
+    liveSession(service, { plannedSceneIds: sceneIdsA });
+    service.bringIntoScene(serahId);
+    service.addNpcToStage(gundrenId);
+    service.removeNpcFromStage(serahId);
+    service.removeNpcFromStage(gundrenId);
+    expect(activeSession().stage?.npcIds).toEqual([]);
+    expect(castOf(campaign, sceneIdsA[0])).toEqual([gundrenId]);
+  });
+});
+
+describe('The Stage’s entries name what they are about: whom and where the party was shown', () => {
+    it('"enters" and "leaves" carry the NPC’s id, "Moved to" the Location’s; a typed place and the other entries carry none', () => {
+        const { service, activeSession, tavernId, serahId } = setup();
+        liveSession(service);
+        service.setStageLocation(tavernId);
+        service.addNpcToStage(serahId);
+        service.removeNpcFromStage(serahId);
+        service.setStageLocation(null, 'a nameless roadside shrine');
+        service.setStageFocus('Haggling over passage north');
+
+        const tagsByContent = Object.fromEntries(activeSession().structuredNotes.map(n => [n.content, n.taggedEntityIds]));
+        expect(tagsByContent).toEqual({
+            'Session started: "Session 1"': [],
+            'Moved to: The Gull and Gallows': [tavernId],
+            'Serah Vane enters the scene': [serahId],
+            'Serah Vane leaves the scene': [serahId],
+            'Moved to: a nameless roadside shrine': [],
+            'Now: Haggling over passage north': [],
+        });
+    });
+
+    it('a save from before they carried ids loads, reads and saves back as it was', async () => {
+        // A live session as an older save holds it: the Stage at the tavern with Gundren,
+        // and entries that name nobody, Serah's coming and going among them; one hand-edited, with
+        // no list at all.
+        const { service: seed, campaign, tavernId, serahId, gundrenId } = setup();
+        liveSession(seed);
+        seed.setStageLocation(tavernId);
+        seed.addNpcToStage(gundrenId);
+        const saved = structuredClone(campaign());
+        const savedLog = saved.sessionLogs.find(l => l.id === saved.activeSessionId)!;
+        savedLog.structuredNotes = [
+            ...savedLog.structuredNotes.map(n => ({ ...n, taggedEntityIds: [] })),
+            { id: 'old-enters', timestamp: '2026-01-04T19:00:00.000Z', content: 'Serah Vane enters the scene', taggedEntityIds: [], type: 'scene-transition', isImportant: false },
+            { id: 'old-leaves', timestamp: '2026-01-04T19:05:00.000Z', content: 'Serah Vane leaves the scene', taggedEntityIds: [], type: 'scene-transition', isImportant: false },
+            { id: 'old-bare', timestamp: '2026-01-04T19:10:00.000Z', content: 'Moved to: The Drowned Chapel', type: 'scene-transition', isImportant: false } as unknown as SessionLogEntry,
+        ];
+        const before = structuredClone(savedLog.structuredNotes);
+        localStorage.setItem('realmweaver-campaigns', JSON.stringify([saved]));
+        localStorage.setItem('realmweaver-active-campaign-id', saved.id);
+
+        const service = createCampaignStore({ persist: true });
+        try {
+            await new Promise(resolve => setTimeout(resolve, 0)); // the load lands
+            const loaded = () => service.getState().campaigns[0];
+            const loadedNotes = () => loaded().sessionLogs.find(l => l.id === saved.activeSessionId)!.structuredNotes;
+            expect(loadedNotes()).toEqual(before);
+            // The next Stage write names its NPC; the old entries go back to the save as they were.
+            expect(service.addNpcToStage(serahId)).toBe(true);
+            service.flushPendingSave();
+            const resaved = (JSON.parse(localStorage.getItem('realmweaver-campaigns')!) as Campaign[])[0];
+            const resavedNotes = resaved.sessionLogs.find(l => l.id === saved.activeSessionId)!.structuredNotes;
+            expect(resavedNotes.slice(0, before.length)).toEqual(before);
+            expect(resavedNotes.slice(before.length)).toMatchObject([{ content: 'Serah Vane enters the scene', taggedEntityIds: [serahId] }]);
+        } finally {
+            service.destroy();
+            localStorage.clear();
+        }
+    });
+});
+
+describe('Deleting a line of tonight can be taken back', () => {
+  const written = (service: ReturnType<CreateCampaignStoreFn>) => {
+    for (const line of ['One', 'Two', 'Three', 'Four']) { service.addSessionRunnerNote(line); service.addBeat(line); }
+  };
+  const LISTS = {
+    note: {
+      rows: (log: SessionLog) => log.structuredNotes.filter(({ type }) => type === 'manual').map(({ id, content }) => ({ id, words: content })),
+      remove: (service: ReturnType<CreateCampaignStoreFn>, id: string) => service.deleteSessionNote(id),
+      add: (service: ReturnType<CreateCampaignStoreFn>, words: string) => service.addSessionRunnerNote(words),
+    },
+    beat: {
+      rows: (log: SessionLog) => (log.beats ?? []).map(({ id, title }) => ({ id, words: title })),
+      remove: (service: ReturnType<CreateCampaignStoreFn>, id: string) => service.deleteBeat(id),
+      add: (service: ReturnType<CreateCampaignStoreFn>, words: string) => { service.addBeat(words); },
+    },
+  };
+
+  describe.each(Object.entries(LISTS))('a %s', (_kind, { rows, remove, add }) => {
+    it('goes back in its place, whatever was written or taken away since, and once', () => {
+      const { service, activeSession } = setup();
+      liveSession(service);
+      written(service);
+      const words = () => rows(activeSession()).map(row => row.words);
+      const idOf = (line: string) => rows(activeSession()).find(row => row.words === line)!.id;
+      const before = activeSession();
+      const undoThree = remove(service, idOf('Three'))!;
+      const undoTwo = remove(service, idOf('Two'))!;
+      add(service, 'Five');
+      expect(words()).toEqual(['One', 'Four', 'Five']);
+      undoThree();
+      undoThree();
+      expect(words()).toEqual(['One', 'Three', 'Four', 'Five']);
+      undoTwo();
+      expect(words()).toEqual(['One', 'Two', 'Three', 'Four', 'Five']);
+      expect(rows(activeSession()).slice(0, 4)).toEqual(rows(before));
+    });
+
+    it('goes back to its own session and campaign, though another is open', () => {
+      const { service } = setup();
+      const sessionId = liveSession(service);
+      written(service);
+      const home = service.getActiveCampaign()!.id;
+      const log = () => service.getState().campaigns.find(one => one.id === home)!.sessionLogs.find(one => one.id === sessionId)!;
+      const before = rows(log());
+      const undo = remove(service, before[1].id)!;
+      service.endSession();
+      service.prepareNewCampaign();
+      service.createCampaign('Another shore', 'Dunes.', 'custom');
+      liveSession(service);
+      undo();
+      expect(rows(log())).toEqual(before);
+      expect(rows(service.getActiveCampaign()!.sessionLogs[0])).toEqual([]);
+    });
+  });
+
+  it('gives nothing to take back for a line that is not there', () => {
+    const { service } = setup();
+    expect(service.deleteSessionNote('gone')).toBeUndefined();
+    liveSession(service);
+    expect(service.deleteBeat('gone')).toBeUndefined();
+  });
+});
+
 describe('The scene menu — enter, leave, pull from the shelf, put back', () => {
     it('entering a scene leaves the previous one started, not finished, and clears the Stage', () => {
         const { service, campaign, activeSession, sceneIdsA, serahId } = setup();
@@ -230,14 +486,46 @@ describe('The scene menu — enter, leave, pull from the shelf, put back', () =>
         expect(activeSession().structuredNotes.some(n => n.content === 'Set aside: "Arrival at the Gull"')).toBe(true);
     });
 
-    it('honours the prep roster when seeding the Stage (finding #26: plannedNpcIds / plannedLocationIds win)', () => {
+  it('honours a removal made in prep when seeding the Stage (finding #26), and puts nobody else in the room', () => {
         const { service, activeSession, sceneIdsA, serahId } = setup();
+    // Prep took Gundren and the tavern out of tonight; Serah is planned but in no scene.
         liveSession(service, { plannedSceneIds: sceneIdsA, plannedNpcIds: [serahId], plannedLocationIds: [] });
         service.leaveScene({ complete: true });
         const stage = activeSession().stage!;
-        expect(stage.npcIds).toEqual([serahId]);
+    expect(stage.npcIds).toEqual([]);
         expect(stage.locationId).toBeUndefined();
     });
+
+  it('leaving a scene in a prepared session keeps that scene\'s people on stage, not the whole night\'s', () => {
+    const { service, activeSession, sceneIdsA, tavernId, chapelId, gundrenId, serahId } = setup();
+    liveSession(service, {
+      plannedSceneIds: sceneIdsA, plannedNpcIds: [gundrenId, serahId], plannedLocationIds: [tavernId, chapelId],
+    });
+    service.leaveScene({ complete: true });
+    expect(activeSession().stage).toEqual({ locationId: tavernId, npcIds: [gundrenId] });
+  });
+
+  it('a scene pulled from the shelf into a prepared session brings its own people', () => {
+    const { service, activeSession, sceneIdsA, sceneIdsB, tavernId, gundrenId, serahId } = setup();
+    liveSession(service, {
+      plannedSceneIds: [sceneIdsA[0]], plannedNpcIds: [gundrenId], plannedLocationIds: [tavernId],
+    });
+    service.addPlannedScene(sceneIdsB[0]);
+    service.enterScene(sceneIdsB[0]);
+    service.leaveScene({ complete: false });
+    expect(activeSession().stage).toEqual({ npcIds: [serahId] });
+  });
+
+  it('a scene shelved by mistake and pulled back leaves out whom the GM took out in prep', () => {
+    const { service, activeSession, sceneIdsA, sceneIdsB, tavernId, gundrenId } = setup();
+    liveSession(service, {
+      plannedSceneIds: [sceneIdsA[0], sceneIdsB[0]], plannedNpcIds: [gundrenId], plannedLocationIds: [tavernId],
+    });
+    service.removePlannedScene(sceneIdsB[0]);
+    service.addPlannedScene(sceneIdsB[0]);
+    expect(activeSession().plannedNpcIds).toEqual([gundrenId]);
+    expect(activeSession().plannedSceneIds).toEqual([sceneIdsA[0], sceneIdsB[0]]);
+  });
 
     it('pulls a scene from another adventure into tonight and advances into it', () => {
         const { service, campaign, activeSession, sceneIdsA, sceneIdsB, advB } = setup();
@@ -289,6 +577,61 @@ describe('The scene menu — enter, leave, pull from the shelf, put back', () =>
         // The scene itself is untouched — unused prep is inventory, not a failure.
         expect(campaign().adventures[0].scenes).toHaveLength(2);
     });
+});
+
+describe('Where the party has been, over a night of prepared scenes', () => {
+  const pinAt = (id: string) => ({ id: `pin-${id}`, label: '', x: 10, y: 10, playersMaySee: false, target: { type: 'location' as const, id } });
+
+  function night() {
+    const made = setup();
+    const { service, campaign, tavernId, chapelId } = made;
+    const [ferryId, millId] = ['The Rope Ferry', 'The Tide Mill'].map(name =>
+      service.createLocation({ name, description: '', secrets: '', subLocationIds: [], history: [] }));
+    const later = service.createFullAdventure({
+      title: 'Up the River', hook: '', theme: '', level: 3,
+      scenes: [scene('The Crossing', { locationId: ferryId }), scene('The Wheel Stops', { locationId: millId }), scene('A Voice in the Fog')],
+    });
+    const more = campaign().adventures.find(a => a.id === later)!.scenes.map(s => s.id);
+    const picture = { id: 'coast', kind: 'region-map', url: '/coast.webp', pins: [tavernId, chapelId, ferryId, millId].map(pinAt) } as PlacePicture;
+    const nameOf = ({ id }: { id: string }) => campaign().locations.find(place => place.id === id)?.name;
+    /** The places the map's layer joins, in order, and those whose own page says "Visited in". */
+    const been = () => ({
+      map: layeredMap(picture, campaign(), nameOf).path.map(({ name }) => name),
+      pages: campaign().locations.filter(place => sessionsNaming(campaign(), place.id, 'location')
+        .some(({ relationshipLabel }) => relationshipLabel === 'Visited in')).map(({ name }) => name).sort(),
+    });
+    return { ...made, more, been, ferryId, millId };
+  }
+
+  it('counts the place of each scene that went live, the first one too, and none that was only prepared', () => {
+    const { service, activeSession, sceneIdsA, more, been } = night();
+    liveSession(service, { plannedSceneIds: [...sceneIdsA, ...more] });
+    expect(been()).toEqual({ map: ['The Gull and Gallows'], pages: ['The Gull and Gallows'] });
+
+    service.advanceScene();
+    service.leaveScene({ complete: true });
+    service.enterScene(more[0]);
+    service.updateSessionNoteContent(activeSession().structuredNotes.at(-1)!.id, 'They took the ferry.');
+    service.enterScene(more[2]); // it is set nowhere
+    service.endSession();
+    const places = ['The Gull and Gallows', 'The Drowned Chapel', 'The Rope Ferry'];
+    expect(been()).toEqual({ map: places, pages: [...places].sort() });
+  });
+
+  it('leaves out a scene\'s place that the GM took off tonight\'s list', () => {
+    const { service, sceneIdsA, chapelId, been } = night();
+    liveSession(service, { plannedSceneIds: sceneIdsA, plannedLocationIds: [chapelId] });
+    expect(been().pages).toEqual([]);
+    service.advanceScene();
+    expect(been()).toEqual({ map: ['The Drowned Chapel'], pages: ['The Drowned Chapel'] });
+  });
+
+  it('is no moment of a character who has the place\'s id', () => {
+    const { service, campaign, activeSession, sceneIdsA, tavernId } = night();
+    liveSession(service, { plannedSceneIds: sceneIdsA });
+    const kael = { id: tavernId, characterSocial: { characterName: 'Kael' } } as Campaign['playerCharacters'][number];
+    expect(countPcSpotlightInSession({ ...campaign(), playerCharacters: [kael] }, activeSession()).get(tavernId)).toBe(0);
+  });
 });
 
 describe('Integrity — the Stage joins the purge and remap contracts', () => {

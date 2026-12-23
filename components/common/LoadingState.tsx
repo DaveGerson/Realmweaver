@@ -40,6 +40,8 @@ export interface LoadingStateProps {
    * before showing it, and on its own when this wait takes over from another (no blink between them).
    */
   reveal?: boolean;
+  /** `page` on the illustrated page: its own ink. */
+  look?: 'form' | 'page';
   className?: string;
 }
 
@@ -54,6 +56,11 @@ const LABEL: Record<LoadingStateSize, string> = {
   panel: 'font-serif text-[15px] italic text-slate-300',
   inline: 'text-sm text-slate-300',
 };
+
+/** The words and the slow line, on the laptop's ink and on the illustrated page (static map). */
+const wordsFor = (look: 'form' | 'page', size: LoadingStateSize) => (look === 'page'
+  ? { label: 'rw-label', slow: 'rw-label' }
+  : { label: LABEL[size], slow: 'text-sm text-slate-400' });
 
 const MARK: Record<LoadingStateSize, { size: number; detail: 'full' | 'simple' }> = {
   screen: { size: 56, detail: 'full' },
@@ -73,6 +80,7 @@ export const LoadingState: React.FC<LoadingStateProps> = ({
   slowHint = LOADING_SLOW_HINT,
   action,
   reveal = true,
+  look = 'form',
   className,
 }) => {
   const [slow, setSlow] = useState(false);
@@ -95,8 +103,9 @@ export const LoadingState: React.FC<LoadingStateProps> = ({
 
   const mark = MARK[size];
   const inline = size === 'inline';
+  const words = wordsFor(look, size);
   const slowLine = slow ? (
-    <span className={twMerge('block text-sm text-slate-400', inline && 'basis-full pl-[30px]')} data-loading-slow>
+    <span className={twMerge('block', words.slow, inline && 'basis-full pl-[30px]')} data-loading-slow>
       {slowHint}
     </span>
   ) : null;
@@ -114,13 +123,13 @@ export const LoadingState: React.FC<LoadingStateProps> = ({
       </span>
       {inline ? (
         <>
-          <span className={LABEL.inline}>{label}</span>
+          <span className={words.label}>{label}</span>
           {action}
           {slowLine}
         </>
       ) : (
         <>
-          <span className={twMerge('block max-w-prose', LABEL[size])}>{label}</span>
+          <span className={twMerge('block max-w-prose', words.label)}>{label}</span>
           {slowLine}
           {action && <span className="flex flex-wrap justify-center gap-2">{action}</span>}
         </>

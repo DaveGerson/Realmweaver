@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Behavioural cancellation tests for session tools migrated to useAiRequest (INV-UIKIT-004):
+ * Behavioural cancellation tests for session tools migrated to useAiRequest:
  * - SecretsTracker "Generate ten" forwards AbortSignal, exposes Cancel, and drops late batches.
  * - SessionEndWizard exposes Cancel on every step while drafting a recap, drops late replies and keeps what the GM typed.
  * - SessionLogEditor exposes Cancel for GM recap and Process into Log, and drops late writes on cancel or log switch.
@@ -192,27 +192,29 @@ describe('session tools useAiRequest cancellation', () => {
     it('keeps the loose ends and the player recap typed meanwhile', async () => {
       start({ looseEnds: 'The locked door' });
       step(/Loose Ends/);
-      type('Loose ends', 'The locked door\nWho sank the bell?\nMy own thread');
+      type('Loose ends', 'The locked door\nMy own thread');
       step(/Player Recap/);
       type('Player-facing recap', 'My own words.');
       await answer();
       expect(field('Player-facing recap').value).toBe('My own words.');
       step(/Loose Ends/);
-      expect(field('Loose ends').value).toBe('The locked door\nWho sank the bell?\nMy own thread\nThe dockmaster’s debt');
+      expect(field('Loose ends').value).toBe('The locked door\nMy own thread');
       step(/AI Recap/);
       expect(field('Session recap').value).toBe('They found the key.');
     });
 
-    it('replaces only its own loose ends and player recap when the GM regenerates', async () => {
+    it('replaces only what it offered and its own player recap when the GM regenerates', async () => {
       start();
       await answer();
       step(/Loose Ends/);
-      type('Loose ends', `${field('Loose ends').value}\nMy own thread`);
+      type('Loose ends', 'My own thread');
       step(/AI Recap/);
       step(/^Regenerate$/);
       await answer({ recap: 'Shorter.', looseEnds: ['The tide clock'], playerFacingRecap: 'You left.' });
       step(/Loose Ends/);
-      expect(field('Loose ends').value).toBe('My own thread\nThe tide clock');
+      expect(field('Loose ends').value).toBe('My own thread');
+      expect(screen.getByText('The tide clock')).toBeTruthy();
+      expect(screen.queryByText('Who sank the bell?')).toBeNull();
       step(/Player Recap/);
       expect(field('Player-facing recap').value).toBe('You left.');
     });

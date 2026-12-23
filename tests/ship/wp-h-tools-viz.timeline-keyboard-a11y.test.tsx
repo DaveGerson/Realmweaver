@@ -14,11 +14,13 @@
  * Contract: each of these surfaces must expose role="button" (native <button>
  * preferred), be reachable by Tab (tabIndex >= 0), keep working on click, and
  * — when it is NOT a native <button> — activate on Enter and Space.
+ * A follow-up regression swallowed clicks on the status dot inside the session cell.
+ * The session here only links the plot, so its cell reads "In play, not marked" (2026-12-23), no longer "Advanced".
  */
 
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, fireEvent, screen } from '@testing-library/react';
+import { render, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import type { Plot, SessionLog } from '../../types/index';
 
 // PlotTimeline observes its scroll container for overflow arrows; jsdom has no
@@ -113,6 +115,26 @@ describe('#82 PlotTimeline keyboard access', () => {
       () => onSelectSession.mock.calls.length > 0,
       () => onSelectSession.mockClear()
     );
+  });
+
+  it('opens the same session once from the status dot or the surrounding cell', () => {
+    const onSelectSession = vi.fn();
+    const onSelectPlot = vi.fn();
+    render(
+      <PlotTimeline plots={plots} sessionLogs={sessions} onSelectPlot={onSelectPlot} onSelectSession={onSelectSession} />,
+    );
+
+    const cell = screen.getByRole('button', { name: 'Salt and Silence: In play, not marked' });
+    const dot = within(cell).getByRole('img', { name: 'In play, not marked' });
+    fireEvent.mouseEnter(dot);
+    expect(screen.getByText('Salt and Silence: In play, not marked')).toBeTruthy();
+    for (const target of [dot, cell]) {
+      fireEvent.click(target);
+      expect(onSelectSession).toHaveBeenCalledExactlyOnceWith('session-1');
+      onSelectSession.mockClear();
+    }
+    expectKeyboardOperable(cell, () => onSelectSession.mock.calls.length === 1, () => onSelectSession.mockClear());
+    expect(onSelectPlot).not.toHaveBeenCalled();
   });
 
   it('does not nest an interactive session cell inside an interactive plot row', () => {

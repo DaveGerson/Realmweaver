@@ -24,8 +24,8 @@ import { LocationEditor } from '../editors/LocationEditor';
 import { FactionEditor } from '../editors/FactionEditor';
 import { ItemEditor } from '../editors/ItemEditor';
 import { AdventureEditor } from '../editors/AdventureEditor';
-import { ArticleEditor } from '../editors/ArticleEditor';
 import { newId } from '../../utils/newId';
+import { BringInTextView, KeepTextChoice, useSourceText, type SourceNote } from './BringInText';
 import {
   evokeBatch, isReadyAdventure,
   type AdventureDetailedPrompt, type ChatMessage, type DetailedPrompts, type EvocationRequest, type EvokedBatch,
@@ -37,11 +37,25 @@ import { useCancellableChat } from './useCancellableChat';
 interface EvocationWizardProps {
   campaign: Campaign;
   onClose: () => void;
-  onAddToCampaign: (data: BatchAddData) => void;
+  /** `kept`: the GM's own text, to keep as a note beside the records made from it. */
+  onAddToCampaign: (data: BatchAddData, kept?: SourceNote) => void;
   isMockMode: boolean;
+  initialMode?: Mode;
+  /** Whether this document has a Notes page to keep the text on. */
+  canKeepText?: boolean;
 }
 
 type Mode = 'simple' | 'detailed' | 'ingest' | 'chat';
+interface ModeWords { generate: string; results: string; waiting: string }
+const MAKES: ModeWords = {
+  generate: 'Generate', results: 'Generated Records', waiting: 'Your generated records will appear here once the evocation is complete.',
+};
+const WORDS: Record<Mode, ModeWords> = {
+  simple: MAKES,
+  detailed: MAKES,
+  chat: { ...MAKES, generate: 'Generate Records from Chat' },
+  ingest: { generate: 'Read my text', results: 'Found in your text', waiting: 'What is found in your text will appear here for you to check.' },
+};
 type EntityType = 'npcs' | 'locations' | 'factions' | 'items'; // Adventures handled separately now
 
 // Extended types to include IDs for local editing state
@@ -153,15 +167,18 @@ function useWizardChat(campaign: Campaign, useCampaignContext: boolean, isMockMo
   return { ...chat, send };
 }
 
-export const EvocationWizard: React.FC<EvocationWizardProps> = ({ campaign, onClose, onAddToCampaign, isMockMode }) => {
-    const [mode, setMode] = useState<Mode>('simple');
+/** Drafts records from a prompt, a form, the GM's own text or a chat, for the GM to check before they are added. */
+export const EvocationWizard: React.FC<EvocationWizardProps> = ({
+  campaign, onClose, onAddToCampaign, isMockMode, initialMode = 'simple',
+}) => {
+  const [mode, setMode] = useState<Mode>(initialMode);
     const [useCampaignContext, setUseCampaignContext] = useState(true);
 
     // Mode-specific State
     const [simplePrompt, setSimplePrompt] = useState('');
     const [qualifiers, setQualifiers] = useState({ theme: '', conflict: '', locations: '' });
     const [detailedPrompts, setDetailedPrompts] = useState<DetailedPrompts>(initialDetailedPrompts);
-    const [ingestedText, setIngestedText] = useState('');
+  const ownText = useSourceText();
   const chat = useWizardChat(campaign, useCampaignContext, isMockMode);
 
     // Generation State
@@ -179,7 +196,6 @@ export const EvocationWizard: React.FC<EvocationWizardProps> = ({ campaign, onCl
     const [editingEntity, setEditingEntity] = useState<{ type: keyof WizardStateData, index: number } | null>(null);
 
 
-    const fileInputRef = useRef<HTMLInputElement>(null);
     // The scrolling body (panels stacked on a phone), the results panel, and a
     // flag set by a fresh generation so the body can bring the results up.
     const bodyRef = useRef<HTMLDivElement>(null);
@@ -216,7 +232,7 @@ export const EvocationWizard: React.FC<EvocationWizardProps> = ({ campaign, onCl
   const requests: RequestsByMode = {
     simple: { mode: 'simple', prompt: simplePrompt, qualifiers },
     detailed: { mode: 'detailed', prompts: detailedPrompts },
-    ingest: { mode: 'ingest', text: ingestedText },
+    ingest: { mode: 'ingest', text: ownText.source.text },
     chat: { mode: 'chat', history: chat.messages },
   };
 
@@ -235,6 +251,7 @@ export const EvocationWizard: React.FC<EvocationWizardProps> = ({ campaign, onCl
       return;
     }
     setBatchWarning(outcome.data.warning);
+    ownText.markRead(mode === 'ingest');
     processGeneratedData(outcome.data.data);
   };
 
@@ -314,7 +331,7 @@ export const EvocationWizard: React.FC<EvocationWizardProps> = ({ campaign, onCl
         }
     }, [generatedData]);
 
-    const generateLabel = mode === 'chat' ? 'Generate Entities from Chat' : 'Generate';
+  const words = WORDS[mode];
 
     return (
     <DialogShell isOpen={true} onClose={() => void handleDismiss()} ariaLabel="Evocation Wizard">
@@ -344,14 +361,14 @@ export const EvocationWizard: React.FC<EvocationWizardProps> = ({ campaign, onCl
                             <div className="grid grid-cols-4 gap-1 rounded-xl border border-white/[0.07] bg-slate-950/50 p-1">
                                 <ModeButton label="Simple" icon={Icons.Sparkles} isActive={mode === 'simple'} onClick={() => setMode('simple')} />
                                 <ModeButton label="Detailed" icon={Icons.Setting} isActive={mode === 'detailed'} onClick={() => setMode('detailed')} />
-                                <ModeButton label="Ingest" icon={Icons.FileText} isActive={mode === 'ingest'} onClick={() => setMode('ingest')} />
+                <ModeButton label="Your text" icon={Icons.FileText} isActive={mode === 'ingest'} onClick={() => setMode('ingest')} />
                                 <ModeButton label="Chat" icon={Icons.Social} isActive={mode === 'chat'} onClick={() => setMode('chat')} />
                             </div>
                         </div>
                         <div className="custom-scrollbar px-5 py-5 sm:px-6 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
                             {mode === 'simple' && <SimpleModeView prompt={simplePrompt} onPromptChange={setSimplePrompt} qualifiers={qualifiers} onQualifiersChange={setQualifiers} />}
                             {mode === 'detailed' && <DetailedModeView campaign={campaign} prompts={detailedPrompts} onPromptsChange={setDetailedPrompts} />}
-                            {mode === 'ingest' && <IngestModeView text={ingestedText} onTextChange={setIngestedText} fileInputRef={fileInputRef} />}
+              {mode === 'ingest' && <BringInTextView source={ownText.source} onChange={ownText.setSource} />}
               {mode === 'chat' && <ChatModeView chat={chat} />}
                         </div>
                         <div className="flex-shrink-0 border-t border-white/[0.06] px-5 py-4 sm:px-6">
@@ -366,7 +383,7 @@ export const EvocationWizard: React.FC<EvocationWizardProps> = ({ campaign, onCl
                 >
                   {isLoading
                     ? <><Icons.Sparkles className="mr-2 h-4 w-4 animate-ember" />{loadingMessage}</>
-                    : <><Icons.Sparkles className="mr-2 h-4 w-4" />{generateLabel}</>}
+                    : <><Icons.Sparkles className="mr-2 h-4 w-4" />{words.generate}</>}
                 </Button>
                 {isLoading && (
                   <Button variant="ghost" size="sm" onClick={generateRequest.cancel} className="flex-shrink-0">
@@ -380,7 +397,7 @@ export const EvocationWizard: React.FC<EvocationWizardProps> = ({ campaign, onCl
                     {/* --- Right Panel: Results --- */}
                     <section ref={resultsRef} aria-labelledby="evocation-results-heading" className="flex flex-shrink-0 flex-col lg:min-h-0 lg:w-1/2 lg:flex-shrink">
                         <div className="flex-shrink-0 border-b border-white/[0.06] px-5 py-3.5 sm:px-6">
-                            <h3 id="evocation-results-heading" className="text-base font-semibold text-slate-50">Generated Entities</h3>
+              <h3 id="evocation-results-heading" className="text-base font-semibold text-slate-50">{words.results}</h3>
                         </div>
                         <div className="custom-scrollbar px-5 py-5 sm:px-6 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
               {isLoading && <EvocationProgress message={loadingMessage} progress={detailedProgress} aboveResults={!!hasGeneratedData} />}
@@ -388,7 +405,7 @@ export const EvocationWizard: React.FC<EvocationWizardProps> = ({ campaign, onCl
                                 <div className="flex h-full min-h-[10rem] flex-col items-center justify-center px-4 text-center">
                                     <Icons.Wizard className="mb-3 h-8 w-8 text-slate-500" aria-hidden="true" />
                                     <p className="max-w-xs text-sm italic text-slate-400">
-                                        Your generated world entities will appear here once the evocation is complete.
+                    {words.waiting}
                                     </p>
                                 </div>
                             )}
@@ -409,7 +426,8 @@ export const EvocationWizard: React.FC<EvocationWizardProps> = ({ campaign, onCl
             {reviewed && (
                             // Sticks to the bottom of the stacked (phone) body while the results are in view.
                             <div className="sticky bottom-0 flex-shrink-0 border-t border-white/[0.06] bg-slate-900/95 px-5 py-4 backdrop-blur-sm sm:px-6 lg:static lg:bg-transparent lg:backdrop-blur-none">
-                <Button onClick={() => onAddToCampaign(reviewed.data)} className="w-full">
+                <KeepTextChoice {...ownText.choice} />
+                <Button onClick={() => onAddToCampaign(reviewed.data, ownText.kept)} className="w-full">
                                     <Icons.Plus className="mr-2 h-4 w-4" />Add Selected to Campaign
                                 </Button>
                             </div>
@@ -530,7 +548,7 @@ const FIELD_LABEL_CLASSES = 'mb-1.5 block text-[11px] font-semibold uppercase tr
 const SimpleModeView = ({ prompt, onPromptChange, qualifiers, onQualifiersChange }) => (
     <div className="space-y-4">
         <h3 className={MODE_TITLE_CLASSES}>Simple Generation</h3>
-        <p className={MODE_LEDE_CLASSES}>Provide a central theme or idea. The AI will generate a cohesive set of entities to flesh out your world based on this concept.</p>
+    <p className={MODE_LEDE_CLASSES}>Provide a central theme or idea. The AI will generate a cohesive set of records to flesh out your world based on this concept.</p>
         <textarea value={prompt} onChange={(e) => onPromptChange(e.target.value)} placeholder="e.g., A floating city powered by a trapped storm elemental." rows={4} aria-label="Theme" className={twMerge(textareaBaseClasses, 'w-full resize-y px-3 py-2 text-sm')} />
         <div>
             <p className={FIELD_LABEL_CLASSES}>Optional Qualifiers</p>
@@ -580,7 +598,7 @@ const DetailedModeView = ({ campaign, prompts, onPromptsChange }) => {
     return (
         <div className="space-y-4">
             <h3 className={MODE_TITLE_CLASSES}>Detailed Generation</h3>
-            <p className={MODE_LEDE_CLASSES}>Add specific prompts for each entity you want to create. You can link new NPCs to existing factions and new locations to parent locations.</p>
+      <p className={MODE_LEDE_CLASSES}>Add specific prompts for each record you want to create. You can link new NPCs to existing factions and new locations to parent locations.</p>
             <div className="space-y-2.5">
                 <SimpleDetailedSection title="NPCs" items={prompts.npcs} onAdd={() => handleAddSimplePrompt('npcs')} onRemove={(id) => handleRemoveSimplePrompt('npcs', id)} onChange={(id, p, l) => handleSimplePromptChange('npcs', id, p, l)} linkOptions={campaign.factions.map(f => ({ value: f.id, label: f.name }))} linkNoun="Faction" />
                 <SimpleDetailedSection title="Locations" items={prompts.locations} onAdd={() => handleAddSimplePrompt('locations')} onRemove={(id) => handleRemoveSimplePrompt('locations', id)} onChange={(id, p, l) => handleSimplePromptChange('locations', id, p, l)} linkOptions={campaign.locations.map(l => ({ value: l.id, label: l.name }))} linkNoun="Parent" />
@@ -588,26 +606,6 @@ const DetailedModeView = ({ campaign, prompts, onPromptsChange }) => {
                 <SimpleDetailedSection title="Items" items={prompts.items} onAdd={() => handleAddSimplePrompt('items')} onRemove={(id) => handleRemoveSimplePrompt('items', id)} onChange={(id, p) => handleSimplePromptChange('items', id, p)} />
                 <AdventureDetailedSection items={prompts.adventures} onAdd={handleAddAdventure} onRemove={handleRemoveAdventure} onChange={handleAdventureChange} onAddScene={handleAddScene} onRemoveScene={handleRemoveScene} onSceneChange={handleSceneChange} />
             </div>
-        </div>
-    );
-};
-
-const IngestModeView = ({ text, onTextChange, fileInputRef }) => {
-    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (file) {
-            const reader = new FileReader();
-            reader.onload = (event) => onTextChange(event.target?.result as string);
-            reader.readAsText(file);
-        }
-    };
-    return (
-        <div className="space-y-4">
-            <h3 className={MODE_TITLE_CLASSES}>Ingest Document</h3>
-            <p className={MODE_LEDE_CLASSES}>Paste your existing campaign notes or upload a text file (.txt, .md, .json). The AI will read the document and extract any recognizable entities like NPCs, locations, and adventures.</p>
-            <textarea value={text} onChange={(e) => onTextChange(e.target.value)} placeholder="Paste your campaign notes here..." rows={12} aria-label="Campaign notes to ingest" className={twMerge(textareaBaseClasses, 'w-full resize-y px-3 py-2 text-sm leading-relaxed')} />
-            <input type="file" ref={fileInputRef} onChange={handleFileChange} accept=".txt,.md,.json" className="hidden" />
-            <Button onClick={() => fileInputRef.current?.click()} variant="secondary" className="w-full"><Icons.FileUp className="mr-2 h-4 w-4" />Upload File</Button>
         </div>
     );
 };
@@ -633,7 +631,7 @@ function ChatModeView({ chat }: { chat: ReturnType<typeof useWizardChat> }) {
         <div className="flex h-full flex-col gap-4">
             <div className="space-y-2">
                 <h3 className={MODE_TITLE_CLASSES}>Chat Assistant</h3>
-                <p className={MODE_LEDE_CLASSES}>Describe your ideas conversationally. The assistant will help you brainstorm and develop them. When you're ready, click "Generate Entities from Chat" below.</p>
+        <p className={MODE_LEDE_CLASSES}>Describe your ideas conversationally. The assistant will help you brainstorm and develop them. When you're ready, click "Generate Records from Chat" below.</p>
             </div>
             <div ref={listRef} className="surface-inset custom-scrollbar flex min-h-[16rem] flex-1 flex-col gap-3 overflow-y-auto rounded-xl p-3 lg:min-h-[12rem]">
                 {history.length === 0 && !isChatting && (

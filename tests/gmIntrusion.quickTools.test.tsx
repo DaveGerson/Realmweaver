@@ -22,9 +22,10 @@
  *    an impatient double-press produces exactly one call and one card.
  * 4. **The result card offers Use It and Another**, mirroring the Callback
  *    card's own actions.
- * 5. **Use It logs a `coach-used` entry, once**, and only confirms when the
- *    write actually landed.
- * 6. **A failed generation shows an alert and writes nothing.**
+ * 5. **Use It logs a `coach-used` entry, once**, only confirms when the write
+ *    actually landed, and says so when it did not.
+ * 6. **A failed generation shows an alert and writes nothing**, and the last
+ *    intrusion stays.
  * 7. **It never shows an "empty" state and never refuses to run** — the one
  *    behavioral difference from Callback — even against a campaign bare
  *    enough that Callback's own sampler would return nothing.
@@ -43,7 +44,8 @@ const h = vi.hoisted(() => ({
   generateGmIntrusion: vi.fn(),
   buildCampaignContext: vi.fn((_options: Record<string, unknown>) => 'COACH-CONTEXT'),
   addAutoEvent: vi.fn((_type: string, _content: string) => true),
-  recordPartyLearned: vi.fn(),
+  recordPartyLearned: vi.fn(() => true),
+  getActiveCampaign: vi.fn(),
   addDiceRollToSession: vi.fn(),
   createNpc: vi.fn(),
   updateNpc: vi.fn(),
@@ -69,8 +71,10 @@ vi.mock('@/services/contextBuilder', () => ({ buildCampaignContext: h.buildCampa
 
 vi.mock('@/services/campaignService', () => ({
   campaignService: {
+    inDocument: <T,>(_id: string, write: () => T): T => write(),
     addAutoEvent: h.addAutoEvent,
     recordPartyLearned: h.recordPartyLearned,
+    getActiveCampaign: h.getActiveCampaign,
     addDiceRollToSession: h.addDiceRollToSession,
     addSessionRunnerNote: h.addSessionRunnerNote,
     createNpc: h.createNpc,
@@ -139,6 +143,18 @@ const ADVENTURE = {
   scenes: [LIVE_SCENE],
 } as unknown as Adventure;
 
+/** Someone met last time and not on stage: something for Complicate This to spend. */
+const DORMANT_LOGS = [
+  session({
+    id: 's1',
+    structuredNotes: [{
+      id: 'n1', timestamp: '2026-01-01T20:00:00.000Z', content: 'Serah bargained.', type: 'npc-appearance',
+      taggedEntityIds: ['npc-serah'],
+    }],
+  }),
+  session({ id: 's2', sessionDate: '2026-02-01', status: 'active', plannedSceneIds: ['scene-live'] }),
+];
+
 const LIVE_SESSION = session({ id: 's2', sessionDate: '2026-02-01', status: 'active', plannedSceneIds: ['scene-live'] });
 
 function makeCampaign(over: Record<string, unknown> = {}): Campaign {
@@ -176,7 +192,6 @@ function renderPanel(over: { campaign?: Campaign; activeScene?: Scene | null; is
           campaign={campaign}
           sessionLog={LIVE_SESSION}
           activeScene={over.activeScene === undefined ? LIVE_SCENE : over.activeScene}
-          adventure={ADVENTURE}
           activeSceneNpcs={[{ id: 'npc-here', name: 'Doryn' }]}
           plotSessionStatus={{}}
           isMockMode={over.isMockMode ?? true}
@@ -208,6 +223,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.buildCampaignContext.mockReturnValue('COACH-CONTEXT');
   h.addAutoEvent.mockReturnValue(true);
+  h.getActiveCampaign.mockReturnValue(makeCampaign());
   h.generateGmIntrusion.mockResolvedValue(INTRUSION);
   h.generateCallbackComplication.mockResolvedValue('A callback complication.');
 });
@@ -215,6 +231,104 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+// --- 0. an answer moves no tool, and can be closed ---------------------------
+
+const isBefore = (first: Element, second: Element) =>
+  Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+describe('a twist opens under both twist tools, which come after every other tool', () => {
+  const buttonsAbove = (part: Element) => screen.getAllByRole('button').filter(button => isBefore(button, part));
+  const tools = () => {
+    const names = screen.getAllByRole('button').map(button => button.textContent);
+    return names.slice(0, names.indexOf('Browse dormant material'));
+  };
+
+  it('lists the two of them last', () => {
+    renderPanel();
+    expect(tools().slice(-3)).toEqual(['Leads & Lore', 'Complicate This', 'GM Intrusion']);
+  });
+
+  it.each([
+    ['Complicate This', complicateButton, h.generateCallbackComplication, 'Close this complication'],
+    ['GM Intrusion', intrusionButton, h.generateGmIntrusion, 'Close this intrusion'],
+  ] as const)('%s: its wait, its answer and its failure', async (name, button, generate, close) => {
+    renderPanel({ campaign: makeCampaign({ sessionLogs: DORMANT_LOGS }) });
+    const before = tools();
+    const first = deferred<string>();
+    generate.mockReturnValueOnce(first.promise);
+    fireEvent.click(button());
+    expect(buttonsAbove(screen.getByRole('group', { name })).map(one => one.textContent)).toEqual(before);
+    await act(async () => { first.resolve(INTRUSION); });
+    expect(buttonsAbove(screen.getByRole('button', { name: close })).map(one => one.textContent)).toEqual(before);
+
+    generate.mockRejectedValueOnce(new Error('504 gateway timeout'));
+    fireEvent.click(button());
+    expect(buttonsAbove(await screen.findByRole('alert')).map(one => one.textContent)).toEqual(before);
+  });
+
+  it('puts the tool pressed last on top when both have answered', async () => {
+    renderPanel({ campaign: makeCampaign({ sessionLogs: DORMANT_LOGS }) });
+    fireEvent.click(complicateButton());
+    const complication = await screen.findByText('A callback complication.');
+    fireEvent.click(intrusionButton());
+    expect(isBefore(screen.getByRole('group', { name: 'GM Intrusion' }), complication)).toBe(true);
+    const intrusion = await screen.findByText(INTRUSION);
+    expect(isBefore(intrusion, complication)).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Another complication' }));
+    expect(isBefore(await screen.findByText('A callback complication.'), screen.getByText(INTRUSION))).toBe(true);
+  });
+});
+
+describe('a twist card can be closed', () => {
+  it.each([
+    ['complication', complicateButton, 'A callback complication.', INTRUSION],
+    ['intrusion', intrusionButton, INTRUSION, 'A callback complication.'],
+  ] as const)('the %s goes, the other stays, and its tool has the focus', async (kind, button, words, otherWords) => {
+    renderPanel({ campaign: makeCampaign({ sessionLogs: DORMANT_LOGS }) });
+    fireEvent.click(complicateButton());
+    fireEvent.click(intrusionButton());
+    await screen.findByText(words);
+    await screen.findByText(otherWords);
+    fireEvent.click(screen.getByRole('button', { name: `Use it — this ${kind}` }));
+    expect(h.addAutoEvent).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: `Close this ${kind}` }));
+    expect(screen.queryByText(words)).toBeNull();
+    expect(screen.getByText(otherWords)).toBeTruthy();
+    expect(document.activeElement).toBe(button());
+    // The line in the running log is left alone.
+    expect(h.addAutoEvent).toHaveBeenCalledTimes(1);
+    expect(h.updateSessionLog).not.toHaveBeenCalled();
+  });
+
+  it('an Enter held down on Close is not read as a new press of the tool', async () => {
+    renderPanel();
+    fireEvent.click(intrusionButton());
+    await screen.findByText(INTRUSION);
+    const close = screen.getByRole('button', { name: 'Close this intrusion' });
+    close.focus();
+    // False: the browser presses nothing for this key until it is let go.
+    expect(fireEvent.keyDown(close, { key: 'Enter' })).toBe(false);
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyUp(close, { key: 'Enter' });
+    expect(screen.queryByText(INTRUSION)).toBeNull();
+    expect(document.activeElement).toBe(intrusionButton());
+    expect(h.generateGmIntrusion).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a tool that opens in the column opens under its own button', () => {
+  it('Leads & Lore', () => {
+    renderPanel();
+    const leads = screen.getByRole('button', { name: /leads & lore/i });
+    const before = screen.getAllByRole('button');
+    fireEvent.click(leads);
+    const opened = screen.getAllByRole('button').filter(button => !before.includes(button));
+    expect(opened.length).toBeGreaterThan(0);
+    for (const button of opened) expect(isBefore(leads, button) && isBefore(button, complicateButton())).toBe(true);
+  });
 });
 
 // --- 1. a second button, zero prompt ---------------------------------------
@@ -309,14 +423,17 @@ describe('the result card offers Use It and Another', () => {
     expect(h.addAutoEvent).toHaveBeenCalledTimes(1);
   });
 
-  it('says nothing about logging when no session was live to take it', async () => {
-    h.addAutoEvent.mockReturnValue(false);
+  it('says so when no session was live to take it, and can be used again', async () => {
+    h.addAutoEvent.mockReturnValueOnce(false);
     renderPanel();
     fireEvent.click(intrusionButton());
     await screen.findByText(INTRUSION);
     fireEvent.click(useItButton());
-    await waitFor(() => expect(h.addAutoEvent).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(/couldn't add this intrusion/i)).toBeTruthy();
     expect(screen.queryByText(/logged/i)).toBeNull();
+
+    fireEvent.click(useItButton());
+    expect(await screen.findByText(/logged/i)).toBeTruthy();
   });
 
   it('Another resamples and shows a fresh intrusion', async () => {
@@ -337,7 +454,7 @@ describe('the result card offers Use It and Another', () => {
 
 describe('Cancel gives up on a slow intrusion', () => {
   const cancelButton = () =>
-    within(screen.getByRole('status', { name: 'GM Intrusion' })).getByRole('button', { name: 'Cancel' });
+    within(screen.getByRole('group', { name: 'GM Intrusion' })).getByRole('button', { name: 'Cancel' });
 
   it('stops the call, drops a late answer and leaves the tool ready', async () => {
     const slow = deferred<string>();
@@ -420,6 +537,18 @@ describe('a failed generation says so and changes nothing', () => {
     fireEvent.click(intrusionButton());
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(h.addAutoEvent).not.toHaveBeenCalled();
+  });
+
+  it('keeps the last intrusion, with its Use It, when Another fails', async () => {
+    renderPanel();
+    fireEvent.click(intrusionButton());
+    await screen.findByText(INTRUSION);
+    h.generateGmIntrusion.mockRejectedValueOnce(new Error('504 gateway timeout'));
+    fireEvent.click(anotherButton());
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByText(INTRUSION)).toBeTruthy();
+    fireEvent.click(useItButton());
+    expect(await screen.findByText(/logged/i)).toBeTruthy();
   });
 
   it('leaves the button usable for a second try', async () => {

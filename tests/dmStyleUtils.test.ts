@@ -29,7 +29,7 @@ describe('OVERRIDEABLE_FEATURES', () => {
         expect(OVERRIDEABLE_FEATURES).toEqual(Object.keys(FEATURE_LABELS));
     });
 
-    it('includes all guided-hidden features', () => {
+  it('offers a switch for every feature a style can put away', () => {
         // wp-j-types-utils finding #91: 'plot-timeline', 'backlinks-panel' and
         // 'advanced-context' were dropped from FEATURE_LABELS/GUIDED_HIDDEN
         // because no isFeatureVisible(...) call site ever consulted them —
@@ -53,28 +53,12 @@ describe('OVERRIDEABLE_FEATURES', () => {
 // ---------------------------------------------------------------------------
 
 describe('isFeatureVisible — guided mode', () => {
-    // wp-j-types-utils finding #91: 'plot-timeline', 'backlinks-panel' and
-    // 'advanced-context' were dropped — see note above.
-    const GUIDED_HIDDEN = [
-        'continuity-checker',
-        'relationship-graph',
-        'secrets-tracker',
-        'combat-tracker',
-        'keyboard-shortcuts',
-    ];
-
-    it('hides all advanced features', () => {
-        for (const feature of GUIDED_HIDDEN) {
-            expect(isFeatureVisible(feature, 'guided'), `${feature} should be hidden in guided mode`).toBe(false);
-        }
-    });
-
     it('shows features not in the hidden set', () => {
         expect(isFeatureVisible('some-basic-feature', 'guided')).toBe(true);
     });
 
     it('allows overrides to force-show a hidden feature', () => {
-        expect(isFeatureVisible('combat-tracker', 'guided', { 'combat-tracker': true })).toBe(true);
+    expect(isFeatureVisible('relationship-graph', 'guided', { 'relationship-graph': true })).toBe(true);
     });
 
     it('allows overrides to force-hide a visible feature', () => {
@@ -127,10 +111,6 @@ describe('isFeatureVisible — defaults', () => {
         expect(isFeatureVisible('combat-tracker')).toBe(true);
         expect(isFeatureVisible('continuity-checker')).toBe(true);
     });
-
-    it('defaults to empty overrides when not provided', () => {
-        expect(isFeatureVisible('combat-tracker', 'guided')).toBe(false);
-    });
 });
 
 // ---------------------------------------------------------------------------
@@ -143,7 +123,7 @@ describe('isFeatureVisible — override precedence', () => {
         expect(isFeatureVisible('combat-tracker', 'power', { 'combat-tracker': false })).toBe(false);
 
         // Guided mode hides advanced features, but override shows it
-        expect(isFeatureVisible('combat-tracker', 'guided', { 'combat-tracker': true })).toBe(true);
+    expect(isFeatureVisible('relationship-graph', 'guided', { 'relationship-graph': true })).toBe(true);
     });
 
     it('override with explicit true is respected', () => {

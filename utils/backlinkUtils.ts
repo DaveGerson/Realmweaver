@@ -1,12 +1,28 @@
-
-import type { Campaign } from '@/types/index';
+/** Which records link to a record, read from the ties the campaign stores. */
+import type { Adventure, Campaign, Item, Location, PinTarget, PlacePicture } from '@/types/index';
+import { picturesShowing } from './placePictures';
 
 export interface BacklinkEntry {
   id: string;
   name: string;
   entityType: string; // 'npc' | 'location' | 'faction' | 'scene' | 'article' | 'plot' | 'adventure' | 'session-log' | 'secret'
   relationshipLabel: string; // Human-readable: "Member", "Leader", "Set in", "Features", etc.
+  /** For a session: a promise or question on its list that names the record and still stands open, whole. */
+  openLine?: string;
 }
+
+/** The label of an entry whose text mentions the record, rather than a link of some other kind. */
+export const MENTIONED_IN = 'Mentioned in';
+
+/** How a place's picture shows the record, by its kind. The place whose picture it is comes after. */
+export const SHOWN_ON: Record<PlacePicture['kind'], string> = {
+  view: 'Shown on a picture of',
+  'region-map': 'Shown on a map of',
+  'zone-map': 'Shown on a map of',
+};
+
+/** What a note with no title is called. */
+export const UNTITLED_NOTE = 'Untitled note';
 
 export interface GroupedBacklinks {
   [entityType: string]: BacklinkEntry[];
@@ -58,7 +74,7 @@ function scanMentionedEntityIds(
         id: entity.id,
         name: entity.name,
         entityType: sourceType,
-        relationshipLabel: 'Mentioned in',
+        relationshipLabel: MENTIONED_IN,
       });
     }
   }
@@ -66,7 +82,7 @@ function scanMentionedEntityIds(
 
 /**
  * Sweep every entity type that can hold `mentionedEntityIds` (npcs, locations,
- * factions, articles, plots, scenes) for an @-mention of the target entity.
+ * factions, articles, plots, scenes, notes) for an @-mention of the target entity.
  * Shared by every computeBacklinksFor* function so the source list can never
  * drift out of sync between entity types again (findings #47, #48).
  *
@@ -86,19 +102,42 @@ function scanAllMentionSources(
   scanMentionedEntityIds(acc, entityId, campaign.articles.map(a => ({ id: a.id, name: a.title, mentionedEntityIds: a.mentionedEntityIds })), 'article');
   scanMentionedEntityIds(acc, entityId, campaign.plots.map(p => ({ id: p.id, name: p.title, mentionedEntityIds: p.mentionedEntityIds })), 'plot');
   scanMentionedEntityIds(acc, entityId, allScenes.map(s => ({ id: s.id, name: s.title, mentionedEntityIds: s.mentionedEntityIds })), 'scene');
+  scanMentionedEntityIds(acc, entityId, (campaign.notes ?? []).map(n => ({ id: n.id, name: n.title || UNTITLED_NOTE, mentionedEntityIds: n.mentionedEntityIds })), 'note');
 }
 
-/** Items whose recorded holder is this entity, and the places recorded as its lair. */
-function addHeldItemsAndLairs(acc: Map<string, BacklinkEntry[]>, entityId: string, campaign: Campaign): void {
-  for (const item of campaign.items) {
-    if (item.holderId !== entityId) continue;
+/**
+ * The adventures with a scene that names this plot, in the book's order.
+ */
+export const adventuresNamingPlot = (campaign: Campaign, plotId: string): Adventure[] =>
+  campaign.adventures.filter(adventure => adventure.scenes.some(scene => scene.mentionedEntityIds?.includes(plotId)));
+
+/** What a person carries, or what is kept at a place: the items whose holder is this record. */
+export function itemsHeldBy(campaign: Campaign, id: string): Item[] {
+  return (campaign.items ?? []).filter((item) => item.holderId === id);
+}
+
+/** The places a faction holds, each by the one that says who controls it (`controlled_by`). Where it is based is another fact. */
+export const placesControlledBy = (places: readonly Location[], factionId: string): Location[] =>
+  places.filter(place => place.controllingFactionId === factionId);
+
+function addHeldItemBacklinks(
+  acc: Map<string, BacklinkEntry[]>,
+  entityId: string,
+  campaign: Campaign,
+  relationshipLabel: string,
+): void {
+  for (const item of itemsHeldBy(campaign, entityId)) {
     addEntry(acc, 'item', {
       id: item.id,
       name: item.name,
       entityType: 'item',
-      relationshipLabel: item.holderKind === 'location' ? 'Contains' : 'Carries',
+      relationshipLabel,
     });
   }
+}
+
+/** The places recorded as this entity's lair. */
+function addLairs(acc: Map<string, BacklinkEntry[]>, entityId: string, campaign: Campaign): void {
   for (const location of campaign.locations) {
     if (location.lair?.of !== entityId) continue;
     addEntry(acc, 'location', {
@@ -161,7 +200,7 @@ function computeGenericRelatedEntitySweep(entityId: string, campaign: Campaign):
     }
   }
 
-  addHeldItemsAndLairs(acc, entityId, campaign);
+  addHeldItemBacklinks(acc, entityId, campaign, 'Carries');
 
   return finalise(acc);
 }
@@ -169,6 +208,25 @@ function computeGenericRelatedEntitySweep(entityId: string, campaign: Campaign):
 // ---------------------------------------------------------------------------
 // Per-entity-type scanner functions
 // ---------------------------------------------------------------------------
+
+/** The places with a picture a pin shows the record on, each once for its maps and once for its other pictures. */
+function addShownOn(acc: Map<string, BacklinkEntry[]>, target: PinTarget, campaign: Campaign): void {
+  const said = new Set<string>();
+  for (const { place: { id, name }, picture } of picturesShowing(campaign.locations, target)) {
+    const relationshipLabel = SHOWN_ON[picture.kind];
+    if (said.has(`${relationshipLabel} ${id}`)) continue;
+    said.add(`${relationshipLabel} ${id}`);
+    addEntry(acc, 'location', { id, name, entityType: 'location', relationshipLabel });
+  }
+}
+
+/** The plots tied to a record (`involves`: a plot's `relatedEntityIds`). */
+function addPlotsInvolving(acc: Map<string, BacklinkEntry[]>, entityId: string, campaign: Campaign): void {
+  for (const plot of campaign.plots) {
+    if (!plot.relatedEntityIds.includes(entityId)) continue;
+    addEntry(acc, 'plot', { id: plot.id, name: plot.title, entityType: 'plot', relationshipLabel: 'Involved in' });
+  }
+}
 
 function computeBacklinksForNpc(entityId: string, campaign: Campaign): GroupedBacklinks {
   const acc = new Map<string, BacklinkEntry[]>();
@@ -234,19 +292,12 @@ function computeBacklinksForNpc(entityId: string, campaign: Campaign): GroupedBa
     }
   }
 
-  // Plots involving this NPC
-  for (const plot of campaign.plots) {
-    if (plot.relatedEntityIds.includes(entityId)) {
-      addEntry(acc, 'plot', {
-        id: plot.id,
-        name: plot.title,
-        entityType: 'plot',
-        relationshipLabel: 'Involved in',
-      });
-    }
-  }
+  addPlotsInvolving(acc, entityId, campaign);
 
-  addHeldItemsAndLairs(acc, entityId, campaign);
+  addHeldItemBacklinks(acc, entityId, campaign, 'Carries');
+
+  addLairs(acc, entityId, campaign);
+  addShownOn(acc, { type: 'npc', id: entityId }, campaign);
 
   // @-mention backlinks
   scanAllMentionSources(acc, entityId, campaign);
@@ -298,6 +349,8 @@ function computeBacklinksForLocation(entityId: string, campaign: Campaign): Grou
     }
   }
 
+  addPlotsInvolving(acc, entityId, campaign);
+
   // Scenes set in this location
   for (const adventure of campaign.adventures) {
     for (const scene of adventure.scenes) {
@@ -324,7 +377,9 @@ function computeBacklinksForLocation(entityId: string, campaign: Campaign): Grou
     }
   }
 
-  addHeldItemsAndLairs(acc, entityId, campaign);
+  addHeldItemBacklinks(acc, entityId, campaign, 'Contains');
+
+  addShownOn(acc, { type: 'location', id: entityId }, campaign);
 
   // @-mention backlinks
   scanAllMentionSources(acc, entityId, campaign);
@@ -348,15 +403,13 @@ function computeBacklinksForFaction(entityId: string, campaign: Campaign): Group
   }
 
   // Locations controlled by this faction
-  for (const location of campaign.locations) {
-    if (location.controllingFactionId === entityId) {
-      addEntry(acc, 'location', {
-        id: location.id,
-        name: location.name,
-        entityType: 'location',
-        relationshipLabel: 'Controls',
-      });
-    }
+  for (const location of placesControlledBy(campaign.locations, entityId)) {
+    addEntry(acc, 'location', {
+      id: location.id,
+      name: location.name,
+      entityType: 'location',
+      relationshipLabel: 'Controls',
+    });
   }
 
   // Articles referencing this faction
@@ -371,17 +424,9 @@ function computeBacklinksForFaction(entityId: string, campaign: Campaign): Group
     }
   }
 
-  // Plots involving this faction
-  for (const plot of campaign.plots) {
-    if (plot.relatedEntityIds.includes(entityId)) {
-      addEntry(acc, 'plot', {
-        id: plot.id,
-        name: plot.title,
-        entityType: 'plot',
-        relationshipLabel: 'Involved in',
-      });
-    }
-  }
+  addPlotsInvolving(acc, entityId, campaign);
+
+  addShownOn(acc, { type: 'faction', id: entityId }, campaign);
 
   // @-mention backlinks
   scanAllMentionSources(acc, entityId, campaign);
@@ -404,17 +449,9 @@ function computeBacklinksForItem(entityId: string, campaign: Campaign): GroupedB
     }
   }
 
-  // Plots involving this item
-  for (const plot of campaign.plots) {
-    if (plot.relatedEntityIds.includes(entityId)) {
-      addEntry(acc, 'plot', {
-        id: plot.id,
-        name: plot.title,
-        entityType: 'plot',
-        relationshipLabel: 'Involved in',
-      });
-    }
-  }
+  addPlotsInvolving(acc, entityId, campaign);
+
+  addShownOn(acc, { type: 'item', id: entityId }, campaign);
 
   // @-mention backlinks
   scanAllMentionSources(acc, entityId, campaign);
@@ -619,34 +656,50 @@ export function computeBacklinks(
   entityType: string,
   campaign: Campaign,
 ): GroupedBacklinks {
-  switch (entityType) {
-    case 'npc':
-      return computeBacklinksForNpc(entityId, campaign);
-    case 'location':
-      return computeBacklinksForLocation(entityId, campaign);
-    case 'faction':
-      return computeBacklinksForFaction(entityId, campaign);
-    case 'item':
-      return computeBacklinksForItem(entityId, campaign);
-    case 'adventure':
-      return computeBacklinksForAdventure(entityId, campaign);
-    case 'article':
-      return computeBacklinksForArticle(entityId, campaign);
-    case 'plot':
-      return computeBacklinksForPlot(entityId, campaign);
-    case 'scene':
-      return computeBacklinksForScene(entityId, campaign);
-    case 'secret':
-      return computeBacklinksForSecret(entityId, campaign);
-    // Types that BacklinksPanel mounts for but can never be a mention/
-    // relationship SOURCE themselves — surface generic relatedEntityIds
-    // references instead of the always-false "no references" state
-    // (finding #46).
-    case 'session-log':
-    case 'player-character':
-    case 'note':
-      return computeGenericRelatedEntitySweep(entityId, campaign);
-    default:
-      return {};
-  }
+  const { note: mentions = [], ...others } = REFERENCES_TO[entityType]?.(entityId, campaign) ?? {};
+  const source = madeFrom(entityId, campaign);
+  const notes = [...source, ...mentions.filter(({ id }) => !source.some((note) => note.id === id))];
+  return notes.length ? { ...others, note: notes } : others;
+}
+
+/** The notes that keep the GM's own words this record was made from. */
+function madeFrom(entityId: string, campaign: Campaign): BacklinkEntry[] {
+  return (campaign.notes ?? [])
+    .filter((note) => note?.madeRecordIds?.includes(entityId))
+    .map((note) => ({ id: note.id, name: note.title, entityType: 'note', relationshipLabel: 'Made from this text' }));
+}
+
+const REFERENCES_TO: Record<string, (id: string, campaign: Campaign) => GroupedBacklinks> = {
+  npc: computeBacklinksForNpc,
+  location: computeBacklinksForLocation,
+  faction: computeBacklinksForFaction,
+  item: computeBacklinksForItem,
+  adventure: computeBacklinksForAdventure,
+  article: computeBacklinksForArticle,
+  plot: computeBacklinksForPlot,
+  scene: computeBacklinksForScene,
+  secret: computeBacklinksForSecret,
+  // Types that BacklinksPanel mounts for but can never be a mention/
+  // relationship SOURCE themselves — surface generic relatedEntityIds
+  // references instead of the always-false "no references" state
+  // (finding #46).
+  'session-log': computeGenericRelatedEntitySweep,
+  'player-character': computeGenericRelatedEntitySweep,
+  note: computeGenericRelatedEntitySweep,
+};
+
+/**
+ * Where the other records mention this one: the articles that tick or mention it, then the
+ * scenes, people, places, factions and notes whose text does. Stored ties only, each record once.
+ */
+export function recordMentions(campaign: Campaign, id: string, type: string): BacklinkEntry[] {
+  const backlinks = computeBacklinks(id, type, campaign);
+  const inText = (['scene', 'npc', 'location', 'faction', 'note'] as const).flatMap((group) =>
+    (backlinks[group] ?? []).filter((entry) => entry.relationshipLabel === MENTIONED_IN),
+  );
+  const seen = new Set<string>();
+  return [...(backlinks.article ?? []), ...inText].filter((entry) => {
+    const key = `${entry.entityType}:${entry.id}`;
+    return !seen.has(key) && seen.add(key);
+  });
 }

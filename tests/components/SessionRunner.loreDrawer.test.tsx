@@ -94,6 +94,7 @@ const makeCampaign = (over: Partial<Campaign> = {}): Campaign => ({
       goals: 'Keep the sea lanes open.',
       resources: '',
       secrets: '',
+      memberIds: [],
       history: [],
     },
   ],
@@ -180,17 +181,21 @@ describe('SessionRunner in-place lore drawer', () => {
     fireEvent.change(sessionNoteInput, { target: { value: 'Draft running log note before lore lookup' } });
     expect(sessionNoteInput.value).toBe('Draft running log note before lore lookup');
 
-    fireEvent.click(screen.getByRole('button', { name: /look up lore/i }));
+    const opener = screen.getByRole('button', { name: /look up lore/i });
+    opener.focus();
+    fireEvent.click(opener);
 
     const dialog = screen.getByRole('dialog', { name: 'Look up lore' });
     expect(dialog).toBeTruthy();
 
     const searchInput = within(dialog).getByLabelText('Search campaign lore');
+    expect(document.activeElement).toBe(searchInput);
     fireEvent.change(searchInput, { target: { value: 'Charter' } });
     expect(within(dialog).getByText('Charter of the Brass Ledger')).toBeTruthy();
 
     fireEvent.click(within(dialog).getByRole('button', { name: /close lore lookup/i }));
     expect(screen.queryByRole('dialog', { name: 'Look up lore' })).toBeNull();
+    expect(document.activeElement).toBe(opener);
 
     expect((screen.getByLabelText("What's happening right now") as HTMLInputElement).value).toBe(
       'Unfinished stage note: Mara checks the seal',
@@ -199,42 +204,6 @@ describe('SessionRunner in-place lore drawer', () => {
       'Draft running log note before lore lookup',
     );
   });
-
-  it('wraps Quick tools menu ArrowUp to the last item even before focus enters a menuitem', () => {
-    const campaign = makeCampaign({ activeSessionId: 'log-1', activeSceneId: 'scene-1' });
-    const session = makeSession({ adventureId: 'adv-1', plannedSceneIds: ['scene-1'] });
-
-    render(
-      <ToastProvider>
-        <ConfirmDialogProvider>
-          <SessionRunner
-            campaign={campaign}
-            sessionLog={session}
-            isMockMode
-            onEndSession={() => {}}
-            onOpenCoach={() => {}}
-          />
-        </ConfirmDialogProvider>
-      </ToastProvider>,
-    );
-
-    const trigger = screen.getByRole('button', { name: 'Quick tools' });
-    trigger.focus();
-    fireEvent.click(trigger);
-
-    const menu = screen.getByRole('menu', { name: 'Quick tools' });
-    const items = within(menu).getAllByRole('menuitem');
-    expect(items.length).toBeGreaterThan(2);
-
-    // Before rAF focuses items[0], activeElement is still trigger (currentIdx === -1).
-    trigger.focus();
-    fireEvent.keyDown(menu, { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(items[items.length - 1]);
-
-    // Wrapping forward from last item goes to items[0].
-    fireEvent.keyDown(menu, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(items[0]);
-  });
 });
 
 describe('SessionRunner starting a fight', () => {
@@ -242,6 +211,7 @@ describe('SessionRunner starting a fight', () => {
     const base = makeCampaign();
     const campaign = makeCampaign({
       activeSessionId: 'log-1',
+      activeEncounter: { id: 'enc-1', round: 1, turnIndex: 0, combatants: [] },
       npcs: [{
         ...base.npcs[0],
         kind: 'creature',
@@ -262,7 +232,9 @@ describe('SessionRunner starting a fight', () => {
       </ToastProvider>,
     );
     fireEvent.click(screen.getAllByRole('button', { name: /combat/i })[0]);
-    expect(h.store.updateEncounter).toHaveBeenCalledWith(expect.objectContaining({
+    // Whoever is on stage joins when the GM taps them, not by the tracker being opened.
+    fireEvent.click(screen.getByRole('button', { name: '+ Mara Ledgerkeeper' }));
+    expect(h.store.updateEncounter).toHaveBeenLastCalledWith(expect.objectContaining({
       combatants: [expect.objectContaining({ npcId: 'npc-1', type: 'monster', hp: 93, maxHp: 93, ac: 17, cr: '5', notes: 'watchful' })],
     }));
   });

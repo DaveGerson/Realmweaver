@@ -102,7 +102,7 @@ describe('current discovery receipts without recorded times', () => {
       { id: 'learned', type: 'discovery', timestamp: 'invalid-time', content: LEARNED, taggedEntityIds: ['lead-bell'] },
     ];
     render(<ToastProvider><ConfirmDialogProvider>{surface === 'runner'
-      ? <RunningLog sessionLog={log} mobileTab="active" />
+      ? <RunningLog campaign={campaign(log)} sessionLog={log} mobileTab="active" />
       : <SessionLogEditor log={log} campaign={campaign(log)} onUpdate={vi.fn()} onDelete={vi.fn()} isMockMode />
     }</ConfirmDialogProvider></ToastProvider>);
     expect(screen.getAllByText('Time not recorded')).toHaveLength(2);
@@ -117,7 +117,7 @@ describe('a taken-back entry in the running log', () => {
   const renderLog = () =>
     render(
       <ToastProvider>
-        <RunningLog sessionLog={sessionLog()} mobileTab="active" />
+        <RunningLog campaign={campaign(sessionLog())} sessionLog={sessionLog()} mobileTab="active" />
       </ToastProvider>,
     );
 

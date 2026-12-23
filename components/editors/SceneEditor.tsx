@@ -35,6 +35,7 @@ import type { EntityCandidate } from '../../services/linking/matchingEngine';
 import { useDebouncedFieldCommit } from '../../hooks/useDebouncedFieldCommit';
 import { newId } from '@/utils/newId';
 import { SceneEncounterTab } from './EncounterPlanPanel';
+import { SceneLeads } from './SceneLeads';
 
 // ─── Save Status Indicator ────────────────────────────────────────────────────
 
@@ -252,6 +253,12 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
   const removeMention = (id: string) => {
     onUpdate(scene.id, { mentionedEntityIds: scene.mentionedEntityIds?.filter(saved => saved !== id) });
   };
+  // A lead tied to the scene is kept beside the mentions. "Leads here" shows it.
+  const toggleLead = (id: string) => {
+    const saved = scene.mentionedEntityIds ?? [];
+    if (saved.includes(id)) removeMention(id);
+    else onUpdate(scene.id, { mentionedEntityIds: [...saved, id] });
+  };
 
   const handleFieldRegenerate = (field: 'readAloudText' | 'gmNotes' | 'rewards') => (newValue: string) => {
     setFormData(prev => ({ ...prev, [field]: newValue }));
@@ -343,17 +350,14 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
           <div className="flex flex-wrap gap-2">
             {onSetActive && (
               <Button
-                variant={isActiveScene ? 'primary' : 'secondary'}
+                variant="secondary"
                 size="sm"
+                aria-pressed={!!isActiveScene}
+                title="The DM Coach works from the current scene. This does not start a session."
                 onClick={() => onSetActive(isActiveScene ? null : scene.id)}
-                className={isActiveScene ? 'ring-2 ring-offset-2 ring-offset-slate-900 ring-amber-500' : ''}
               >
-                {isActiveScene ? (
-                  <>
-                    <Icons.Sparkles className="w-4 h-4 mr-2 animate-pulse" />
-                    Active Session Scene
-                  </>
-                ) : 'Start Session Here'}
+                {isActiveScene && <Icons.Check className="mr-2 h-4 w-4" aria-hidden="true" />}
+                {isActiveScene ? 'Current scene' : 'Make this the current scene'}
               </Button>
             )}
             <Button variant="danger" size="sm" onClick={handleDelete} title="Delete Scene" className="pointer-coarse:min-w-11">
@@ -522,7 +526,7 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
           )}
 
           {/* ── Encounter Tab ─────────────────────────────────────────────── */}
-          <SceneEncounterTab activeTab={activeTab} formData={formData} npcs={campaign?.npcs ?? allNpcs} setFormData={setFormData} commit={commitMentionField} />
+          <SceneEncounterTab activeTab={activeTab} formData={formData} npcs={allNpcs} heroes={campaign?.playerCharacters} setFormData={setFormData} commit={commitMentionField} />
 
           {/* ── Connections Tab ───────────────────────────────────────────── */}
           {activeTab === 'connections' && (
@@ -553,7 +557,9 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                 )}
               </div>
 
-              <SceneMentions mentions={savedMentions} onNavigate={onNavigate} onRemove={removeMention} />
+              <SceneLeads key={scene.id} campaign={campaign} scene={scene} onToggle={toggleLead} onNavigate={onNavigate} />
+
+              <SceneMentions mentions={savedMentions.filter(({ type }) => type !== 'secret')} onNavigate={onNavigate} onRemove={removeMention} />
 
               {/* Smart Link Bar — detects unlinked entity mentions in scene text */}
               <SceneSmartLinkBar
@@ -665,7 +671,7 @@ function SceneMentions({ mentions, onNavigate, onRemove }: {
         {mentions.map(({ id, name, type }) => (
           <li key={id} className="flex items-center justify-between gap-2 text-sm text-slate-300">
             <span className="min-w-0 break-words">
-              {onNavigate && type !== 'secret'
+              {onNavigate
                 ? <EntityLink entityType={type} entityId={id} label={name} onNavigate={onNavigate} />
                 : name}
               <span className="ml-2 text-xs text-slate-400">{type}</span>

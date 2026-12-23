@@ -17,7 +17,7 @@ interface PlateProps {
   /** What the drawing shows, spoken. Each drawing has its own words; pass this to change them. */
   label?: string;
   /** A real picture, shown in place of the drawing. Same-origin or a `data:` address (the page's CSP). */
-  image?: { src: string; alt: string };
+  image?: { src: string; alt: string; onError?: () => void };
   /** The italic line under the frame. */
   caption?: React.ReactNode;
   /** `band`: a strip across a narrow page, with no frame and no caption. */
@@ -65,6 +65,7 @@ const PlatePicture: React.FC<{
       <img
         src={image.src}
         alt={image.alt}
+        onError={image.onError}
         className={twMerge(
           'block w-full bg-rw-plate object-cover',
           isPortrait && 'object-[50%_20%]',

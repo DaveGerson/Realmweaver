@@ -122,8 +122,7 @@ test.describe('Mobile Experience', () => {
       await expect(goLiveBtn).toBeVisible({ timeout: 8000 });
       await goLiveBtn.click();
 
-      // On mobile, "End Session" text is hidden (sm:inline). Wait for the session
-      // runner to load by checking for the mobile tab bar instead.
+      // Wait for the session runner to load by checking for the mobile tab bar.
       // The tabs are: Scenes, Active, Tools
       const scenesTab = page.getByRole('button', { name: /^scenes$/i });
       const activeTab = page.getByRole('button', { name: /^active$/i });

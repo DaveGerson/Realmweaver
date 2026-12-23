@@ -36,6 +36,11 @@ vi.mock('../../services/campaignService', () => ({
         getActiveCampaign: () => h.currentCampaign,
         updateNpc: h.updateNpc, updateFaction: h.updateFaction, updateLocation: vi.fn(),
         updatePlot: vi.fn(), updateAdventure: vi.fn(),
+    inDocument: (_id: string, write: () => unknown) => write(),
+    createNote: (note: object) => {
+      h.currentCampaign = { ...h.currentCampaign, notes: [...h.currentCampaign.notes, { ...note, id: 'note-1' }] };
+      return 'note-1';
+    },
     },
 }));
 
@@ -112,7 +117,7 @@ describe('WorldSimulationWizard confirms a destructive apply before closing', ()
         render(<AppLikeHost onApply={onApply} />);
 
         fireEvent.click(screen.getByRole('button', { name: /Simulate World/i }));
-        expect(await screen.findByText(/Review each narrative proposal and its suggested text edits/)).toBeTruthy();
+    expect(await screen.findByText('Wagons roll east under new banners.')).toBeTruthy();
         fireEvent.click(await screen.findByRole('button', { name: /^Apply/i }));
 
         // The mutation happened...
@@ -120,7 +125,9 @@ describe('WorldSimulationWizard confirms a destructive apply before closing', ()
         // ...and the DM is told so, rather than the modal vanishing silently.
         expect(screen.getByText(/Campaign text updated/i)).toBeTruthy();
         expect(screen.getByText('1 text change saved across 1 campaign entry.')).toBeTruthy();
-        expect(screen.getByText(/Event narratives are not stored, and the campaign clock has not advanced\./i)).toBeTruthy();
+    // The events it approved are kept, and the summary says where.
+    expect(h.currentCampaign.notes[0].content).toBe('The Circle Moves\nWagons roll east under new banners.');
+    expect(screen.getByText(/Campaign Notes/).textContent).toContain(h.currentCampaign.notes[0].title);
         expect(onApply).not.toHaveBeenCalled();
         expect(screen.queryByTestId('closed')).toBeNull();
 
@@ -131,7 +138,7 @@ describe('WorldSimulationWizard confirms a destructive apply before closing', ()
         expect(screen.getByRole('button', { name: 'Open simulation again' })).toBeTruthy();
         expect(h.currentCampaign.npcs[0].motivations).toBe('Protect the pass, and hunt the informant.');
         fireEvent.click(screen.getByRole('button', { name: 'Open simulation again' }));
-        expect(await screen.findByText(/Applying saves approved text edits/)).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Simulate World/i })).toBeTruthy();
     });
 
     it('still notifies the parent if the applied confirmation is dismissed via the header close button instead of Done (finding #24a)', async () => {

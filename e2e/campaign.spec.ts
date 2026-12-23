@@ -61,10 +61,9 @@ test('create campaign with guided DM style hides advanced features', async ({ pa
 
   await expect(page.locator('aside').getByRole('heading', { name: 'Guided Adventure' })).toBeVisible();
 
-  // Guided mode hides advanced tools — combat tracker should not appear in sidebar
-  await expect(
-    page.locator('aside').getByRole('button', { name: /combat tracker/i })
-  ).not.toBeVisible();
+  // Guided mode puts the World Graph away and keeps the Combat Tracker.
+  await expect(page.locator('aside').getByRole('button', { name: /combat tracker/i })).toBeVisible();
+  await expect(page.locator('aside').getByRole('button', { name: /world graph/i })).not.toBeVisible();
 });
 
 // ---------------------------------------------------------------------------

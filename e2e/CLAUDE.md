@@ -56,10 +56,11 @@ fixed overlay partly off-screen (this was the root cause of all 8 original mobil
 | `dm-tools.spec.ts` | DM Coach, Continuity Checker, Leads & Lore, shortcuts help. |
 | `session-runner.spec.ts` | Session prep wizard and the live session runner. |
 | `session-journey.spec.ts` | One whole in-person session: go live, prepared fight, party learns a lead, wrap-up, a second group's table. Seeds a campaign with `seedCampaign`. |
+| `live-scene.spec.ts` | The live scene: read-aloud first, tools that stay put, a double tap, a prepared fight on a phone, Undo clear of the log. |
 | `tools.spec.ts` | CombatTracker, DiceRoller, SecretsTracker. |
 | `visualizers.spec.ts` | RelationshipGraph, PlotTimeline. |
 | `realm-chat.spec.ts` | The floating RealmChat widget. |
-| `record-pages.spec.ts` | A person's and a place's illustrated page on a phone: edit in place, covered secrets, 44px targets, no sideways scroll. |
+| `record-pages.spec.ts` | A person's and a place's illustrated page on a phone: edit in place, a kept picture, covered secrets, 44px targets, no sideways scroll. |
 | `light-theme-contrast.spec.ts` | Every phone screen's text contrast, in light and dark (`contrast.ts`). |
 | `mobile.spec.ts` | Pins its own `test.use({ viewport: { width: 393, height: 851 }, isMobile: true })` so it is meaningful under either project. |
 

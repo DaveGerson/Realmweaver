@@ -45,6 +45,27 @@ const ADVENTURE_PROMPT_CHIPS = [
   'A mystery to solve',
 ];
 
+/** The way in for an adventure the GM already has written; nothing where it is not offered. */
+const BringInTextButton: React.FC<{ variant: 'secondary' | 'ghost'; onClick?: () => void; className?: string }> = ({
+  variant, onClick, className,
+}) =>
+  onClick ? (
+    <Button variant={variant} onClick={onClick} className={className}>
+      <Icons.FileText className="w-4 h-4 mr-1.5" aria-hidden="true" />
+      Bring in an adventure from text
+    </Button>
+  ) : null;
+
+const NoAdventures: React.FC<{ onBringInText?: () => void }> = ({ onBringInText }) => (
+  <div className="md:col-span-2 xl:col-span-3 text-center py-16">
+    <Icons.Adventures className="w-16 h-16 mx-auto mb-4 text-slate-700" aria-hidden="true" />
+    <p className="text-lg font-serif text-slate-300 mb-2">No adventures yet</p>
+    <p className="text-sm text-slate-400">Draft an adventure and add scenes when you are ready.</p>
+    <DashboardCreateShortcut label="Create your first adventure" />
+    <BringInTextButton variant="ghost" onClick={onBringInText} className="mx-auto mt-2 flex min-h-10" />
+  </div>
+);
+
 interface AdventureCardProps {
   adv: Adventure;
   index: number;
@@ -91,6 +112,8 @@ interface AdventureDashboardProps {
   onAdventureCreated: (data: AdventureForBatchAdd) => void;
   onSelectAdventure: (id: string) => void;
   onAddToast?: (message: string, variant?: 'success' | 'error' | 'info') => void;
+  /** Opens the wizard where a GM's own adventure text goes; campaigns only. */
+  onBringInText?: () => void;
   isMockMode: boolean;
   isOfficialSetting?: boolean;
   campaignContext?: string;
@@ -104,6 +127,7 @@ export const AdventureDashboard: React.FC<AdventureDashboardProps> = ({
   onAdventureCreated,
   onSelectAdventure,
   onAddToast,
+  onBringInText,
   isMockMode,
   isOfficialSetting,
   campaignContext,
@@ -172,6 +196,7 @@ export const AdventureDashboard: React.FC<AdventureDashboardProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <h2 className="text-2xl font-semibold font-serif text-slate-100">Existing Adventures ({adventures.length})</h2>
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 w-full sm:w-auto">
+              <BringInTextButton variant="secondary" onClick={onBringInText} />
               {canReuseModule && (
                 <Button
                   variant="secondary"
@@ -231,14 +256,7 @@ export const AdventureDashboard: React.FC<AdventureDashboardProps> = ({
                 <p className="text-slate-400">No adventures match "{searchTerm}"</p>
               </div>
             )}
-            {adventures.length === 0 && (
-              <div className="md:col-span-2 xl:col-span-3 text-center py-16">
-                <Icons.Adventures className="w-16 h-16 mx-auto mb-4 text-slate-700" aria-hidden="true" />
-                <p className="text-lg font-serif text-slate-300 mb-2">No adventures yet</p>
-                <p className="text-sm text-slate-400">Draft an adventure and add scenes when you are ready.</p>
-                <DashboardCreateShortcut label="Create your first adventure" />
-              </div>
-            )}
+            {adventures.length === 0 && <NoAdventures onBringInText={onBringInText} />}
           </div>
           <IncrementalListFooter
             hasMore={incremental.hasMore}

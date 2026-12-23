@@ -39,6 +39,9 @@ export interface QuickGeneratorFormProps<T> {
   placeholder: string;
   rows?: number;
   promptChips: readonly string[];
+  /** The words in "Your idea", when the page around the form keeps them. The form keeps its own without `onIdeaChange`. */
+  idea?: string;
+  onIdeaChange?: (words: string) => void;
   isMockMode: boolean;
   campaignContext?: string;
 
@@ -414,7 +417,9 @@ export function QuickGeneratorForm<T>(props: QuickGeneratorFormProps<T>): React.
   const workspace = useDashboardCreationWorkspace();
 
   const [mode, setMode] = useState<'quick' | 'chat'>('quick');
-  const [prompt, setPrompt] = useState('');
+  const [ownPrompt, setOwnPrompt] = useState('');
+  const prompt = props.onIdeaChange ? props.idea ?? '' : ownPrompt;
+  const setPrompt = props.onIdeaChange ?? setOwnPrompt;
   const [error, setError] = useState<string | null>(null);
   const [wideOptions, setWideOptions] = useState<WideOption<T>[]>([]);
   const singleRequest = useAiRequest<T>();

@@ -13,6 +13,7 @@
  *   loot                  "What can be found."   secrets       the spoiler, "What it hides."
  *   connections           "Ways on from here."   history       "What has happened here."
  *   zones / lair          "Edit battlefield"
+ *   pictures              "Pictures and maps.", its first view also at the head of the page
  *   parentLocationId      "Part of…", in the ties
  *   controllingFactionId  "Kept by…", in the ties
  *   subLocationIds        "Holds…", in the ties, with every place that names this one as its
@@ -32,6 +33,7 @@ import { ClassicLocationEditor } from './ClassicLocationEditor';
 import { usePlaceAddPerson } from './place/PlaceAddPerson';
 import { PlaceBattlefield } from './place/PlaceBattlefield';
 import { PlaceFinds } from './place/PlaceFinds';
+import { PlacePictures, PlacePlate } from './place/PlacePictures';
 import { PlacePoints } from './place/PlacePoints';
 import { PlaceSenses } from './place/PlaceSenses';
 import { PlaceTies } from './place/PlaceTies';
@@ -40,7 +42,6 @@ import { RecordAliases } from './record/RecordAliases';
 import { RecordFoot, type AskAiLine } from './record/RecordFoot';
 import { RecordHistory } from './record/RecordHistory';
 import { RecordPage } from './record/RecordPage';
-import { RecordPlate } from './record/RecordPlate';
 import { RecordPutBackScope } from './record/RecordPutBack';
 import { RecordSecret } from './record/RecordSecret';
 import { RecordReworkScope, RecordTextLine, type ReworkScope } from './record/RecordTextLine';
@@ -136,7 +137,6 @@ const IllustratedLocationEditor: React.FC<LocationLayoutProps> = ({
   };
 
   const parent = allLocations.find((other) => other.id === form.parentLocationId);
-  const name = form.name || 'Unnamed location';
 
   return (
     <RecordReworkScope value={reworkScope}>
@@ -147,7 +147,7 @@ const IllustratedLocationEditor: React.FC<LocationLayoutProps> = ({
           mood={atmosphere.pageMood ?? 'paper'}
           weather={atmosphere.pageWeather}
           still={still}
-          picture={<RecordPlate kind="place" name={form.name} drawing={atmosphere.plateDrawing} />}
+          picture={<PlacePlate place={form} drawing={atmosphere.plateDrawing} />}
           ties={
             <PlaceTies
               draft={draft}
@@ -198,6 +198,7 @@ const IllustratedLocationEditor: React.FC<LocationLayoutProps> = ({
             reworkAs="description"
           />
           <PlaceSenses draft={draft} isMockMode={isMockMode} campaignContext={campaignContext} />
+          <PlacePictures draft={draft} isDraftPreview={isDraftPreview} roster={campaign} onNavigate={onNavigate} />
           <PlacePoints draft={draft} />
           <PlaceFinds draft={draft} isMockMode={isMockMode} campaignContext={campaignContext} />
           <RecordSecret
@@ -210,7 +211,7 @@ const IllustratedLocationEditor: React.FC<LocationLayoutProps> = ({
             reworkAs="secrets"
           />
           <PlaceWaysOn draft={draft} allLocations={allLocations} onNavigate={onNavigate} />
-          <PlaceBattlefield key={location.id} draft={draft} npcs={campaign?.npcs ?? []} />
+          <PlaceBattlefield key={location.id} draft={draft} campaign={campaign} isMockMode={isMockMode} campaignContext={campaignContext} />
           <RecordHistory draft={draft} campaign={campaign} lead="What has happened here." prompt="What has happened here so far?" />
         </RecordPage>
       </RecordPutBackScope>

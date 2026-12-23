@@ -1,0 +1,130 @@
+{
+ "format": "rw.named-ties-cases/1",
+ "note": "Ties a record's own page shows and the world graph answers alike. Read by tests/world/namedTies.test.ts and aidm/tests/test_graph_named_ties.py. Each list is every tie of its kind in the world: a name that is only typed is read from the words when a page is drawn, and is stored as no tie.",
+ "world": {
+  "id": "saltmere",
+  "title": "Saltmere",
+  "npcs": [
+   {
+    "id": "bram",
+    "name": "Bram Holt",
+    "relationships": [],
+    "mentionedEntityIds": []
+   },
+   {
+    "id": "ilsa",
+    "name": "Ilsa Marren",
+    "relationships": [],
+    "mentionedEntityIds": []
+   }
+  ],
+  "locations": [
+   {
+    "id": "quay",
+    "name": "The Quay",
+    "subLocationIds": []
+   }
+  ],
+  "factions": [
+   {
+    "id": "wardens",
+    "name": "Lamp Wardens",
+    "memberIds": [],
+    "headquartersLocationId": "quay"
+   }
+  ],
+  "items": [],
+  "articles": [],
+  "adventures": [
+   {
+    "id": "lamp",
+    "title": "The Dark Lamp",
+    "scenes": [
+     {
+      "id": "altar",
+      "title": "The altar",
+      "locationId": "quay",
+      "npcIds": [
+       "bram"
+      ],
+      "mentionedEntityIds": [
+       "ledger",
+       "wardens"
+      ]
+     },
+     {
+      "id": "road",
+      "title": "The road",
+      "npcIds": [
+       "bram"
+      ]
+     }
+    ]
+   }
+  ],
+  "plots": [],
+  "secrets": [
+   {
+    "id": "ledger",
+    "title": "The ledger is in the lamp room",
+    "content": "Behind the lamp.",
+    "category": "clue",
+    "linkedEntityIds": [],
+    "createdAt": "2026-01-01"
+   },
+   {
+    "id": "bell",
+    "title": "The bell hums",
+    "content": "At night.",
+    "category": "clue",
+    "linkedEntityIds": [
+     "bram"
+    ],
+    "createdAt": "2026-01-01"
+   }
+  ],
+  "sessionLogs": [],
+  "playerCharacters": [],
+  "notes": [
+   {
+    "id": "witness",
+    "title": "What the witness saw",
+    "content": "@Bram Holt was on the stairs of @The Quay, and Ilsa Marren was not.",
+    "tags": [],
+    "mentionedEntityIds": [
+     "bram",
+     "quay"
+    ]
+   },
+   {
+    "id": "typed",
+    "title": "Rope",
+    "content": "Bram Holt sold it.",
+    "tags": []
+   }
+  ]
+ },
+ "mentionedInNotes": [
+  [
+   "witness",
+   "bram"
+  ],
+  [
+   "witness",
+   "quay"
+  ]
+ ],
+ "leadsTiedToScenes": [
+  [
+   "altar",
+   "ledger"
+  ]
+ ],
+ "seats": [
+  [
+   "wardens",
+   "quay"
+  ]
+ ],
+ "about": "The ties a record's own page shows: notes it is mentioned in, leads tied to a scene, and faction seats."
+}

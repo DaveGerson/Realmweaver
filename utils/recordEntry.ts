@@ -8,8 +8,9 @@
  * `storyProfile.ties[].localEntityId`).
  */
 import type {
-  Article, EncounterPlan, Faction, Item, ItemHolderKind, ItemMechanics5e, Location, MechanicalBuild, NPC, NPCLifeStatus, PlayerCharacter, Scene, SessionLog, StoryProfile, TableRunMetadata, Zone,
+  Article, EncounterPlan, Faction, Item, ItemHolderKind, ItemMechanics5e, Location, MechanicalBuild, NPC, NPCLifeStatus, PlacePicture, PlayerCharacter, Scene, SessionLog, StoryProfile, TableRunMetadata, WayWords, Zone,
 } from '../types/index';
+import { readPins } from './pins';
 
 type Raw = Record<string, unknown>;
 
@@ -44,7 +45,9 @@ function zones(value: unknown): Zone[] | undefined {
     tags: names(z.tags) ?? [],
     adjacent: names(z.adjacent) ?? [],
     seen: z.seen === true,
-  }));
+    ground: text(z.ground),
+    ways: Array.isArray(z.ways) ? z.ways.filter((way): way is WayWords => isObject(way) && !!text(way.to) && !!text(way.words)) : undefined,
+  })).map(zone => present(zone) as Zone);
   return kept.length > 0 ? kept : undefined;
 }
 
@@ -77,11 +80,22 @@ export const npcFields = (raw: Raw): Partial<NPC> => ({
   tags: names(raw.tags),
 });
 
+/** A picture the AI DM app kept is not on this computer, but its row stays, so the campaign can go back with it. */
+function pictures(value: unknown): PlacePicture[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const kept = value.filter(isObject).filter(row => text(row.id) && text(row.url)).map(row => {
+    const pins = readPins(row.pins);
+    return present({ ...row, pins: pins.length > 0 ? pins : undefined }) as unknown as PlacePicture;
+  });
+  return kept.length > 0 ? kept : undefined;
+}
+
 export const locationFields = (raw: Raw): Partial<Location> => {
   const lair = isObject(raw.lair) ? present({ of: text(raw.lair.of), regionalEffects: text(raw.lair.regionalEffects) }) : {};
   return {
     aliases: names(raw.aliases),
     zones: zones(raw.zones),
+    pictures: pictures(raw.pictures),
     lair: Object.keys(lair).length > 0 ? lair : undefined,
     tags: names(raw.tags),
   };

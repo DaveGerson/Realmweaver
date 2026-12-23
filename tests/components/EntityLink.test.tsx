@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const CAMPAIGN = {
   id: 'c1',
   title: 'Ashfall',
-  npcs: [{ id: 'npc-vex', name: 'Captain Vex', description: 'A grizzled dock captain.' }],
+  npcs: [{ id: 'npc-vex', name: 'Captain Vex', description: 'A grizzled dock captain.', relationships: [], history: [] }],
   locations: [], factions: [], items: [], adventures: [], articles: [], plots: [],
   sessionLogs: [], playerCharacters: [], notes: [], scenes: [],
 };
@@ -23,10 +23,14 @@ vi.mock('@/services/campaignService', () => ({
     isPinned: () => false,
     pinEntity: vi.fn(),
     unpinEntity: vi.fn(),
+    updateNpc: vi.fn(),
   },
 }));
 
+import { DialogShell } from '@/components/common/DialogShell';
 import { EntityLink } from '@/components/common/EntityLink';
+import { RecordLink } from '@/components/editors/record/RecordLink';
+import { campaignService } from '@/services/campaignService';
 
 const CARD_NAME = 'Quick info: Captain Vex';
 
@@ -95,5 +99,69 @@ describe('EntityLink', () => {
       });
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+  });
+
+  it('closes at Escape pressed in a field of the page, which keeps its words and the focus', () => {
+    vi.useFakeTimers();
+    const dropsItsWords = vi.fn();
+    render(<input aria-label="A line" onKeyDown={dropsItsWords} />);
+    const link = renderLink();
+    screen.getByRole('textbox').focus();
+    fireEvent.pointerEnter(link, { pointerType: 'mouse' });
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(dropsItsWords).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+    expect(dropsItsWords).toHaveBeenCalledOnce();
+  });
+
+  it('on a page leaves the focus on the link that was pressed, and Escape to a dialog opened over the card', () => {
+    const link = renderLink();
+    link.focus();
+    fireEvent.click(link);
+    expect(document.activeElement).toBe(link);
+    const onClose = vi.fn();
+    const over = render(<DialogShell isOpen onClose={onClose} ariaLabel="Search"><button type="button">Go</button></DialogShell>);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledOnce();
+    over.unmount();
+    expect(screen.getByRole('dialog', { name: CARD_NAME })).toBeTruthy();
+  });
+
+  it.each([
+    [1280, <EntityLink entityType="npc" entityId="npc-vex" label="Captain Vex" onNavigate={vi.fn()} />],
+    [390, <EntityLink entityType="npc" entityId="npc-vex" label="Captain Vex" onNavigate={vi.fn()} />],
+    [1280, <RecordLink type="npc" id="npc-vex" onNavigate={vi.fn()}>Captain Vex</RecordLink>],
+  ])('in a dialog %i px wide, takes the focus when its link is pressed and gives it back', (width, name) => {
+    atWidth(width, () => {
+      const onClose = vi.fn();
+      render(<DialogShell isOpen onClose={onClose} ariaLabel="Look up">{name}</DialogShell>);
+      const link = screen.getByRole('button', { name: 'Show quick info for Captain Vex' });
+      fireEvent.click(link);
+      expect(screen.getByRole('dialog', { name: CARD_NAME }).contains(document.activeElement)).toBe(true);
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(screen.queryByRole('dialog', { name: CARD_NAME })).toBeNull();
+      expect(document.activeElement).toBe(link);
+      expect(onClose).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    ['Escape', (field: Element) => fireEvent.keyDown(field, { key: 'Escape' })],
+    ['a press outside', () => fireEvent.pointerDown(document.body)],
+  ])('keeps what was typed in the card when %s closes it', (_, leave) => {
+    fireEvent.click(renderLink());
+    fireEvent.click(screen.getByRole('button', { name: 'Expand quick card' }));
+    const field = screen.getByRole('textbox', { name: 'Description' });
+    field.focus();
+    fireEvent.change(field, { target: { value: 'She sold the dock.' } });
+    leave(field);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(campaignService.updateNpc).toHaveBeenCalledWith('npc-vex', { description: 'She sold the dock.' });
+    vi.mocked(campaignService.updateNpc).mockClear();
   });
 });

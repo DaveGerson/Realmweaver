@@ -1,14 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { computeBacklinks } from '../utils/backlinkUtils';
+import { computeBacklinks, itemsHeldBy, recordMentions } from '../utils/backlinkUtils';
 import type { Campaign } from '../types/Campaign';
 import type { NPC } from '../types/NPC';
-import type { Location } from '../types/Location';
+import type { Location, PlacePicture } from '../types/Location';
 import type { Faction } from '../types/Faction';
 import type { Item } from '../types/Item';
 import type { Adventure } from '../types/Adventure';
 import type { Article } from '../types/Article';
 import type { Plot } from '../types/Plot';
 import type { SessionLog } from '../types/SessionLog';
+import { pictureUrl } from './helpers/records';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -479,10 +480,70 @@ describe('computeBacklinks for Scene', () => {
 // Unknown entity type
 // ---------------------------------------------------------------------------
 
+describe('computeBacklinks for a record a picture shows', () => {
+  const picture = (id: string, kind: PlacePicture['kind'], ...targets: Array<[string, string]>) => ({
+    id, kind, url: pictureUrl(id),
+    pins: targets.map(([type, target], index) => ({ id: `${id}-${index}`, label: '', x: 1, y: 1, playersMaySee: false, target: { type, id: target } })),
+  }) as PlacePicture;
+  const campaign = makeCampaign({
+    locations: [
+      makeLocation({ id: 'coast', name: 'The coast', pictures: [
+        picture('north', 'region-map', ['npc', 'npc-1'], ['location', 'keep'], ['location', 'coast']),
+        picture('south', 'zone-map', ['npc', 'npc-1'], ['zone', 'item-1']),
+        picture('view', 'view', ['npc', 'npc-1'], ['faction', 'fac-1'], ['item', 'item-1']),
+      ] }),
+      makeLocation({ id: 'keep', name: 'The keep', pictures: [picture('plan', 'zone-map', ['location', 'coast'])] }),
+    ],
+  });
+  const shown = (id: string, type: string) =>
+    (computeBacklinks(id, type, campaign).location ?? []).map(({ name, relationshipLabel }) => `${relationshipLabel} ${name}`);
+
+  it('says each place whose map or picture has a pin on it, once for each', () => {
+    expect(shown('npc-1', 'npc')).toEqual(['Shown on a map of The coast', 'Shown on a picture of The coast']);
+    expect(shown('fac-1', 'faction')).toEqual(['Shown on a picture of The coast']);
+    expect(shown('keep', 'location')).toEqual(['Shown on a map of The coast']);
+  });
+
+  it('takes a zone for no other record of its id, and leaves out a place on its own map', () => {
+    expect(shown('item-1', 'item')).toEqual(['Shown on a picture of The coast']);
+    expect(shown('coast', 'location')).toEqual(['Shown on a map of The keep']);
+  });
+});
+
 describe('computeBacklinks for unknown type', () => {
     it('returns empty object', () => {
         const campaign = makeCampaign();
         const result = computeBacklinks('x', 'unknown-type', campaign);
         expect(result).toEqual({});
     });
+});
+
+describe('recordMentions', () => {
+  it('gives articles first, then scenes, people, places and factions that mention the record, each once', () => {
+    const campaign = makeCampaign({
+      articles: [makeArticle({ id: 'art-1', title: 'Ropes', relatedEntityIds: ['npc-1'], mentionedEntityIds: ['npc-1'] })],
+      npcs: [
+        makeNpc(),
+        makeNpc({ id: 'npc-2', name: 'Bram', mentionedEntityIds: ['npc-1'], relationships: [{ targetId: 'npc-1', relationType: 'friend' }] as NPC['relationships'] }),
+      ],
+      factions: [makeFaction({ memberIds: ['npc-1'] }), makeFaction({ id: 'fac-2', name: 'Wardens', mentionedEntityIds: ['npc-1'] })],
+    });
+    expect(recordMentions(campaign, 'npc-1', 'npc').map(entry => `${entry.entityType}:${entry.id}`)).toEqual(['article:art-1', 'npc:npc-2', 'faction:fac-2']);
+  });
+
+  it('leaves session logs and notes out: they are not stored ties', () => {
+    const campaign = makeCampaign({
+      npcs: [makeNpc({ name: 'Ilsa Marren' })],
+      sessionLogs: [{ id: 's', title: 'Session 1', status: 'completed', recap: 'Ilsa Marren sang.', relatedPlotIds: [] }] as unknown as SessionLog[],
+    });
+    expect(recordMentions(campaign, 'npc-1', 'npc')).toEqual([]);
+  });
+});
+
+describe('itemsHeldBy', () => {
+  it('gives what a person carries or a place keeps', () => {
+    const campaign = makeCampaign({ items: [makeItem({ id: 'a', holderId: 'npc-1' }), makeItem({ id: 'b', holderId: 'loc-1' }), makeItem({ id: 'c' })] });
+    expect(itemsHeldBy(campaign, 'npc-1').map(item => item.id)).toEqual(['a']);
+    expect(itemsHeldBy(campaign, 'loc-1').map(item => item.id)).toEqual(['b']);
+  });
 });

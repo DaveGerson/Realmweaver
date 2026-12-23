@@ -13,8 +13,8 @@ Every React component in the app. Hooks live in `hooks/` (see `hooks/CLAUDE.md`)
 | `layout/` | `Header` (+ `HeaderMenu`), `CampaignSidebar` (+ `sidebar/`), `ContentWrapper`, `ViewRouter`, `StatusBanners`. |
 | `dialogs/` | Multi-step / long-running modals: `DmCoach` (+ `DmCoachCheckIn` — the zero-prompt "Ask the Table" tab body), `EvocationWizard`, `WorldSimulationWizard`, `ContinuityChecker`, `SessionPrepWizard` (+ `prep/`: `SceneMenuSuggestions` "Suggest a few" → check → "Add N" / "Discard", `StrongStartStyles` chip row — "Draft it from last session" / "Drop into action" / "Reincorporate", `LazyChecklist` — collapsed-by-default, never-red mirror of Shea's eight steps on Review & Go Live), `SessionEndWizard`, `ExportModal`, `StartTableDialog` (run a campaign for another group), `AddSavedModuleDialog` (bring an adventure over from another campaign), `SavedCharacterSheetDialog`. |
 | `views/` | Top-level screens: `TonightsTable`, `WelcomeScreen`, `CampaignCreator`, `FirstCampaignWizard`, `CrossCampaignDashboard`, `SessionRunner` (+ `session/`: `SceneListPanel`, `ActiveScenePanel`, `StagePanel`, `QuickToolsPanel` — which hosts the Callback Machine's zero-prompt "Complicate This" flow, GM Intrusion, the dormant shelf, Extras and Quick Tables — `QuickNpcGenerator`, `RunningLog`). |
-| `tools/` | `CombatTracker` (+ `EncounterZonesPanel`, `PlannedFightBar`), `DiceRoller`, `SecretsTracker` ("Leads & Lore"). |
-| `visualizers/` | `RelationshipGraph`, `PlotTimeline` — heavy dep (D3); `RelationshipGraph` is `React.lazy`-loaded from `ViewRouter`. |
+| `tools/` | `CombatTracker` (its rows, notices and turn bar in `combat/`, + `EncounterZonesPanel`, `EncounterDifficultyReadout`), `DiceRoller`, `SecretsTracker` ("Leads & Lore"). |
+| `visualizers/` | `WorldGraphView` (the relationship map, `RelationshipGraph`, and the region maps, `PlaceMap`), `PlotTimeline` — heavy dep (D3); `WorldGraphView` is `React.lazy`-loaded from `ViewRouter`. |
 | `RealmChat/` | `RealmChatWidget` — the only place indigo is allowed. |
 
 ## Three-tier hierarchy
@@ -141,8 +141,15 @@ through `useBuildDraft` and `utils/build5e`, never straight to the record. The o
 ### Prepared fights
 
 `SceneEditor`'s Encounter tab (`EncounterPlanPanel`) writes `Scene.encounter`; `LocationEditor`'s Battlefield tab
-(`BattlefieldPanel`) writes `Location.zones` / `lair`. `PlannedFightBar` offers the live scene's plan in both places the
-tracker shows: the Session Runner's drawer and the Combat Tracker page. It goes away once a plan is in the tracker.
+(`BattlefieldPanel`) writes `Location.zones` / `lair`. The live scene shows its plan (`views/session/PreparedFightPanel`),
+and the Combat Tracker offers the same one (`tools/combat/`), in the runner's drawer and on its own page
+(`views/session/CombatPage`). Nothing starts by itself. `views/session/useSessionFight` is the one way in.
+
+### Pictures
+
+A portrait or crest is small and stays inside the campaign. A place's pictures (`editors/place/PlacePictures`, pins in
+`PicturePins`) are links to files on this computer. `common/PictureUpload` keeps either one, and drops an upload whose
+record or campaign is no longer the one open.
 
 ### StatusBanners (`layout/`)
 

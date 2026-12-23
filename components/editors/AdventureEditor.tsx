@@ -6,6 +6,7 @@ import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
 import { PageTitle } from '../common/PageHeader';
 import { PrepDocumentView } from './PrepDocumentView';
+import { SceneOrderButtons, useSceneOrder } from './SceneOrderButtons';
 import { RegenerateButton } from '../common/RegenerateButton';
 import { buildEntityContext } from '../../utils/entityUtils';
 import { generateScene } from '../../services/aiService';
@@ -46,6 +47,8 @@ interface AdventureEditorProps {
   isMockMode?: boolean;
   campaignContext?: string;
   onNavigate?: (entityType: QuickCardEntityType, entityId: string) => void;
+  /** Adds a blank scene to the adventure and opens it, for a GM who has the words already. Never in a preview. */
+  onWriteScene?: (adventureId: string) => void;
 }
 
 const ADVENTURE_TABS: TabDefinition[] = [
@@ -54,7 +57,8 @@ const ADVENTURE_TABS: TabDefinition[] = [
   { id: 'prepDoc',   label: 'Prep Document', icon: Icons.FileCode },
 ];
 
-export const AdventureEditor: React.FC<AdventureEditorProps> = ({ adventure, campaign, onUpdate, onDelete, isMockMode = false, campaignContext, onNavigate, isPreview = false }) => {
+/** One adventure's page: what it is about, its scenes in order, and the whole of it to read. */
+export const AdventureEditor: React.FC<AdventureEditorProps> = ({ adventure, campaign, onUpdate, onDelete, isMockMode = false, campaignContext, onNavigate, isPreview = false, onWriteScene }) => {
   // Chat-generator/EvocationWizard preview panels render this editor against
   // an unsaved draft with the synthetic id 'preview' — campaignService has no
   // such adventure, so campaignService.createScene('preview', ...) silently
@@ -116,11 +120,6 @@ export const AdventureEditor: React.FC<AdventureEditorProps> = ({ adventure, cam
 
   // --- Generate Next Scene ---
   const sceneCount = adventure.scenes.length;
-  // Keep saved titles, hooks and scene prose out of the human prompt. Record
-  // identities and supporting campaign detail travel in the GM context.
-  const sceneGenerationDefaultPrompt = sceneCount
-    ? 'Generate the next scene for the selected adventure. Follow its most recent scene and give the players something compelling to do.'
-    : 'Generate the first scene for the selected adventure. Build on its hook and give the players something compelling to do.';
 
   const handleGenerateNextScene = (prompt: string) => sceneRequest.generate({
     ask: signal => generateScene(prompt, isMockMode, campaignContext, signal),
@@ -232,35 +231,10 @@ export const AdventureEditor: React.FC<AdventureEditorProps> = ({ adventure, cam
 
           {/* Scenes Tab */}
           {activeTab === 'scenes' && (
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-white/[0.06]">
-                <div className="flex items-center gap-2 text-sm text-slate-400">
-                  <Icons.Scenes className="w-4 h-4" aria-hidden="true" />
-                  <span>{adventure.scenes.length} scene{adventure.scenes.length !== 1 ? 's' : ''}</span>
-                </div>
-                <GenerateHerePanel
-                  buttonLabel="Generate next scene"
-                  defaultPrompt={sceneGenerationDefaultPrompt}
-                  isGenerating={sceneRequest.isGenerating}
-                  onCancel={sceneRequest.cancel}
-                  onGenerate={handleGenerateNextScene}
-                  disabled={isDraftPreview}
-                  disabledReason={isDraftPreview ? 'Save this adventure before generating scenes.' : undefined}
-                />
-              </div>
-              {sceneRequest.error && (
-                <p role="alert" className="text-xs text-red-400">{sceneRequest.error}</p>
-              )}
-
-              {adventure.scenes.length === 0 ? (
-                <p className="text-sm text-slate-400 italic">No scenes yet. Generate one above, or add scenes from the adventure dashboard.</p>
-              ) : (
-                <AdventureSceneList
-                  adventure={adventure} campaign={campaign} isPreview={isDraftPreview}
-                  onNavigate={onNavigate} onUpdate={onUpdate}
-                />
-              )}
-            </div>
+            <AdventureScenesTab
+              adventure={adventure} campaign={campaign} isPreview={isDraftPreview} request={sceneRequest}
+              onGenerate={handleGenerateNextScene} onWriteScene={onWriteScene} onNavigate={onNavigate} onUpdate={onUpdate}
+            />
           )}
 
           {/* Prep Document Tab */}
@@ -274,6 +248,63 @@ export const AdventureEditor: React.FC<AdventureEditorProps> = ({ adventure, cam
   );
 };
 
+/** The adventure's scenes in order, with the ways to add one. */
+function AdventureScenesTab({ adventure, campaign, isPreview, request, onGenerate, onWriteScene, onNavigate, onUpdate }:
+  Pick<AdventureEditorProps, 'adventure' | 'campaign' | 'isPreview' | 'onWriteScene' | 'onNavigate' | 'onUpdate'> & {
+    /** Held by the editor, so a scene being written survives a look at another tab. */
+    request: Pick<ReturnType<typeof useGenerateHere>, 'isGenerating' | 'cancel' | 'error'>;
+    onGenerate: (prompt: string) => void;
+  }) {
+  const writeScene = isPreview ? undefined : onWriteScene;
+  const sceneCount = adventure.scenes.length;
+  // Keep saved titles, hooks and scene prose out of the human prompt. Record
+  // identities and supporting campaign detail travel in the GM context.
+  const sceneGenerationDefaultPrompt = sceneCount
+    ? 'Generate the next scene for the selected adventure. Follow its most recent scene and give the players something compelling to do.'
+    : 'Generate the first scene for the selected adventure. Build on its hook and give the players something compelling to do.';
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-white/[0.06]">
+        <div className="flex items-center gap-2 text-sm text-slate-400">
+          <Icons.Scenes className="w-4 h-4" aria-hidden="true" />
+          <span>{sceneCount} scene{sceneCount !== 1 ? 's' : ''}</span>
+        </div>
+        <div className="flex flex-wrap items-start gap-2">
+          {writeScene && (
+            <Button variant="secondary" size="sm" onClick={() => writeScene(adventure.id)}>
+              Write or paste it yourself
+            </Button>
+          )}
+          <GenerateHerePanel
+            buttonLabel="Generate next scene"
+            defaultPrompt={sceneGenerationDefaultPrompt}
+            isGenerating={request.isGenerating}
+            onCancel={request.cancel}
+            onGenerate={onGenerate}
+            disabled={isPreview}
+            disabledReason={isPreview ? 'Save this adventure before generating scenes.' : undefined}
+          />
+        </div>
+      </div>
+      {request.error && (
+        <p role="alert" className="text-xs text-red-400">{request.error}</p>
+      )}
+
+      {sceneCount === 0 ? (
+        <p className="text-sm text-slate-400 italic">
+          No scenes yet.{writeScene && ' Write or paste one yourself, or generate one above.'}
+        </p>
+      ) : (
+        <AdventureSceneList
+          adventure={adventure} campaign={campaign} isPreview={isPreview}
+          onNavigate={onNavigate} onUpdate={onUpdate}
+        />
+      )}
+    </div>
+  );
+}
+
 function AdventureSceneList({
   adventure, campaign, isPreview: isDraftPreview, onNavigate, onUpdate,
 }: Pick<AdventureEditorProps, 'adventure' | 'campaign' | 'isPreview' | 'onNavigate' | 'onUpdate'>) {
@@ -284,60 +315,70 @@ function AdventureSceneList({
   // open, and a host without `onNavigate` has nowhere to send the click, so
   // those render the same rows as plain, non-interactive items.
   const canOpenScenes = !isDraftPreview && !!onNavigate;
+  const order = useSceneOrder(adventure, campaign.id);
+  const canMove = !isDraftPreview && adventure.scenes.length > 1;
 
   return (
-    <ol className="space-y-2">
-      {adventure.scenes.map((scene, index) => {
-        const title = scene.title || 'Untitled scene';
-        const rowContent = (
-          <>
-            <span className="w-5 flex-shrink-0 text-right text-xs tabular-nums text-slate-400">{index + 1}</span>
-            <Icons.Scenes className="h-4 w-4 flex-shrink-0 text-blue-300/80" aria-hidden="true" />
-            <span className="min-w-0 flex-grow font-serif text-[15px] leading-snug text-slate-100">{title}</span>
-            {scene.type && (
-              <span className="flex-shrink-0 rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 text-[11px] capitalize text-slate-300">
-                {scene.type}
-              </span>
-            )}
-            {canOpenScenes && (
-              <Icons.ChevronRight
-                className="h-4 w-4 flex-shrink-0 text-slate-500 transition-colors group-hover:text-slate-300"
-                aria-hidden="true"
-              />
-            )}
-          </>
-        );
-        return (
-          <li key={scene.id ?? index}>
-            {canOpenScenes ? (
-              <button
-                type="button"
-                onClick={() => onNavigate!('scene', scene.id)}
-                title={`Open “${title}”`}
-                className="group flex min-h-[44px] w-full items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2.5 text-left transition-colors hover:border-white/[0.14] hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
-              >
-                {rowContent}
-              </button>
-            ) : (
-              <div className="flex min-h-[44px] items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2.5">
-                {rowContent}
+    <>
+      <p role="status" className="sr-only">{order.said}</p>
+      <ol className="space-y-2">
+        {adventure.scenes.map((scene, index) => {
+          const title = scene.title || 'Untitled scene';
+          const rowContent = (
+            <>
+              <span className="w-5 flex-shrink-0 text-right text-xs tabular-nums text-slate-400">{index + 1}</span>
+              <Icons.Scenes className="h-4 w-4 flex-shrink-0 text-blue-300/80" aria-hidden="true" />
+              <span className="min-w-0 flex-grow font-serif text-[15px] leading-snug text-slate-100">{title}</span>
+              {scene.type && (
+                <span className="flex-shrink-0 rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 text-[11px] capitalize text-slate-300">
+                  {scene.type}
+                </span>
+              )}
+              {canOpenScenes && (
+                <Icons.ChevronRight
+                  className="h-4 w-4 flex-shrink-0 text-slate-500 transition-colors group-hover:text-slate-300"
+                  aria-hidden="true"
+                />
+              )}
+            </>
+          );
+          return (
+            <li key={scene.id ?? index}>
+              <div className="flex items-center gap-1">
+                {canOpenScenes ? (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate!('scene', scene.id)}
+                    title={`Open “${title}”`}
+                    className="group flex min-h-[44px] min-w-0 flex-1 items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2.5 text-left transition-colors hover:border-white/[0.14] hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                  >
+                    {rowContent}
+                  </button>
+                ) : (
+                  <div className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2.5">
+                    {rowContent}
+                  </div>
+                )}
+                {canMove && (
+                  <SceneOrderButtons order={order} sceneId={scene.id} title={title} index={index} count={adventure.scenes.length} />
+                )}
               </div>
-            )}
-            <SceneLinkReview
-              scene={normalizeDraft ? normalizeDraft(scene) : scene}
-              roster={campaign}
-              onChange={links => {
-                if (isDraftPreview) {
-                  const scenes = adventure.scenes.map((s, i) => i === index ? { ...s, ...links } : s);
-                  onUpdate(adventure.id, { scenes });
-                } else {
-                  campaignService.inDocument(campaign.id, () => campaignService.updateScene(adventure.id, scene.id, links));
-                }
-              }}
-            />
-          </li>
-        );
-      })}
-    </ol>
+              <SceneLinkReview
+                scene={normalizeDraft ? normalizeDraft(scene) : scene}
+                roster={campaign}
+                onChange={links => {
+                  if (isDraftPreview) {
+                    const scenes = adventure.scenes.map((s, i) => i === index ? { ...s, ...links } : s);
+                    onUpdate(adventure.id, { scenes });
+                  } else {
+                    campaignService.inDocument(campaign.id, () => campaignService.updateScene(adventure.id, scene.id, links));
+                  }
+                }}
+              />
+            </li>
+          );
+        })}
+      </ol>
+    </>
   );
 }

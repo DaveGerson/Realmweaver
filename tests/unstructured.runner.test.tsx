@@ -22,6 +22,8 @@
  *  5. Everyone present (scene cast ∪ Stage cast) gets an NPC card, and the
  *     Stage's place wins over the scene's.
  *  6. A plot clock tick routes to tickPlotClock.
+ *  7. What the GM reads comes in the order they need it: a scene's own words before the Stage and
+ *     last session folded at the end; with no scene, the Stage and then last session.
  */
 
 import React from 'react';
@@ -31,6 +33,13 @@ import type { Campaign, SessionLog } from '../types/index';
 import { ToastProvider } from '../hooks/useToast';
 import { ConfirmDialogProvider } from '../hooks/useConfirmDialog';
 import { createDefaultScene, createDefaultSession } from '../utils/entityUtils';
+import { sessionDateWords } from '../utils/sessionDates';
+import { composeStrongStartPrepNotes } from '../utils/strongStartFormat';
+import { TEST_TIMEOUT } from './helpers/waits';
+
+// Each test renders the Session Runner: on a loaded machine two passed CI's default 5 s a test (6.1
+// s and 5.4 s at load ~20).
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 const h = vi.hoisted(() => ({
     store: {
@@ -47,6 +56,7 @@ const h = vi.hoisted(() => ({
         removePlannedScene: vi.fn(),
         setStageLocation: vi.fn(),
         addNpcToStage: vi.fn(() => true),
+    bringIntoScene: vi.fn(),
         removeNpcFromStage: vi.fn(),
         setStageFocus: vi.fn(),
         tickPlotClock: vi.fn(),
@@ -57,7 +67,8 @@ const h = vi.hoisted(() => ({
         updateNpc: vi.fn(),
         createNpc: vi.fn(),
         updateScene: vi.fn(),
-        recordPartyLearned: vi.fn(),
+    updateSessionLog: vi.fn(),
+        recordPartyLearned: vi.fn(() => true),
         getActiveCampaign: vi.fn(),
         subscribe: () => () => {},
         getState: () => ({ campaigns: [], activeCampaignId: null, appStatus: 'editing', saveStatus: 'idle', lastSavedAt: null }),
@@ -156,11 +167,26 @@ describe('2. Stage actions route to the store', () => {
         expect(h.store.setStageFocus).toHaveBeenLastCalledWith('The barkeep names a price');
     });
 
-    it('saving a freeform place creates a location and points the Stage at it', () => {
+  it.each([['with no scene open', {}], ['with a scene open', { activeSceneId: 's-a1' }]])('a name nobody has becomes a person on stage, %s', (_when, over) => {
+    h.store.createNpc.mockReturnValue('npc-new');
+    renderRunner(makeCampaign({ activeSessionId: 'log-1', ...over }), makeSession({ adventureId: 'adv-a', plannedSceneIds: ['s-a1'] }));
+    fireEvent.click(screen.getByRole('button', { name: /Add someone/ }));
+    const search = screen.getByLabelText('Search NPCs');
+    fireEvent.change(search, { target: { value: 'Marta' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(h.store.createNpc).toHaveBeenCalledTimes(1);
+    const made = h.store.createNpc.mock.calls[0][0] as Record<string, unknown>;
+    expect(made).toMatchObject({ name: 'Marta', description: '' });
+    expect(made).not.toHaveProperty('id');
+    expect(h.store.bringIntoScene.mock.calls).toEqual([['npc-new']]);
+  });
+
+  it('saving a freeform place creates a location and points the Stage at it, without the moment in its description', () => {
         const campaign = makeCampaign({ activeSessionId: 'log-1' });
         renderRunner(campaign, makeSession({ stage: { npcIds: [], place: 'a nameless roadside shrine', focus: 'Rain' } }));
         fireEvent.click(screen.getByRole('button', { name: /Save as a location/ }));
-        expect(h.store.createLocation).toHaveBeenCalledWith(expect.objectContaining({ name: 'a nameless roadside shrine', description: 'Rain' }));
+    expect(h.store.createLocation).toHaveBeenCalledWith(expect.objectContaining({ name: 'a nameless roadside shrine', description: '' }));
+    expect((screen.getByLabelText("What's happening right now") as HTMLInputElement).value).toBe('Rain');
         expect(h.store.setStageLocation).toHaveBeenCalledWith('loc-new');
     });
 });
@@ -211,6 +237,200 @@ describe('4 & 5. Cross-adventure resolution and the present set', () => {
     });
 });
 
+describe('A prepared session: each scene shows its own people', () => {
+  const night = (over: Partial<SessionLog> = {}) => makeSession({
+    plannedSceneIds: ['s-a1', 's-b1'], plannedNpcIds: ['npc-2', 'npc-1', 'npc-3'], plannedLocationIds: ['loc-1', 'loc-2'], ...over,
+  });
+  const onStage = () => makeCampaign({ activeSessionId: 'log-1', activeSceneId: 's-a1' });
+
+  it('shows the scene\'s cast, and offers the planned people who are in no scene first', () => {
+    renderRunner(onStage(), night());
+    expect(screen.getByRole('button', { name: 'Log a line for Gundren Mott' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Log a line for Serah Vane' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Log a line for Old Pell' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Add someone/ }));
+    const expected = screen.getByRole('list', { name: 'Expected tonight' });
+    expect(within(expected).getAllByRole('button')).toHaveLength(1);
+    expect(within(expected).getByRole('button', { name: /Old Pell/ })).toBeTruthy();
+  });
+
+  it('keeps someone taken out in prep out of the scene, one click away', () => {
+    renderRunner(onStage(), night({ plannedNpcIds: ['npc-1'], plannedLocationIds: ['loc-2'] }));
+    expect(screen.queryByRole('button', { name: 'Log a line for Gundren Mott' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Log a line for Serah Vane' })).toBeNull();
+    expect(screen.queryByText('A crooked tavern on stilts.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Add someone/ }));
+    // Prep took him out, so nothing may call him expected; he still comes before everyone else.
+    expect(screen.queryByRole('list', { name: 'Expected tonight' })).toBeNull();
+    const [first] = within(screen.getByLabelText('Search NPCs').parentElement as HTMLElement).getAllByRole('list');
+    expect(within(first).getAllByRole('button').map(b => b.textContent)).toEqual([expect.stringContaining('Gundren Mott')]);
+  });
+
+  it('offers only the people in the scene when a fight starts, and seats none of them unasked', () => {
+    renderRunner({ ...onStage(), activeEncounter: { id: 'enc-1', round: 1, turnIndex: 0, combatants: [] } }, night());
+    fireEvent.click(screen.getAllByRole('button', { name: /combat tracker/i })[0]);
+    expect(h.store.updateEncounter).toHaveBeenCalledTimes(1);
+    const [encounter] = h.store.updateEncounter.mock.calls[0] as [{ combatants: { name: string }[] }];
+    expect(encounter.combatants).toEqual([]);
+    const offered = within(screen.getByRole('group', { name: 'On stage' })).getAllByRole('button');
+    expect(offered.map(chip => chip.textContent)).toEqual(['+ Gundren Mott']);
+  });
+});
+
+describe('A Guided GM at the table', () => {
+  const guided = (featureOverrides: Record<string, boolean>) =>
+    renderRunner(makeCampaign({ activeSessionId: 'log-1', dmStyle: 'guided', featureOverrides }), makeSession());
+
+  it('has the Combat Tracker and Leads & Lore to hand', () => {
+    guided({});
+    expect(screen.getAllByRole('button', { name: /combat tracker/i }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: /leads & lore/i }).length).toBeGreaterThan(0);
+  });
+
+  it('does not see a tool they switched off by hand', () => {
+    guided({ 'combat-tracker': false });
+    expect(screen.queryByRole('button', { name: /combat tracker/i })).toBeNull();
+  });
+});
+
+const isBefore = (first: Element, second: Element) =>
+  Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+describe('Last session', () => {
+  const RECAP = 'They rowed home in the fog.';
+  const LOOSE_ENDS = 'Who cut the mooring?';
+  const past = (id: string, sessionDate: string, recap: string, looseEnds = '') =>
+    ({ ...createDefaultSession(), id, title: id, status: 'completed', sessionDate, recap, looseEnds }) as SessionLog;
+  const written = past('written', '2026-01-01', RECAP, LOOSE_ENDS);
+  const lastSession = () => screen.getByRole('region', { name: /previously/i });
+  const theStage = () => screen.getByRole('region', { name: 'On stage' });
+
+  it('shows the last recap that was written, past a newer session that ended with nothing', () => {
+    renderRunner(makeCampaign({ activeSessionId: 'log-1', sessionLogs: [written, past('blank', '2026-02-01', '')] }), makeSession());
+    expect(within(lastSession()).getByText(RECAP)).toBeTruthy();
+    // Once, not again in the scene list.
+    expect(screen.getAllByText(RECAP)).toHaveLength(1);
+  });
+
+  it('is folded after the scene and opens in place, word for word', () => {
+    renderRunner(makeCampaign({ activeSessionId: 'log-1', activeSceneId: 's-a1', sessionLogs: [written] }), makeSession());
+    expect(isBefore(screen.getByRole('button', { name: 'Log a line for Gundren Mott' }), lastSession())).toBe(true);
+    expect(within(lastSession()).queryByText(RECAP)).toBeNull();
+    expect(within(lastSession()).queryByText(LOOSE_ENDS)).toBeNull();
+
+    const fold = within(lastSession()).getByRole('button', { expanded: false });
+    fireEvent.click(fold);
+    expect(within(lastSession()).getByText(RECAP)).toBeTruthy();
+    expect(within(lastSession()).getByText(LOOSE_ENDS)).toBeTruthy();
+    fireEvent.click(within(lastSession()).getByRole('button', { expanded: true }));
+    expect(within(lastSession()).queryByText(RECAP)).toBeNull();
+  });
+
+  it('follows the Stage when no scene is on, with its loose ends to improvise from', () => {
+    renderRunner(makeCampaign({ activeSessionId: 'log-1', sessionLogs: [written] }), makeSession({ stage: { npcIds: ['npc-1'] } }));
+    expect(isBefore(theStage(), lastSession())).toBe(true);
+    expect(isBefore(lastSession(), screen.getByRole('button', { name: 'Log a line for Serah Vane' }))).toBe(true);
+    expect(within(lastSession()).getByText(LOOSE_ENDS)).toBeTruthy();
+    expect(within(lastSession()).getByRole('button', { expanded: false })).toBeTruthy();
+  });
+
+  it('says which session first wrote a line it still carries, as Tonight’s Table does', () => {
+    const first = past('The first night', '2025-12-25', 'They met.', 'Who cut the mooring?');
+    const carried = past('written', '2026-01-01', RECAP, 'Who cut the mooring?\nPay the ferryman');
+    renderRunner(makeCampaign({ activeSessionId: 'log-1', sessionLogs: [first, carried] }), makeSession());
+    const lines = within(lastSession()).getAllByRole('listitem').map((line) => line.textContent);
+    expect(lines).toEqual(['Who cut the mooring? (since The first night)', 'Pay the ferryman']);
+  });
+
+  it('names the day it was played, and unfolds in the words Tonight’s Table uses', () => {
+    renderRunner(makeCampaign({ activeSessionId: 'log-1', sessionLogs: [written] }), makeSession());
+    expect(within(lastSession()).getByText(`written · ${sessionDateWords('2026-01-01')}`)).toBeTruthy();
+    fireEvent.click(within(lastSession()).getByRole('button', { name: /Read the whole recap/ }));
+    fireEvent.click(within(lastSession()).getByRole('button', { name: /Show less/ }));
+    expect(within(lastSession()).getByRole('button', { name: /Read the whole recap/ })).toBeTruthy();
+  });
+
+  it('says nothing when nothing was written', () => {
+    renderRunner(makeCampaign({ activeSessionId: 'log-1' }), makeSession());
+    expect(screen.queryByRole('region', { name: /previously/i })).toBeNull();
+  });
+});
+
+describe('A scene on stage', () => {
+  it('opens on its own words: read-aloud, then GM notes, then the Stage, its place and its people', () => {
+    const spoken = { ...arrival, readAloudText: 'Rain sheets off the awning.', gmNotes: 'Gundren is stalling.' };
+    const campaign = makeCampaign({ activeSessionId: 'log-1', activeSceneId: 's-a1' });
+    renderRunner({ ...campaign, adventures: [{ ...campaign.adventures[0], scenes: [spoken, bell] }] }, makeSession());
+    const inOrder = [
+      screen.getByRole('heading', { name: 'Arrival at the Gull' }),
+      screen.getByText('Rain sheets off the awning.'),
+      screen.getByText('Gundren is stalling.'),
+      screen.getByRole('region', { name: 'On stage' }),
+      screen.getByText('A crooked tavern on stilts.'),
+      screen.getByRole('button', { name: 'Log a line for Gundren Mott' }),
+    ];
+    inOrder.slice(1).forEach((element, i) => expect(isBefore(inOrder[i], element)).toBe(true));
+  });
+});
+
+describe('The strong start on a phone or tablet', () => {
+  const OPENING = 'The bell in the drowned chapel starts ringing by itself.';
+  const entries = (count: number): SessionLog['structuredNotes'] =>
+    Array.from({ length: count }, (_, i) => ({ id: `entry-${i}`, content: `Entry ${i}`, timestamp: new Date().toISOString(), taggedEntityIds: [] }));
+  const live = (count: number, prepNotes = composeStrongStartPrepNotes(OPENING, 'Angus rolls his r.')) => {
+    const session = makeSession({ prepNotes, structuredNotes: entries(count) });
+    const campaign = makeCampaign({ activeSessionId: 'log-1', activeSceneId: 's-a1' });
+    const { rerender } = renderRunner(campaign, session);
+    return (next: number) => rerender(
+      <ToastProvider>
+        <ConfirmDialogProvider>
+          <SessionRunner campaign={campaign} sessionLog={{ ...session, structuredNotes: entries(next) }} isMockMode onEndSession={() => {}} />
+        </ConfirmDialogProvider>
+      </ToastProvider>,
+    );
+  };
+  const fold = () => screen.getByRole('button', { name: /strong start/i });
+
+  it('is open above everything else as the session starts, and stays as the GM leaves it', () => {
+    const play = live(1);
+    expect(fold().getAttribute('aria-expanded')).toBe('true');
+    // Once in the Active column, once in the scene list.
+    expect(screen.getAllByText(OPENING)).toHaveLength(2);
+    expect(isBefore(fold(), screen.getByRole('heading', { name: 'Arrival at the Gull' }))).toBe(true);
+    play(5);
+    expect(fold().getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(fold());
+    expect(screen.getAllByText(OPENING)).toHaveLength(1);
+  });
+
+  it('is folded once the session is under way, one press from every word', () => {
+    live(5);
+    expect(fold().getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getAllByText(OPENING)).toHaveLength(1);
+    fireEvent.click(fold());
+    expect(screen.getAllByText(OPENING)).toHaveLength(2);
+  });
+
+  it('is not there when prep wrote none', () => {
+    live(1, 'Angus rolls his r.');
+    expect(screen.queryByRole('button', { name: /strong start/i })).toBeNull();
+  });
+});
+
+// What `bringIntoScene` does to the scene, the Stage and tonight's list: tests/components/SessionRunner.madeUp.test.tsx.
+it('an extra promoted in the middle of a scene is brought into it, once', async () => {
+  h.store.createNpc.mockReturnValueOnce('npc-new');
+  renderRunner(
+    makeCampaign({ activeSessionId: 'log-1', activeSceneId: 's-a1' }),
+    makeSession({ adventureId: 'adv-a', plannedSceneIds: ['s-a1'] }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: /^extras$/i }));
+  fireEvent.click(screen.getByRole('button', { name: /generate extras/i }));
+  fireEvent.click((await screen.findAllByRole('button', { name: /promote to npc/i }))[0]);
+  expect(h.store.bringIntoScene.mock.calls).toEqual([['npc-new', false]]);
+});
+
 describe('6. Plot clocks in Quick Tools', () => {
     it('ticks through the store and reads the count', () => {
         const campaign = makeCampaign({
@@ -223,4 +443,17 @@ describe('6. Plot clocks in Quick Tools', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Tick the clock for The Tide Cult' }));
         expect(h.store.tickPlotClock).toHaveBeenCalledWith('p-1');
     });
+});
+
+
+describe('The tools on a phone or tablet', () => {
+  it('are all in the Tools tab, with no second menu of some of them', () => {
+    renderRunner(makeCampaign(), makeSession());
+    expect(screen.queryByRole('button', { name: /quick tools/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Tools' }));
+    for (const name of [/dm coach/i, /dice roller/i, /combat tracker/i, /leads & lore/i]) {
+      expect(screen.getAllByRole('button', { name }).length).toBeGreaterThan(0);
+    }
+  });
+
 });

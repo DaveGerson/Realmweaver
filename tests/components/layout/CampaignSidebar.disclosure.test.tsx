@@ -53,6 +53,28 @@ describe('DM navigation disclosure', () => {
     await waitFor(() => expect(screen.queryByTitle('Harbour Keeper')).toBeNull());
   });
 
+  it('finds a record by any of its names, an article below another included', async () => {
+    const named = { ...campaign,
+      npcs: [{ id: 'keeper', name: 'Harbour Keeper', aliases: ['Gullmother'] }], locations: [{ id: 'quay', name: 'The Quay', aliases: ['Gull Steps'] }],
+      articles: [{ id: 'coast', title: 'Coast' }, { id: 'war', title: 'The Rope War', aliases: ['The Gull Winter'], parentArticleId: 'coast' }],
+    } as unknown as Campaign;
+    render(<CampaignSidebar {...base} campaign={named} activeView="tonight" />);
+    fireEvent.change(screen.getByPlaceholderText(/filter/i), { target: { value: ' GULL' } });
+    await waitFor(() => expect(screen.getByTitle('Harbour Keeper')).toBeTruthy());
+    expect(screen.getByTitle('The Quay')).toBeTruthy();
+    expect(screen.getByTitle('The Rope War')).toBeTruthy();
+    expect(screen.queryByTitle('Coast')).toBeNull();
+  });
+
+  it('says it only checked names, and hands the words on to the search of everything', async () => {
+    const onSearchAll = vi.fn();
+    render(<CampaignSidebar {...base} activeView="tonight" onSearchAll={onSearchAll} />);
+    fireEvent.change(screen.getByPlaceholderText(/filter/i), { target: { value: 'oil' } });
+    expect(await screen.findByText(/No names match/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /oil/ }));
+    expect(onSearchAll).toHaveBeenCalledExactlyOnceWith('oil');
+  });
+
   it('opens the current character or entity path without reopening stale selections', () => {
     const ids = { ...selectedIds, npc: 'harbour-keeper' };
     const { rerender } = render(<CampaignSidebar {...base} selectedIds={ids} activeView="npcs" />);

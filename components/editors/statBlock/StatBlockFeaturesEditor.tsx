@@ -3,9 +3,9 @@ import type { StatBlock5e, StatFeature } from '../../../types/StatBlock5e';
 import { inputBaseClasses, textareaBaseClasses } from '../../common/Textarea';
 import { fieldLabelClasses } from '../../common/fieldStyles';
 import { Button } from '../../common/Button';
+import { featuresOf, setFeatures, type FeatureListKey } from './featureLists';
 
 type Spellcasting = NonNullable<StatBlock5e['spellcasting']>;
-type FeatureSectionKey = 'traits' | 'actions' | 'bonusActions' | 'reactions';
 
 export interface StatBlockFeaturesEditorProps {
   block: StatBlock5e;
@@ -13,7 +13,7 @@ export interface StatBlockFeaturesEditorProps {
   disabled?: boolean;
 }
 
-const FEATURE_SECTIONS: ReadonlyArray<{ key: FeatureSectionKey; label: string; addLabel: string }> = [
+const FEATURE_SECTIONS: ReadonlyArray<{ key: FeatureListKey; label: string; addLabel: string }> = [
   { key: 'traits', label: 'Traits', addLabel: 'Add trait' },
   { key: 'actions', label: 'Actions', addLabel: 'Add action' },
   { key: 'bonusActions', label: 'Bonus Actions', addLabel: 'Add bonus action' },
@@ -22,15 +22,12 @@ const FEATURE_SECTIONS: ReadonlyArray<{ key: FeatureSectionKey; label: string; a
 
 function mutateFeatureList(
   block: StatBlock5e,
-  key: FeatureSectionKey,
+  key: FeatureListKey,
   updater: (list: StatFeature[]) => StatFeature[],
   onPatch: (field: string, mutate: (next: StatBlock5e) => void) => void,
 ): void {
-  const nextList = updater([...(block[key] ?? [])]);
-  onPatch(key, (next) => {
-    if (nextList.length > 0) next[key] = nextList;
-    else delete next[key];
-  });
+  const nextList = updater([...featuresOf(block, key)]);
+  onPatch(key, next => setFeatures(next, key, nextList));
 }
 
 function formatSpellsText(spellcasting?: Spellcasting): string {
@@ -53,15 +50,16 @@ function patchSpellcasting(
   });
 }
 
-const FeatureListGroup: React.FC<{
-  sectionKey: FeatureSectionKey;
+/** One list of named entries, each with its text. */
+export const FeatureListGroup: React.FC<{
+  sectionKey: FeatureListKey;
   label: string;
   addLabel: string;
   block: StatBlock5e;
   onPatch: (field: string, mutate: (next: StatBlock5e) => void) => void;
   disabled: boolean;
 }> = ({ sectionKey, label, addLabel, block, onPatch, disabled }) => {
-  const items = block[sectionKey] ?? [];
+  const items = featuresOf(block, sectionKey);
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between">
@@ -84,7 +82,7 @@ const FeatureListGroup: React.FC<{
             <input
               type="text"
               aria-label={`${label} ${idx + 1} name`}
-              className={`${inputBaseClasses} flex-1 py-1 text-xs`}
+              className={`${inputBaseClasses} min-w-0 flex-1 px-2 py-1 text-xs pointer-coarse:min-h-11`}
               value={item.name}
               disabled={disabled}
               onChange={(e) => {
@@ -112,7 +110,7 @@ const FeatureListGroup: React.FC<{
           <textarea
             aria-label={`${label} ${idx + 1} text`}
             rows={2}
-            className={`${textareaBaseClasses} w-full py-1 text-xs`}
+            className={`${textareaBaseClasses} w-full px-2 py-1 text-xs`}
             value={item.text}
             disabled={disabled}
             onChange={(e) => {

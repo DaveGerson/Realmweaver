@@ -13,11 +13,14 @@
  *
  * Contract: the explicit props win (or at least are honoured) when `campaign`
  * is absent — `const allNpcs = propAllNpcs ?? campaign?.npcs ?? []`.
+ *
+ * Since round two (find/5) the boxes are one searchable list behind "Add a tie", so each test opens it first. The
+ * contract is the same: the names passed as props are the ones offered.
  */
 
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
+import { render, cleanup, fireEvent, screen } from '@testing-library/react';
 import type { Article, Campaign } from '../../types/index';
 
 vi.mock('../../services/aiService', () => ({
@@ -46,10 +49,15 @@ const draftArticle = {
   relatedEntityIds: [],
 } as unknown as Article;
 
+const offered = () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Add a tie' }));
+  return screen.getAllByRole('button', { pressed: false }).map((row) => row.textContent);
+};
+
 describe('wp-f2-entity-editors #105 — ArticleEditor honours the entity list props', () => {
   it('lists NPCs/locations/factions passed as props when no campaign prop is given', () => {
     // Exactly the ArticleDashboard / ArticleGenerator preview call shape.
-    const { container } = render(
+    render(
       <ConfirmDialogProvider>
         <ArticleEditor
           article={draftArticle}
@@ -64,11 +72,7 @@ describe('wp-f2-entity-editors #105 — ArticleEditor honours the entity list pr
       </ConfirmDialogProvider>,
     );
 
-    const text = container.textContent || '';
-    expect(text).not.toMatch(/Create NPCs, Locations, or Factions to link them here/i);
-    expect(text).toContain('Aldric Vane');
-    expect(text).toContain('The Sunken Ward');
-    expect(text).toContain('The Ashen Compact');
+    expect(offered()).toEqual(['Aldric Vane', 'The Sunken Ward', 'The Ashen Compact']);
   });
 
   it('still falls back to the campaign lists when only `campaign` is passed', () => {
@@ -79,7 +83,7 @@ describe('wp-f2-entity-editors #105 — ArticleEditor honours the entity list pr
       articles: [draftArticle], sessionLogs: [], playerCharacters: [], plots: [], notes: [], secrets: [],
     } as unknown as Campaign;
 
-    const { container } = render(
+    render(
       <ConfirmDialogProvider>
         <ArticleEditor
           article={draftArticle}
@@ -92,6 +96,6 @@ describe('wp-f2-entity-editors #105 — ArticleEditor honours the entity list pr
       </ConfirmDialogProvider>,
     );
 
-    expect(container.textContent || '').toContain('Brynn Kell');
+    expect(offered()).toEqual(['Brynn Kell']);
   });
 });

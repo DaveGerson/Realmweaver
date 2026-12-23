@@ -21,7 +21,7 @@ function fingerprint(work: PrepWork): string {
     work.selectedSceneIds, work.extraNpcIds, work.removedNpcIds, work.extraLocationIds, work.removedLocationIds,
     work.selectedPlotIds, work.carriedThreadIds ?? new Set<string>(),
   ].map((picked) => [...picked].sort());
-  const words = [work.strongStart, work.goLiveColdOpen ?? '', work.sessionTitle, work.prepNotes].map((text) => text.trim());
+  const words = [work.strongStart, work.goLiveColdOpen, work.sessionTitle, work.prepNotes].map((text) => text.trim());
   const beats = work.lazyBeats.map((beat) => [beat.title.trim(), beat.notes?.trim() ?? '']).filter(([title]) => title);
   return JSON.stringify([ids, words, beats]);
 }
@@ -29,11 +29,11 @@ function fingerprint(work: PrepWork): string {
 const NOTHING: PrepWork = {
   selectedAdventureId: null, selectedSceneIds: new Set(), extraNpcIds: new Set(), removedNpcIds: new Set(),
   extraLocationIds: new Set(), removedLocationIds: new Set(), selectedPlotIds: new Set(), strongStart: '',
-  goLiveColdOpen: null, lazyBeats: [], sessionTitle: '', prepNotes: '',
+  goLiveColdOpen: '', lazyBeats: [], sessionTitle: '', prepNotes: '',
 };
 
 /** What a save can leave out, in the words of the question. */
-const LEFT_OUT = { strongStart: 'the strong start', lazyBeats: 'beats', goLiveColdOpen: 'the cold open' } as const;
+const LEFT_OUT = { strongStart: 'the strong start', lazyBeats: 'beats', goLiveColdOpen: 'the strong start on the Go Live step' } as const;
 type LeftOut = keyof typeof LEFT_OUT;
 
 const differs = (part: LeftOut | 'selectedSceneIds', a: PrepWork, b: PrepWork) =>

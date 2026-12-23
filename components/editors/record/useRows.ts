@@ -34,12 +34,17 @@ interface RowLine {
 export interface Rows<R extends { id: string }> {
   /** Put this on the element that holds the rows and their "add" control. */
   boxRef: React.RefObject<HTMLDivElement | null>;
-  /** A row being typed in. */
-  change: (id: string, changes: Partial<R>) => void;
+  /** A row being typed in. Given a function, it is handed the row as it is now. */
+  change: (id: string, changes: Partial<R> | ((row: R) => Partial<R>)) => void;
   /** A new row, which opens at once. */
   add: (row: R) => void;
-  /** Take a row away. */
-  remove: (id: string) => void;
+  /**
+   * A new row that took a while to come (an upload). It opens like any other while the reader is still at the list's
+   * "add" control, or nowhere. A reader who has gone on to another line keeps it, and its way back: the row lands closed.
+   */
+  addLate: (row: R) => void;
+  /** Take a row away. Answers how to put it back. */
+  remove: (id: string) => () => void;
   /** The `RecordLine` props that make a row behave as above. `isBlank` says when a row holds nothing. */
   line: (row: R, isBlank: (row: R) => boolean) => RowLine;
 }
@@ -51,6 +56,8 @@ export function useRows<R extends { id: string }>(
   flush: () => void,
   /** The record the list belongs to (`draft.form.id`): handed to each row's `RecordLine` as its `resetOn`. */
   resetOn?: unknown,
+  /** What of a row is changed elsewhere than in its line, so the line's way back leaves it as it is now. */
+  elsewhere: (row: R) => Partial<R> = () => ({}),
 ): Rows<R> {
   /** The row the reader has just added: it starts open. */
   const [added, setAdded] = useState<string | null>(null);
@@ -72,7 +79,9 @@ export function useRows<R extends { id: string }>(
       // The row was new: putting it back takes it away, and the reader lands on the list's "add".
       latest.current.writeNow(now.filter((row) => row.id !== id));
       focusAdd();
-    } else if (now.some((row) => row.id === id)) latest.current.writeNow(now.map((row) => (row.id === id ? old : row)));
+    } else if (now.some((row) => row.id === id)) {
+      latest.current.writeNow(now.map((row) => (row.id === id ? { ...old, ...elsewhere(row) } : row)));
+    }
     else latest.current.writeNow([...now.slice(0, index), old, ...now.slice(index)]);
   };
 
@@ -84,6 +93,12 @@ export function useRows<R extends { id: string }>(
       (boxRef.current?.querySelector<HTMLElement>('[data-row-add]') ?? boxRef.current?.querySelector<HTMLElement>('[data-record-line] button'))?.focus();
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go);
     else go();
+  };
+
+  const add = (row: R) => {
+    before.current = [...rows];
+    setAdded(row.id);
+    write([...rows, row]);
   };
 
   const handleClosedRow = (row: R, isBlank: (candidate: R) => boolean) => {
@@ -104,15 +119,22 @@ export function useRows<R extends { id: string }>(
 
   return {
     boxRef,
-    change: (id, changes) => latest.current.write(latest.current.rows.map((row) => (row.id === id ? { ...row, ...changes } : row))),
-    add: (row) => {
-      before.current = [...rows];
-      setAdded(row.id);
-      write([...rows, row]);
+    change: (id, changes) => {
+      const changed = (row: R) => ({ ...row, ...(typeof changes === 'function' ? changes(row) : changes) });
+      latest.current.write(latest.current.rows.map((row) => (row.id === id ? changed(row) : row)));
+    },
+    add,
+    addLate: (row) => {
+      const at = document.activeElement;
+      const waiting = !at || at === document.body || (at.closest('[data-row-add]') && boxRef.current?.contains(at));
+      if (waiting) add(row);
+      else write([...rows, row]);
     },
     remove: (id) => {
+      const index = rows.findIndex((row) => row.id === id);
       writeNow(without(id));
       focusAdd();
+      return restoreRow(id, rows[index], index);
     },
     line: (row, isBlank) => ({
       defaultOpen: row.id === added,
@@ -129,7 +151,7 @@ export function useRows<R extends { id: string }>(
         if (!was) return undefined;
         const index = was.findIndex((item) => item.id === row.id);
         const old = index >= 0 ? was[index] : undefined;
-        if (old && sameValue(old, row)) return undefined;
+        if (old && sameValue({ ...old, ...elsewhere(row) }, row)) return undefined;
         return restoreRow(row.id, old, index);
       },
       onFieldBlur: flush,

@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { reconcileEntityFormData } from '../../utils/formReconciliation';
-import type { Article, ArticleCategory, Campaign } from '../../types/index';
+import type { Article, ArticleCategory, Campaign, Item } from '../../types/index';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
@@ -20,6 +20,7 @@ import type { QuickCardEntityType } from '../common/EntityQuickCard';
 import { BacklinksPanel } from '../common/BacklinksPanel';
 import { inputBaseClasses } from '../common/Textarea';
 import { useDebouncedFieldCommit } from '../../hooks/useDebouncedFieldCommit';
+import { AboutRecords, ARTICLE_TIES } from './AboutRecords';
 import { EntityAliasesField } from './EntityAliasesField';
 import {
   extractCitedLoreCandidates,
@@ -62,6 +63,7 @@ interface ArticleEditorProps {
   allNpcs?: any[];
   allLocations?: any[];
   allFactions?: any[];
+  allItems?: Item[];
   campaign?: Campaign;
   onUpdate: (id: string, updatedData: Partial<Article>) => void;
   onDelete: (id: string) => void;
@@ -72,7 +74,8 @@ interface ArticleEditorProps {
 
 const categoryOptions: ArticleCategory[] = ['lore', 'history', 'cosmology'];
 
-export const ArticleEditor: React.FC<ArticleEditorProps> = ({ article, allArticles, allNpcs: propAllNpcs, allLocations: propAllLocations, allFactions: propAllFactions, campaign, onUpdate, onDelete, isMockMode, campaignContext, onNavigate, isPreview = false }) => {
+/** One lore article: its text, what it is about and what names it. Also shows an unsaved draft (`isPreview`). */
+export const ArticleEditor: React.FC<ArticleEditorProps> = ({ article, allArticles, allNpcs: propAllNpcs, allLocations: propAllLocations, allFactions: propAllFactions, allItems: propAllItems, campaign, onUpdate, onDelete, isMockMode, campaignContext, onNavigate, isPreview = false }) => {
   const isDraftPreview = isPreview || article.id === 'preview';
   const [formData, setFormData] = useState(article);
   const { confirm } = useConfirmDialog();
@@ -80,6 +83,7 @@ export const ArticleEditor: React.FC<ArticleEditorProps> = ({ article, allArticl
   const allNpcs = propAllNpcs ?? campaign?.npcs ?? [];
   const allLocations = propAllLocations ?? campaign?.locations ?? [];
   const allFactions = propAllFactions ?? campaign?.factions ?? [];
+  const allItems = propAllItems ?? campaign?.items;
 
   // Tracks the last `article` prop we've reconciled against, so incoming prop
   // updates can be merged field-by-field instead of overwriting formData wholesale.
@@ -209,14 +213,14 @@ export const ArticleEditor: React.FC<ArticleEditorProps> = ({ article, allArticl
       npcs: allNpcs,
       locations: allLocations,
       factions: allFactions,
-      items: campaign?.items ?? [],
+      items: allItems ?? [],
       sessionLogs: campaign?.sessionLogs ?? [],
       playerCharacters: campaign?.playerCharacters ?? [],
       plots: campaign?.plots ?? [],
       notes: campaign?.notes ?? [],
       secrets: campaign?.secrets ?? [],
     }),
-    [campaign, allArticles, allNpcs, allLocations, allFactions],
+    [campaign, allArticles, allNpcs, allLocations, allFactions, allItems],
   );
 
   const [isCitedFactsOpen, setIsCitedFactsOpen] = useState(false);
@@ -428,35 +432,14 @@ export const ArticleEditor: React.FC<ArticleEditorProps> = ({ article, allArticl
         </div>
         <LinkedTextWell className="-mt-3" text={formData.content} onNavigate={onNavigate} />
         
-        {/* Related Entities Section */}
-        <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4">
-            <label className={`${fieldLabelClasses} mb-3`}>Related Entities</label>
-            {/* EntityLink chips for currently-selected entities */}
-            {(formData.relatedEntityIds || []).length > 0 && onNavigate && (() => {
-                const selectedLinks: React.ReactNode[] = [];
-                for (const id of formData.relatedEntityIds || []) {
-                    const npc = allNpcs.find((n: any) => n.id === id);
-                    if (npc) { selectedLinks.push(<EntityLink key={id} entityType="npc" entityId={id} label={npc.name} onNavigate={onNavigate!} />); continue; }
-                    const loc = allLocations.find((l: any) => l.id === id);
-                    if (loc) { selectedLinks.push(<EntityLink key={id} entityType="location" entityId={id} label={loc.name} onNavigate={onNavigate!} />); continue; }
-                    const fac = allFactions.find((f: any) => f.id === id);
-                    if (fac) { selectedLinks.push(<EntityLink key={id} entityType="faction" entityId={id} label={fac.name} onNavigate={onNavigate!} />); }
-                }
-                return selectedLinks.length > 0 ? (
-                    <div className="flex flex-wrap gap-2 mb-3 pb-3 border-b border-white/[0.06]">
-                        {selectedLinks}
-                    </div>
-                ) : null;
-            })()}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 max-h-60 overflow-y-auto custom-scrollbar">
-                <EntityList title="NPCs" entities={allNpcs} selectedIds={formData.relatedEntityIds || []} onToggle={handleRelatedEntityToggle} />
-                <EntityList title="Locations" entities={allLocations} selectedIds={formData.relatedEntityIds || []} onToggle={handleRelatedEntityToggle} />
-                <EntityList title="Factions" entities={allFactions} selectedIds={formData.relatedEntityIds || []} onToggle={handleRelatedEntityToggle} />
-            </div>
-             {(allNpcs.length === 0 && allLocations.length === 0 && allFactions.length === 0) && (
-                <p className="text-sm text-slate-400 italic py-1">Create NPCs, Locations, or Factions to link them here.</p>
-            )}
-        </div>
+        <AboutRecords
+          roster={effectiveCampaign}
+          kinds={ARTICLE_TIES}
+          ids={formData.relatedEntityIds}
+          onToggle={handleRelatedEntityToggle}
+          onNavigate={onNavigate}
+          empty="Nobody and nothing tied to this yet."
+        />
 
         {campaign && (
           <EntityHistoryManager
@@ -723,25 +706,3 @@ export const ArticleEditor: React.FC<ArticleEditorProps> = ({ article, allArticl
     </div>
   );
 };
-
-const EntityList = ({ title, entities, selectedIds, onToggle }: { title: string, entities: {id: string, name: string}[], selectedIds: string[], onToggle: (id: string) => void }) => {
-    if (entities.length === 0) return null;
-    return (
-        <div className="min-w-0">
-            <h4 className="text-[11px] font-semibold text-slate-400 uppercase tracking-[0.14em] mb-1.5">{title}</h4>
-            <div className="space-y-0.5">
-                {entities.map(entity => (
-                    <label key={entity.id} className="flex min-h-10 items-center gap-2 rounded-lg px-1.5 py-1 cursor-pointer transition-colors hover:bg-white/[0.04] md:min-h-0">
-                        <input
-                            type="checkbox"
-                            checked={selectedIds.includes(entity.id)}
-                            onChange={() => onToggle(entity.id)}
-                            className="h-4 w-4 flex-shrink-0"
-                        />
-                        <span className="text-sm text-slate-300 truncate">{entity.name}</span>
-                    </label>
-                ))}
-            </div>
-        </div>
-    )
-}

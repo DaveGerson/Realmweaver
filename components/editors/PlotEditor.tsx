@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { reconcileEntityFormData } from '../../utils/formReconciliation';
-import type { Plot, PlotStatus, PlotClock, SessionLog, Campaign } from '../../types/index';
+import type { Plot, PlotClock, Campaign } from '../../types/index';
 import { ClockPips } from '../common/ClockPips';
 import { normalizePlotClock, isPlotClockExpired, PLOT_CLOCK_SIZES } from '../../utils/plotClock';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
@@ -12,7 +12,9 @@ import { MentionInput, resolveMentionCandidates, findMentionedIdsInText } from '
 import { generateScene } from '../../services/aiService';
 import { RegenerateButton } from '../common/RegenerateButton';
 import { buildEntityContext } from '../../utils/entityUtils';
+import { plannedDateWords, sessionDay } from '../../utils/sessionDates';
 import { GenerateHerePanel } from '../common/GenerateHerePanel';
+import { PlotSceneAdventure, usePlotSceneAdventure } from './PlotSceneAdventure';
 import { EntityLink } from '../common/EntityLink';
 import { LinkedTextWell } from '../common/LinkedTextWell';
 import { fieldLabelClasses } from '../common/fieldStyles';
@@ -22,6 +24,7 @@ import { BacklinksPanel } from '../common/BacklinksPanel';
 import { inputBaseClasses } from '../common/Textarea';
 import { useDebouncedFieldCommit } from '../../hooks/useDebouncedFieldCommit';
 import { useAiRequest } from '../../hooks/useAiRequest';
+import { AboutRecords, PLOT_TIES } from './AboutRecords';
 
 interface PlotEditorProps {
   /**
@@ -53,10 +56,7 @@ export const PlotEditor: React.FC<PlotEditorProps> = ({ plot, campaign, onUpdate
   const sceneRequest = useAiRequest<GeneratedScene>();
   const [sceneGenerationError, setSceneGenerationError] = useState<string | null>(null);
   const [generatedSceneNotice, setGeneratedSceneNotice] = useState<GeneratedSceneNotice | null>(null);
-  // The adventure a generated scene is added to. `null` = the default (the
-  // newest adventure, as before); a chosen id that no longer exists falls back
-  // to that default too.
-  const [chosenAdventureId, setChosenAdventureId] = useState<string | null>(null);
+  const sceneAdventure = usePlotSceneAdventure(campaign, plot.id);
   const { confirm } = useConfirmDialog();
 
   // Tracks the last `plot` prop we've reconciled against, so incoming prop
@@ -198,12 +198,7 @@ export const PlotEditor: React.FC<PlotEditorProps> = ({ plot, campaign, onUpdate
   const plotEntityContext = buildEntityContext('plot', formData);
 
   // --- Generate Scene Advancing this Plot ---
-  // The GM picks which adventure receives the scene (defaulting to the newest),
-  // and the result says where it went — it used to be appended silently to the
-  // last adventure in the list.
-  const adventures = campaign.adventures;
-  const targetAdventure =
-    adventures.find(a => a.id === chosenAdventureId) ?? adventures[adventures.length - 1] ?? null;
+  const targetAdventure = sceneAdventure.target;
   const sceneGenerationDefaultPrompt = targetAdventure
     ? 'Generate a scene that advances the selected plot. Give the players a way to make progress or face a complication in this story arc.'
     : '';
@@ -245,90 +240,65 @@ export const PlotEditor: React.FC<PlotEditorProps> = ({ plot, campaign, onUpdate
     });
   };
 
-  const allEntities = [
-      ...campaign.npcs.map(n => ({ id: n.id, name: n.name, type: 'NPC' })),
-      ...campaign.locations.map(l => ({ id: l.id, name: l.name, type: 'Location' })),
-      ...campaign.factions.map(f => ({ id: f.id, name: f.name, type: 'Faction' }))
-  ];
-
   // Derive Timeline from Session Logs
   const narrativeTimeline = useMemo(() => {
       return (campaign.sessionLogs || [])
         .filter(session => session.relatedPlotIds?.includes(plot.id))
-        .sort((a, b) => new Date(a.sessionDate).getTime() - new Date(b.sessionDate).getTime());
+      .sort((a, b) => (sessionDay(a.sessionDate) ?? '').localeCompare(sessionDay(b.sessionDate) ?? ''));
   }, [campaign.sessionLogs, plot.id]);
 
   return (
     <div className="p-6 md:p-8 h-full flex flex-col overflow-hidden animate-fade-in">
       {!isDraftPreview && (
-      <header className="flex flex-wrap justify-between items-start mb-6 flex-shrink-0 gap-x-4 gap-y-3">
-        <div className="min-w-0 space-y-2">
+        <header className="flex flex-wrap justify-between items-start mb-6 flex-shrink-0 gap-x-4 gap-y-3">
+          <div className="min-w-0 space-y-2">
             <PageTitle eyebrow="Plot arc" icon="Plot" title={formData.title || 'Untitled plot'} />
-        </div>
-        <div className="flex flex-wrap items-start gap-2">
-          <div className="flex min-w-0 max-w-full flex-col items-start gap-1.5 sm:items-end">
-            <GenerateHerePanel
-              buttonLabel="Generate scene for this plot"
-              defaultPrompt={sceneGenerationDefaultPrompt}
-              isGenerating={sceneRequest.isLoading}
-              onGenerate={handleGeneratePlotScene}
-              disabled={!targetAdventure}
-              disabledReason="Create an adventure first to generate scenes."
-            />
-            {/* Where the scene will go — pickable when there is a choice. */}
-            {targetAdventure && (adventures.length > 1 ? (
-              <label className="flex max-w-full items-center gap-2 text-xs text-slate-400">
-                <span className="flex-shrink-0">Adds to</span>
-                <select
-                  value={targetAdventure.id}
-                  onChange={e => setChosenAdventureId(e.target.value)}
-                  disabled={sceneRequest.isLoading}
-                  className={`${inputBaseClasses} min-w-0 max-w-[16rem] truncate px-2 py-1 text-xs`}
-                >
-                  {adventures.map(a => (
-                    <option key={a.id} value={a.id}>{a.title || 'Untitled adventure'}</option>
-                  ))}
-                </select>
-              </label>
-            ) : (
-              <p className="text-xs text-slate-400">
-                Adds to <span className="font-medium text-slate-300">{targetAdventure.title || 'Untitled adventure'}</span>
-              </p>
-            ))}
-            {sceneRequest.isLoading && (
-              <Button variant="ghost" size="sm" onClick={sceneRequest.cancel}>
-                Cancel
-              </Button>
-            )}
-            {sceneGenerationError && (
-              <p role="alert" className="text-xs text-red-300">{sceneGenerationError}</p>
-            )}
-            {generatedSceneNotice && (
-              <p role="status" className="max-w-full text-xs leading-relaxed text-slate-300 sm:max-w-[26rem] sm:text-right">
-                <Icons.Check className="mr-1 inline h-3.5 w-3.5 -translate-y-px text-green-400" aria-hidden="true" />
-                Added <span className="font-serif text-slate-100">“{generatedSceneNotice.sceneTitle}”</span> to{' '}
-                <span className="font-medium text-slate-100">{generatedSceneNotice.adventureTitle}</span>.
-                {onNavigate && (
-                  <>
-                    {' '}
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('scene', generatedSceneNotice.sceneId)}
-                      className="rounded font-semibold text-amber-300 underline-offset-2 hover:text-amber-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
-                    >
-                      Open scene
-                    </button>
-                  </>
-                )}
-              </p>
-            )}
           </div>
-          <Button variant="danger" size="sm" onClick={handleDelete}>
+          <div className="flex flex-wrap items-start gap-2">
+            <div className="flex min-w-0 max-w-full flex-col items-start gap-1.5 sm:items-end">
+              <GenerateHerePanel
+                buttonLabel="Generate scene for this plot"
+                defaultPrompt={sceneGenerationDefaultPrompt}
+                isGenerating={sceneRequest.isLoading}
+                onGenerate={handleGeneratePlotScene}
+                disabled={!targetAdventure}
+                disabledReason={campaign.adventures.length > 0 ? 'Choose which adventure this scene goes in.' : 'Create an adventure first to generate scenes.'}
+              />
+              <PlotSceneAdventure choice={sceneAdventure} isBusy={sceneRequest.isLoading} />
+              {sceneRequest.isLoading && (
+                <Button variant="ghost" size="sm" onClick={sceneRequest.cancel}>
+                  Cancel
+                </Button>
+              )}
+              {sceneGenerationError && (
+                <p role="alert" className="text-xs text-red-300">{sceneGenerationError}</p>
+              )}
+              {generatedSceneNotice && (
+                <p role="status" className="max-w-full text-xs leading-relaxed text-slate-300 sm:max-w-[26rem] sm:text-right">
+                  <Icons.Check className="mr-1 inline h-3.5 w-3.5 -translate-y-px text-green-400" aria-hidden="true" />
+                  Added <span className="font-serif text-slate-100">“{generatedSceneNotice.sceneTitle}”</span> to{' '}
+                  <span className="font-medium text-slate-100">{generatedSceneNotice.adventureTitle}</span>.
+                  {onNavigate && (
+                    <>
+                      {' '}
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('scene', generatedSceneNotice.sceneId)}
+                        className="rounded font-semibold text-amber-300 underline-offset-2 hover:text-amber-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                      >
+                        Open scene
+                      </button>
+                    </>
+                  )}
+                </p>
+              )}
+            </div>
+            <Button variant="danger" size="sm" onClick={handleDelete}>
               <Icons.Trash className="w-3.5 h-3.5 mr-2" />
               Delete Plot
-          </Button>
-        </div>
-      </header>
+            </Button>
+          </div>
+        </header>
       )}
 
       <div className="flex-1 overflow-y-auto custom-scrollbar space-y-6">
@@ -452,48 +422,14 @@ export const PlotEditor: React.FC<PlotEditorProps> = ({ plot, campaign, onUpdate
                 </div>
             </div>
 
-            {/* Entity Tagging */}
-            <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-4">
-                <label className={`${fieldLabelClasses} mb-3`}>Related Entities</label>
-                {/* EntityLink chips for selected entities */}
-                {(formData.relatedEntityIds || []).length > 0 && onNavigate && (() => {
-                    const TYPE_MAP: Record<string, QuickCardEntityType> = {
-                        NPC: 'npc', Location: 'location', Faction: 'faction',
-                    };
-                    const chips: React.ReactNode[] = [];
-                    for (const id of formData.relatedEntityIds || []) {
-                        const entity = allEntities.find(e => e.id === id);
-                        if (!entity) continue;
-                        const entityType = TYPE_MAP[entity.type];
-                        if (!entityType) continue;
-                        chips.push(
-                            <EntityLink key={id} entityType={entityType} entityId={id} label={entity.name} onNavigate={onNavigate!} />
-                        );
-                    }
-                    return chips.length > 0 ? (
-                        <div className="flex flex-wrap gap-2 mb-3 pb-3 border-b border-white/[0.06]">
-                            {chips}
-                        </div>
-                    ) : null;
-                })()}
-                <div className="max-h-48 overflow-y-auto custom-scrollbar grid grid-cols-1 md:grid-cols-3 gap-1">
-                    {allEntities.map(entity => (
-                        <label key={entity.id} className="flex min-h-10 items-center gap-2 rounded-lg px-1.5 py-1 cursor-pointer transition-colors hover:bg-white/[0.04]">
-                            <input
-                                type="checkbox"
-                                checked={(formData.relatedEntityIds || []).includes(entity.id)}
-                                onChange={() => handleEntityToggle(entity.id)}
-                                className="h-4 w-4 flex-shrink-0"
-                            />
-                            <div className="flex flex-col min-w-0">
-                                <span className="text-sm text-slate-300 truncate">{entity.name}</span>
-                                <span className="text-[10px] text-slate-500 uppercase tracking-wide">{entity.type}</span>
-                            </div>
-                        </label>
-                    ))}
-                </div>
-                {allEntities.length === 0 && <p className="text-sm text-slate-400 italic">Create NPCs, locations or factions and tie them to this arc here.</p>}
-            </div>
+          <AboutRecords
+            roster={campaign}
+            kinds={PLOT_TIES}
+            ids={formData.relatedEntityIds}
+            onToggle={handleEntityToggle}
+            onNavigate={onNavigate}
+            empty="Nobody and nothing tied to this arc yet."
+          />
         </div>
 
         {/* Narrative Timeline */}
@@ -506,8 +442,12 @@ export const PlotEditor: React.FC<PlotEditorProps> = ({ plot, campaign, onUpdate
                         <span aria-hidden="true" className="absolute -left-[22.5px] top-1 h-3 w-3 rounded-full border-2 border-slate-600 bg-slate-900 transition-colors group-hover:border-amber-400"></span>
 
                         <div className="flex flex-col">
-                            <span className="text-xs text-slate-500 font-mono tabular-nums mb-1">{new Date(session.sessionDate).toLocaleDateString()}</span>
-                            <h3 className="font-serif text-[15px] font-semibold text-slate-100 mb-2">{session.title}</h3>
+                  <span className="text-xs text-slate-500 font-mono tabular-nums mb-1">{plannedDateWords(session)}</span>
+                  <h3 className="font-serif text-[15px] font-semibold text-slate-100 mb-2">
+                    {onNavigate
+                      ? <EntityLink entityType="session-log" entityId={session.id} label={session.title} onNavigate={onNavigate} className="text-slate-100 hover:text-amber-100" />
+                      : session.title}
+                  </h3>
                             <div className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 text-sm text-slate-300 italic">
                                 {session.notableEvents || session.recap ? (
                                     <>

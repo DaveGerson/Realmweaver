@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Campaign, Faction, NPC } from '../../../types/index';
 import { setLayoutViewport, restoreViewport } from '@/tests/helpers/layoutViewport';
+import { sessionDateWords } from '@/utils/sessionDates';
 import { lastSignal } from '../../helpers/aiSignals';
 import { TEST_TIMEOUT, WAIT } from '../../helpers/waits';
 import { closeLine, isLineOpen, lineBox, openLine, openSecret } from '../../helpers/recordPage';
@@ -309,8 +310,8 @@ describe("a person's page loses nothing", () => {
   it('what has happened is a passage whose entries can be changed, added and removed', () => {
     const { onUpdate } = renderPage();
     const passage = screen.getByRole('region', { name: 'What has happened' });
-    // The session's date, as the old form showed it: 20 September 2026 in the reader's own calendar.
-    const sessionDay = new Date(2026, 8, 20).toLocaleDateString();
+    // The session's date, as the old form showed it (records audit F12): 20 September 2026 in the reader's own calendar.
+    const sessionDay = sessionDateWords('2026-09-20');
     expect(within(passage).getByText(/Sent the party away/).textContent).toBe(`Sent the party away from the tower. (Session 1: Into Saltmere, ${sessionDay})`);
     fireEvent.click(within(passage).getByRole('button', { name: 'Add something that happened' }));
     fireEvent.change(document.activeElement as HTMLElement, { target: { value: 'Lit the lamp herself.' } });
@@ -547,15 +548,6 @@ describe('as the preview of a draft', () => {
 });
 
 describe('a session date in "What has happened"', () => {
-  it('reads a plain date as that day, a full timestamp as its day, and leaves out one it cannot read', async () => {
-    const { sessionDateWords } = await import('../../../components/editors/record/RecordHistory');
-    expect(sessionDateWords('2026-09-20')).toBe(new Date(2026, 8, 20).toLocaleDateString());
-    expect(sessionDateWords('2026-09-20T18:30:00')).toBe(new Date(2026, 8, 20, 18, 30).toLocaleDateString());
-    expect(sessionDateWords('not a date')).toBeNull();
-    expect(sessionDateWords('')).toBeNull();
-    expect(sessionDateWords(undefined)).toBeNull();
-  });
-
   it('a session with no date it can read is named alone', () => {
     const campaign = campaignWith({
       sessionLogs: [{ id: 'session-1', title: 'Session 1: Into Saltmere', status: 'completed', sessionDate: '', structuredNotes: [], plannedNpcIds: [], plannedSceneIds: [], plannedLocationIds: [], relatedPlotIds: [] }],

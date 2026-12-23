@@ -8,7 +8,14 @@
  * round trip breaks. Living in its own leaf module keeps the Session Runner
  * from pulling the whole wizard into its chunk just to parse a marker.
  */
+import type { SessionLog } from '@/types/index';
+
+/** What a planned session is called where the GM picks one. */
+export const plannedSessionLabel = (session: Pick<SessionLog, 'title'>): string => session.title?.trim() || 'Untitled session';
+
+/** The first line of a stored opening. */
 export const STRONG_START_OPEN = '=== STRONG START ===';
+/** The line after a stored opening. */
 export const STRONG_START_CLOSE = '=== END STRONG START ===';
 
 /** Folds a strong start and the rest of the prep notes into one `prepNotes` string. */
@@ -40,4 +47,10 @@ export function parseStrongStartPrepNotes(prepNotes: string | undefined | null):
     if (!body.trim()) return { strongStart: null, rest: normalized };
     const rest = afterOpen.slice(closeIdx + closeMarker.length).replace(/^\n+/, '');
     return { strongStart: body, rest };
+}
+
+/** Prep notes in a line or two, for a card: the opening, then the rest. */
+export function prepNotesPreview(prepNotes: string | undefined | null): string {
+  const { strongStart, rest } = parseStrongStartPrepNotes(prepNotes);
+  return [strongStart, rest].map((part) => part?.trim()).filter(Boolean).join(' ');
 }

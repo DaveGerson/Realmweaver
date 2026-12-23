@@ -1,5 +1,5 @@
 
-import React, { useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import type { Encounter, Combatant, CombatCondition, NPC, PlayerCharacter, CombatantType } from '../../types/index';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { Icons } from '../common/Icons';
@@ -8,19 +8,26 @@ import { Button } from '../common/Button';
 import { inputBaseClasses } from '../common/Textarea';
 import { twMerge } from 'tailwind-merge';
 import { produce, type Draft } from 'immer';
-import { estimatePcHp } from '../../utils/entityUtils';
-import { pcSummary } from '../../utils/build5e/pcSummary';
 import {
-  calculateEncounterDifficulty,
-  formatChallengeRating,
-  parseChallengeRating,
-  type EncounterRating,
-} from '../../utils/encounterDifficulty';
-import { buildCombatant, combatantDataFromNpc, type NewCombatantData } from '../../utils/combatants';
+  buildCombatant, combatantDataFromNpc, combatantDataFromPc, numberedName, numbersLine, type NewCombatantData,
+} from '../../utils/plannedFight';
+import { answersTo } from '../../utils/recordLabels';
+import { CombatantRow, ROW_GRID } from './combat/CombatantRow';
+import type { HpDeltaMode } from './combat/CombatantHp';
+import { UNDO_MS } from '@/components/common/useDraftUndo';
+import { OnStageChips, StillHurtLine, UndoLine, type EndedFightOffer } from './combat/FightNotices';
+import { PreparedFightStrip, type PreparedFight } from './combat/PreparedFightOffer';
+import { parseOptionalInt, sideName } from './combat/rowStyles';
+import { useFollowTurn } from './combat/useFollowTurn';
+import { EncounterDifficultyReadout } from './EncounterDifficultyReadout';
 import { EncounterZonesPanel } from './EncounterZonesPanel';
 
-// Preserve the helper's existing component import path.
+// Preserve the helpers' existing component import paths.
 export { parseNpcCombatStats } from '../../utils/npcCombatStats';
+export { buildCombatant, combatantDataFromNpc } from '../../utils/plannedFight';
+export { STANDARD_CONDITIONS } from './combat/CombatantConditions';
+export type { HpDeltaMode } from './combat/CombatantHp';
+export { deriveDifficultyInputs } from './EncounterDifficultyReadout';
 
 interface CombatTrackerProps {
   encounter: Encounter;
@@ -34,27 +41,17 @@ interface CombatTrackerProps {
    * wide screen gets the stacked rows too.
    */
   compact?: boolean;
+  /** The fight prepared for the scene on stage: offered at the top until it is on the board. */
+  prepared?: PreparedFight;
+  /** Who is on stage and not a hero: one tap from the fight, never in it by themselves. */
+  onStage?: NPC[];
+  /** The fights this session ended, oldest first, for the wounds the heroes brought from them. */
+  earlierFights?: Encounter[];
+  /** What else the page can do with the fight, beside its title. Not shown when `compact`. */
+  actions?: React.ReactNode;
+  /** The fight that has just ended, for as long as it can be brought back. */
+  lastFight?: EndedFightOffer;
 }
-
-/** The standard 5e conditions (plus exhaustion and concentration) offered by the condition picker. */
-export const STANDARD_CONDITIONS = [
-  'Blinded',
-  'Charmed',
-  'Deafened',
-  'Frightened',
-  'Grappled',
-  'Incapacitated',
-  'Invisible',
-  'Paralyzed',
-  'Petrified',
-  'Poisoned',
-  'Prone',
-  'Restrained',
-  'Stunned',
-  'Unconscious',
-  'Exhaustion',
-  'Concentrating',
-] as const;
 
 /**
  * Removes a combatant from the encounter, preserving whose turn it actually is.
@@ -79,6 +76,25 @@ export const removeCombatantFromEncounter = (encounter: Encounter, id: string): 
     } else if (draft.turnIndex >= draft.combatants.length) {
       draft.turnIndex = 0;
     }
+  });
+};
+
+/**
+ * Puts back someone taken out of the fight, as they were `before` it: after whoever stood ahead of them and is still
+ * there. Everything that happened since stays. The turn is theirs again only if it was, and nobody has moved on.
+ * No-op when they are in the fight already.
+ */
+export const putCombatantBack = (encounter: Encounter, before: Encounter, id: string): Encounter => {
+  const place = before.combatants.findIndex(c => c.id === id);
+  if (place < 0 || encounter.combatants.some(c => c.id === id)) return encounter;
+  const without = removeCombatantFromEncounter(before, id);
+  const isUp = encounter.combatants[encounter.turnIndex]?.id;
+  const hasNotMoved = encounter.round === before.round && isUp === without.combatants[without.turnIndex]?.id;
+  const ahead = new Set(before.combatants.slice(0, place).map(c => c.id));
+  return produce(encounter, draft => {
+    const at = draft.combatants.reduce((after, c, index) => (ahead.has(c.id) ? index + 1 : after), 0);
+    draft.combatants.splice(at, 0, before.combatants[place]);
+    draft.turnIndex = before.turnIndex === place && hasNotMoved ? at : Math.max(0, draft.combatants.findIndex(c => c.id === isUp));
   });
 };
 
@@ -161,8 +177,6 @@ export const sortByInitiative = (encounter: Encounter): Encounter => {
   });
 };
 
-export type HpDeltaMode = 'damage' | 'heal';
-
 /**
  * Applies N points of damage or healing to a combatant's current HP.
  * - Damage floors at 0.
@@ -217,134 +231,139 @@ export const removeConditionFromCombatant = (encounter: Encounter, id: string, n
   });
 };
 
-/**
- * Derives calculator inputs from the combatant list. PCs supply party levels
- * (falling back to `fallbackLevel` when a PC has no level); with no PCs in the
- * fight, a party of `fallbackPartySize` at `fallbackLevel` is assumed.
- * Foes are the non-PC combatants the GM has not marked as on the party's side
- * (`ally`); the foes with a recognised CR are `counted`. The ones on the
- * party's side (`allies`) count on neither side.
- */
-export const deriveDifficultyInputs = (combatants: Combatant[], fallbackLevel: number, fallbackPartySize: number) => {
-  const pcs = combatants.filter(c => c.type === 'pc');
-  const hasPcs = pcs.length > 0;
-  const partyLevels = hasPcs
-    ? pcs.map(c => (typeof c.level === 'number' && c.level > 0 ? c.level : fallbackLevel))
-    : Array.from({ length: Math.max(0, fallbackPartySize) }, () => fallbackLevel);
-  const foes = combatants.filter(c => c.type !== 'pc' && c.ally !== true);
-  const allies = combatants.filter(c => c.type !== 'pc' && c.ally === true);
-  const counted = foes.filter(c => c.cr !== undefined && parseChallengeRating(c.cr) !== null);
-  const monsterCRs = counted.map(c => c.cr as string);
-  const needsFallbackLevel = !hasPcs || pcs.some(c => !(typeof c.level === 'number' && c.level > 0));
-  return { partyLevels, monsterCRs, hasPcs, needsFallbackLevel, hasFoes: foes.length > 0, counted, allies };
+/** In a fight this small everyone's whole row is on screen. */
+const ALL_OPEN_UP_TO = 3;
+
+/** Rows the GM opened by hand, for as long as the tracker is on screen. */
+function useOpenedRows() {
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (id: string) => setOpened(rows => new Set(rows.has(id) ? [...rows].filter(row => row !== id) : [...rows, id]));
+  return { opened, toggle };
+}
+
+/** Taking people out of the fight, and the way to put the last one back for as long as Undo is offered. */
+function useTakenOut(encounter: Encounter, onUpdate: (encounter: Encounter) => void) {
+  const [taken, setTaken] = useState<{ row: Combatant; before: Encounter }[]>([]);
+  useEffect(() => {
+    if (taken.length === 0) return undefined;
+    const timer = setTimeout(() => setTaken([]), UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [taken]);
+  // A fight that has ended since is another board, with another id.
+  const last = taken.filter(({ row, before }) => before.id === encounter.id && !encounter.combatants.some(c => c.id === row.id)).at(-1);
+  const takeOut = (row: Combatant) => {
+    setTaken([...taken, { row, before: encounter }]);
+    onUpdate(removeCombatantFromEncounter(encounter, row.id));
+  };
+  const putBack = last && (() => {
+    setTaken(taken.filter(one => one !== last));
+    onUpdate(putCombatantBack(encounter, last.before, last.row.id));
+  });
+  return { takeOut, last: last?.row, putBack, forget: () => setTaken([]) };
+}
+
+interface InitiativeOrderProps {
+  encounter: Encounter;
+  onUpdate: (encounter: Encounter) => void;
+  onTakeOut: (combatant: Combatant) => void;
+  npcs: NPC[];
+  listRef: React.Ref<HTMLOListElement>;
+  headsRef: React.Ref<HTMLDivElement>;
+}
+
+/** Everyone in the fight in turn order: whoever is up has their whole row, the rest what a turn needs. */
+const InitiativeOrder: React.FC<InitiativeOrderProps> = ({ encounter, onUpdate, onTakeOut, npcs, listRef, headsRef }) => {
+  const { opened, toggle } = useOpenedRows();
+  const { combatants, turnIndex } = encounter;
+  const change = (id: string, updates: Partial<Combatant>) =>
+    onUpdate({ ...encounter, combatants: combatants.map(row => (row.id === id ? { ...row, ...updates } : row)) });
+  return (
+    <section
+      aria-label="Initiative order"
+      className="@container overflow-clip rounded-2xl border border-white/[0.07] bg-slate-900/60 shadow-card"
+    >
+      {combatants.length === 0 ? (
+        <div className="px-6 py-12 text-center">
+          <p className="font-serif text-lg text-slate-200">The battlefield is empty.</p>
+          <p className="mt-1 text-sm text-slate-400">Add combatants to begin.</p>
+        </div>
+      ) : (
+        <>
+          {/* Column heads, only once the tracker is wide enough to lay a row out as a table */}
+          <div
+            ref={headsRef}
+            aria-hidden="true"
+            className={twMerge(
+              ROW_GRID,
+              'sticky top-0 z-10 hidden border-b border-white/[0.07] bg-slate-900/95 px-4 py-2.5 backdrop-blur @4xl:grid',
+              'text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500',
+            )}
+          >
+            <div className="text-center">Init</div>
+            <div>Name</div>
+            <div className="text-center">AC</div>
+            <div>HP</div>
+            <div />
+          </div>
+          <ol ref={listRef} className="divide-y divide-white/[0.05]">
+            {combatants.map((row, index) => {
+              const alwaysOpen = index === turnIndex || combatants.length <= ALL_OPEN_UP_TO;
+              return (
+                <CombatantRow
+                  key={row.id}
+                  combatant={row}
+                  isActive={index === turnIndex}
+                  isOpen={alwaysOpen || opened.has(row.id)}
+                  onToggle={alwaysOpen ? undefined : () => toggle(row.id)}
+                  npc={npcs.find(npc => npc.id === row.npcId)}
+                  onChange={updates => change(row.id, updates)}
+                  onApplyDelta={(amount, mode) => onUpdate(applyHpDeltaToCombatant(encounter, row.id, amount, mode))}
+                  onAddCondition={(name, rounds) => onUpdate(addConditionToCombatant(encounter, row.id, name, rounds))}
+                  onRemoveCondition={name => onUpdate(removeConditionFromCombatant(encounter, row.id, name))}
+                  onRemove={() => onTakeOut(row)}
+                />
+              );
+            })}
+          </ol>
+        </>
+      )}
+    </section>
+  );
 };
 
-/** A combatant's name as the side mark and the difficulty line show it; a blank one reads "Unnamed". */
-const sideName = (c: Combatant): string => c.name.trim() || 'Unnamed';
-
-/** "Sentry (CR 1/2)" for a counted foe. */
-const countedLabel = (c: Combatant): string => {
-  const cr = parseChallengeRating(c.cr);
-  return cr === null ? sideName(c) : `${sideName(c)} (CR ${formatChallengeRating(cr)})`;
-};
-
-const parseOptionalInt = (value: string): number | undefined => {
-  if (value.trim() === '') return undefined;
-  const n = parseInt(value, 10);
-  return Number.isNaN(n) ? undefined : n;
-};
-
-const RATING_CLASSES: Record<EncounterRating, string> = {
-  none: 'text-slate-400',
-  trivial: 'text-slate-300',
-  easy: 'text-green-300',
-  medium: 'text-yellow-300',
-  hard: 'text-orange-300',
-  deadly: 'text-red-300',
-};
-
-const RATING_LABELS: Record<EncounterRating, string> = {
-  none: '—',
-  trivial: 'Trivial',
-  easy: 'Easy',
-  medium: 'Medium',
-  hard: 'Hard',
-  deadly: 'Deadly',
-};
-
-const CONDITION_CHIP_CLASSES: Record<string, string> = {
-  concentrating: 'bg-amber-400/10 border-amber-300/40 text-amber-200',
-  unconscious: 'bg-red-500/10 border-red-400/35 text-red-200',
-  paralyzed: 'bg-red-500/10 border-red-400/35 text-red-200',
-  petrified: 'bg-red-500/10 border-red-400/35 text-red-200',
-  stunned: 'bg-red-500/10 border-red-400/35 text-red-200',
-  incapacitated: 'bg-red-500/10 border-red-400/35 text-red-200',
-};
-const DEFAULT_CONDITION_CHIP_CLASS = 'bg-white/[0.05] border-white/15 text-slate-200';
-
-/**
- * Who is who in the initiative order, from the entity accents: player
- * characters teal, NPCs gold. Monsters are not an entity type — they read as
- * the calm danger red. Static classes only (build-time Tailwind).
- */
-const COMBATANT_TYPE_STYLES: Record<CombatantType, { chip: string; name: string; label: string }> = {
-  pc: { chip: 'border-teal-400/30 bg-teal-400/10 text-teal-200', name: 'text-teal-100', label: 'PC' },
-  npc: { chip: 'border-amber-300/30 bg-amber-400/10 text-amber-200', name: 'text-amber-100', label: 'NPC' },
-  monster: { chip: 'border-red-400/25 bg-red-500/10 text-red-200', name: 'text-slate-50', label: 'Monster' },
-};
-
-/** Current-HP ink: healthy, bloodied, down. */
-const hpTone = (hp: number, maxHp: number) =>
-  hp <= 0 ? 'text-red-300' : maxHp > 0 && hp < maxHp / 2 ? 'text-yellow-200' : 'text-green-200';
-
-/** A recessed number/text well. Heights keep every control a comfortable tap target. */
-const fieldClass = (extra: string) => twMerge(inputBaseClasses, 'h-10 px-2 text-sm text-center tabular-nums', extra);
-/** The small wells (level, CR, condition picker, rounds, party inputs). */
-const smallFieldClass = (extra = '') => twMerge(inputBaseClasses, 'h-9 px-1.5 text-xs text-center tabular-nums', extra);
-
-/**
- * Row grid: stacked by default, a five-column table once the tracker itself
- * (not the window — the runner's drawer is narrow on a wide screen) is ≥ 56rem
- * wide. Every row is its own grid, so the columns are fixed widths, not `auto`,
- * or the heads would not line up with the cells.
- */
-const ROW_GRID =
-  'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2.5 ' +
-  '@4xl:grid-cols-[4rem_minmax(0,1fr)_5rem_27rem_2.75rem] @4xl:gap-x-4';
-
-const formatXp = (n: number) => n.toLocaleString('en-US');
-
-export const CombatTracker: React.FC<CombatTrackerProps> = ({ encounter, onUpdate, campaignNpcs, campaignPcs, compact = false }) => {
+/** The GM's combat tracker: the order of the fight, everyone's numbers, the difficulty line and the turn bar. */
+export const CombatTracker: React.FC<CombatTrackerProps> = ({
+  encounter, onUpdate, campaignNpcs, campaignPcs, compact = false, prepared, onStage, earlierFights, actions, lastFight,
+}) => {
   const [isAdding, setIsAdding] = useState(false);
   const [partyLevel, setPartyLevel] = useState(1);
   const [partySize, setPartySize] = useState(4);
+  const { listRef, headsRef, follow } = useFollowTurn(encounter);
   const { confirm } = useConfirmDialog();
+  const takenOut = useTakenOut(encounter, onUpdate);
 
-  // Handlers for Combatant State
-  const updateCombatant = (id: string, updates: Partial<Combatant>) => {
-      const nextEncounter = produce(encounter, draft => {
-          const combatant = draft.combatants.find(c => c.id === id);
-          if (combatant) {
-              Object.assign(combatant, updates);
-          }
-      });
-      onUpdate(nextEncounter);
+  const addCombatant = (data: NewCombatantData): string => {
+    const name = numberedName(data.name, encounter.combatants);
+    const { combatants, seatedPcIds } = encounter;
+    onUpdate({
+      ...encounter,
+      combatants: [...combatants, buildCombatant({ ...data, name })],
+      ...(seatedPcIds && data.pcId && { seatedPcIds: [...new Set([...seatedPcIds, data.pcId])] }),
+    });
+    return name;
   };
 
-  const addCombatant = (data: NewCombatantData) => {
-      const nextEncounter = produce(encounter, draft => {
-          draft.combatants.push(buildCombatant(data));
-      });
-      onUpdate(nextEncounter);
-      setIsAdding(false);
-  };
-
-  const removeCombatant = (id: string) => {
-      onUpdate(removeCombatantFromEncounter(encounter, id));
+  const addFromStage = (npcs: NPC[]) => {
+    onUpdate(produce(encounter, draft => {
+      for (const npc of npcs) {
+        draft.combatants.push(buildCombatant({ ...combatantDataFromNpc(npc), name: numberedName(npc.name, draft.combatants) }));
+      }
+    }));
   };
 
   // Handlers for Encounter Flow
   const nextTurn = () => {
+    follow();
       onUpdate(advanceTurn(encounter));
   };
 
@@ -355,11 +374,13 @@ export const CombatTracker: React.FC<CombatTrackerProps> = ({ encounter, onUpdat
   const clearEncounter = async () => {
       const confirmed = await confirm('Clear Encounter', 'Clear all combatants and reset rounds?', { variant: 'danger', confirmLabel: 'Clear' });
       if (confirmed) {
-          onUpdate({ id: encounter.id, round: 1, turnIndex: 0, combatants: [] });
+      takenOut.forget();
+      const { id, sessionId, sceneId } = encounter;
+      // The next fight on this board is still in the same scene of the same night.
+      onUpdate({ id, ...(sessionId && { sessionId }), ...(sceneId && { sceneId }), round: 1, turnIndex: 0, combatants: [] });
       }
   };
 
-  const sortedCombatants = encounter.combatants; // Already sorted if user clicked sort, but we display as is for manual reordering support in future.
   const isEmpty = encounter.combatants.length === 0;
 
   return (
@@ -370,53 +391,22 @@ export const CombatTracker: React.FC<CombatTrackerProps> = ({ encounter, onUpdat
         {!compact && (
             <header className="flex flex-wrap items-end justify-between gap-4">
                 <PageTitle eyebrow="At the table" icon="Combat" title="Combat Tracker" />
+          {actions}
             </header>
         )}
 
-        <section
-            aria-label="Initiative order"
-        className="@container overflow-clip rounded-2xl border border-white/[0.07] bg-slate-900/60 shadow-card"
-        >
-            {/* Column heads — only once the tracker is wide enough to lay a row out as a table */}
-            {!isEmpty && (
-                <div
-                    aria-hidden="true"
-                    className={twMerge(
-                        ROW_GRID,
-                        'sticky top-0 z-10 hidden border-b border-white/[0.07] bg-slate-900/95 px-4 py-2.5 backdrop-blur @4xl:grid',
-                        'text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500'
-                    )}
-                >
-                    <div className="text-center">Init</div>
-                    <div>Name</div>
-                    <div className="text-center">AC</div>
-                    <div className="pl-11">HP</div>
-                    <div />
-                </div>
-            )}
+      {prepared && prepared.state !== 'running' && <PreparedFightStrip prepared={prepared} />}
+      {onStage && <OnStageChips encounter={encounter} onStage={onStage} onAdd={addFromStage} />}
+      <StillHurtLine encounter={encounter} earlier={earlierFights} onUpdate={onUpdate} />
 
-            {isEmpty ? (
-                <div className="px-6 py-12 text-center">
-                    <p className="font-serif text-lg text-slate-200">The battlefield is empty.</p>
-                    <p className="mt-1 text-sm text-slate-400">Add combatants to begin.</p>
-                </div>
-            ) : (
-                <ol className="divide-y divide-white/[0.05]">
-                    {sortedCombatants.map((combatant, index) => (
-                        <CombatantRow
-                            key={combatant.id}
-                            combatant={combatant}
-                            isActive={index === encounter.turnIndex}
-                            onChange={updates => updateCombatant(combatant.id, updates)}
-                            onApplyDelta={(amount, mode) => onUpdate(applyHpDeltaToCombatant(encounter, combatant.id, amount, mode))}
-                            onAddCondition={(name, rounds) => onUpdate(addConditionToCombatant(encounter, combatant.id, name, rounds))}
-                            onRemoveCondition={name => onUpdate(removeConditionFromCombatant(encounter, combatant.id, name))}
-                            onRemove={() => removeCombatant(combatant.id)}
-                        />
-                    ))}
-                </ol>
-            )}
-        </section>
+      <InitiativeOrder
+        encounter={encounter}
+        onUpdate={onUpdate}
+        onTakeOut={takenOut.takeOut}
+        npcs={campaignNpcs}
+        listRef={listRef}
+        headsRef={headsRef}
+      />
 
         <EncounterDifficultyReadout
             combatants={encounter.combatants}
@@ -430,6 +420,9 @@ export const CombatTracker: React.FC<CombatTrackerProps> = ({ encounter, onUpdat
 
         {/* The turn bar — sticky, so Next Turn is on screen however long the order gets */}
         <div className="sticky bottom-3 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-white/[0.08] bg-slate-900/90 px-3 py-2.5 shadow-float backdrop-blur-md">
+        {takenOut.last && takenOut.putBack
+          ? <UndoLine words={`${sideName(takenOut.last)} is out of the fight.`} onUndo={takenOut.putBack} />
+          : lastFight && <UndoLine {...lastFight} />}
             <AddCombatantMenu
                 npcs={campaignNpcs}
                 pcs={campaignPcs}
@@ -458,406 +451,7 @@ export const CombatTracker: React.FC<CombatTrackerProps> = ({ encounter, onUpdat
   );
 };
 
-interface CombatantRowProps {
-  combatant: Combatant;
-  isActive: boolean;
-  onChange: (updates: Partial<Combatant>) => void;
-  onApplyDelta: (amount: number, mode: HpDeltaMode) => void;
-  onAddCondition: (name: string, rounds?: number) => void;
-  onRemoveCondition: (name: string) => void;
-  onRemove: () => void;
-}
-
-/** A PC's level or anyone else's challenge rating: what the difficulty line counts. */
-function RatingField({ combatant, onChange }: Pick<CombatantRowProps, 'combatant' | 'onChange'>) {
-  if (combatant.type === 'pc') {
-    return (
-      <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-        Lv
-        <input
-          type="number"
-          min={1}
-          max={20}
-          value={combatant.level ?? ''}
-          onChange={(e) => onChange({ level: parseOptionalInt(e.target.value) })}
-          aria-label={`Level for ${combatant.name}`}
-          className={smallFieldClass('w-12')}
-        />
-      </label>
-    );
-  }
-  const crInvalid = combatant.cr !== undefined && combatant.cr.trim() !== '' && parseChallengeRating(combatant.cr) === null;
-  return (
-    <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-      CR
-      <input
-        type="text"
-        value={combatant.cr ?? ''}
-        onChange={(e) => onChange({ cr: e.target.value.trim() === '' ? undefined : e.target.value })}
-        aria-label={`Challenge rating for ${combatant.name}`}
-        aria-invalid={crInvalid || undefined}
-        placeholder="—"
-        className={smallFieldClass(twMerge('w-12', crInvalid && 'border-red-400/70'))}
-      />
-    </label>
-  );
-}
-
-/** The GM's mark that an NPC or monster fights on the party's side. */
-function SideMark({ combatant, onChange }: Pick<CombatantRowProps, 'combatant' | 'onChange'>) {
-  if (combatant.type === 'pc') return null;
-  return (
-    <label className="flex h-9 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-      <input
-        type="checkbox"
-        checked={combatant.ally === true}
-        onChange={(e) => onChange({ ally: e.target.checked || undefined })}
-        aria-label={`Party's side: ${sideName(combatant)}`}
-        className="h-4 w-4 rounded accent-amber-400"
-      />
-      Party's side
-    </label>
-  );
-}
-
-const CombatantRow: React.FC<CombatantRowProps> = ({
-  combatant, isActive, onChange, onApplyDelta, onAddCondition, onRemoveCondition, onRemove,
-}) => {
-  const [delta, setDelta] = useState('');
-  const [conditionRounds, setConditionRounds] = useState('');
-  const conditions = combatant.conditions ?? [];
-  const appliedNames = new Set(conditions.map(c => c.name.toLowerCase()));
-  const availableConditions = STANDARD_CONDITIONS.filter(c => !appliedNames.has(c.toLowerCase()));
-  const deltaAmount = parseInt(delta, 10);
-  const deltaValid = Number.isFinite(deltaAmount) && deltaAmount > 0;
-  const typeStyle = COMBATANT_TYPE_STYLES[combatant.type] ?? COMBATANT_TYPE_STYLES.monster;
-
-  const applyDelta = (mode: HpDeltaMode) => {
-    if (!deltaValid) return;
-    onApplyDelta(deltaAmount, mode);
-    setDelta('');
-  };
-
-  return (
-    <li
-      aria-current={isActive ? 'step' : undefined}
-      className={twMerge(
-        'relative px-4 py-3.5 transition-colors',
-        isActive ? 'bg-white/[0.06]' : 'hover:bg-white/[0.025]',
-      )}
-    >
-      {/* Whose turn it is: a lifted row with a short gold edge */}
-      {isActive && (
-        <span
-          aria-hidden="true"
-          className="absolute bottom-3 left-0 top-3 w-[3px] rounded-r-full bg-amber-300 shadow-[0_0_12px_rgb(246_212_126/0.55)]"
-        />
-      )}
-      <div className={ROW_GRID}>
-        {/* Initiative */}
-        <div className="col-start-1 row-start-1 flex justify-center">
-          <input
-            type="number"
-            value={combatant.initiative}
-            onChange={(e) => onChange({ initiative: parseInt(e.target.value) || 0 })}
-            aria-label={`Initiative for ${combatant.name}`}
-            className={fieldClass('w-14 text-lg font-semibold text-slate-100')}
-          />
-        </div>
-
-        {/* Name, Type, CR / Level */}
-        <div className="col-start-2 row-start-1 min-w-0">
-          {isActive && <span className="sr-only">Current turn: </span>}
-          <input
-            type="text"
-            value={combatant.name}
-            onChange={(e) => onChange({ name: e.target.value })}
-            aria-label="Combatant name"
-            className={twMerge(
-              '-mx-2 block h-9 w-[calc(100%+1rem)] min-w-0 rounded-lg border border-transparent bg-transparent px-2 font-serif text-[17px] font-semibold',
-              'placeholder:text-slate-500 hover:border-white/10 focus:border-amber-400/60 focus:bg-slate-950/70 focus:outline-none focus:ring-4 focus:ring-amber-400/10',
-              'transition-[border-color,background-color,box-shadow]',
-              typeStyle.name,
-            )}
-            placeholder="Combatant Name"
-          />
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            <span className={twMerge('rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em]', typeStyle.chip)}>
-              {typeStyle.label}
-            </span>
-            <RatingField combatant={combatant} onChange={onChange} />
-            <SideMark combatant={combatant} onChange={onChange} />
-          </div>
-        </div>
-
-        {/* Remove */}
-        <div className="col-start-3 row-start-1 flex justify-end self-start @4xl:col-start-5 @4xl:self-center">
-          <Button
-            variant="icon"
-            onClick={onRemove}
-            className="h-10 w-10 text-slate-500 hover:bg-red-500/10 hover:text-red-300"
-            aria-label={`Remove ${combatant.name}`}
-          >
-            <Icons.Trash className="w-4 h-4" aria-hidden="true" />
-          </Button>
-        </div>
-
-        {/* Armor class + hit points: their own line when stacked, table cells when wide */}
-        <div className="col-span-3 row-start-2 flex flex-wrap items-center gap-x-4 gap-y-2.5 @4xl:contents">
-          <div className="flex items-center gap-1.5 @4xl:col-span-1 @4xl:col-start-3 @4xl:row-start-1 @4xl:justify-center">
-            <span aria-hidden="true" className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 @4xl:hidden">AC</span>
-            <input
-              type="number"
-              min={0}
-              value={combatant.ac ?? ''}
-              onChange={(e) => onChange({ ac: parseOptionalInt(e.target.value) })}
-              aria-label={`Armor class for ${combatant.name}`}
-              placeholder="—"
-              className={fieldClass('w-12 font-semibold text-slate-100 @4xl:w-14')}
-            />
-          </div>
-
-          {/* Stacked, the steppers and the ±N group are separate flex items of the
-                        line above (so AC + steppers share a line on a phone); wide, one cell. */}
-          <div className="contents @4xl:col-start-4 @4xl:row-start-1 @4xl:flex @4xl:flex-wrap @4xl:items-center @4xl:gap-x-3 @4xl:gap-y-2">
-            <div className="flex items-center gap-1">
-              <span aria-hidden="true" className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 @4xl:hidden">HP</span>
-              <Button
-                variant="icon"
-                onClick={() => onChange({ hp: combatant.hp - 1 })}
-                className="h-10 w-10 text-red-300 hover:bg-red-500/10 hover:text-red-200"
-                aria-label={`Decrease HP for ${combatant.name}`}
-              >
-                <Icons.Minus className="w-4 h-4" aria-hidden="true" />
-              </Button>
-              <input
-                type="number"
-                value={combatant.hp}
-                onChange={(e) => onChange({ hp: parseInt(e.target.value) || 0 })}
-                aria-label={`Current HP for ${combatant.name}`}
-                title="Current HP"
-                className={fieldClass(twMerge('w-14 font-mono text-lg font-semibold @4xl:w-16', hpTone(combatant.hp, combatant.maxHp)))}
-              />
-              <span aria-hidden="true" className="text-slate-500">/</span>
-              <input
-                type="number"
-                value={combatant.maxHp}
-                onChange={(e) => onChange({ maxHp: parseInt(e.target.value) || 0 })}
-                aria-label={`Max HP for ${combatant.name}`}
-                title="Max HP"
-                className={fieldClass('w-12 font-mono text-slate-400 @4xl:w-14')}
-              />
-              <Button
-                variant="icon"
-                onClick={() => onChange({ hp: combatant.hp + 1 })}
-                className="h-10 w-10 text-green-300 hover:bg-green-500/10 hover:text-green-200"
-                aria-label={`Increase HP for ${combatant.name}`}
-              >
-                <Icons.Plus className="w-4 h-4" aria-hidden="true" />
-              </Button>
-            </div>
-            <div className="flex items-center gap-1">
-              <input
-                type="number"
-                min={1}
-                inputMode="numeric"
-                value={delta}
-                onChange={(e) => setDelta(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    applyDelta(e.shiftKey ? 'heal' : 'damage');
-                  }
-                }}
-                aria-label={`HP change amount for ${combatant.name}`}
-                title="Enter applies damage, Shift+Enter heals"
-                placeholder="±N"
-                className={fieldClass('w-16 font-mono')}
-              />
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => applyDelta('damage')}
-                disabled={!deltaValid}
-                aria-label={`Apply damage to ${combatant.name}`}
-                className="h-10 px-2.5 text-xs text-red-300 hover:bg-red-500/10 hover:text-red-200"
-              >
-                Dmg
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => applyDelta('heal')}
-                disabled={!deltaValid}
-                aria-label={`Apply healing to ${combatant.name}`}
-                className="h-10 px-2.5 text-xs text-green-300 hover:bg-green-500/10 hover:text-green-200"
-              >
-                Heal
-              </Button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Conditions + Notes — under the name once the row is a table */}
-      <div className="mt-3 flex flex-wrap items-center gap-2 @4xl:pl-[5rem]">
-        <ul role="list" className="contents" aria-label={`Conditions on ${combatant.name}`}>
-          {conditions.map(condition => (
-            <li
-              key={condition.name}
-              className={twMerge(
-                'inline-flex items-center gap-1 rounded-full border py-0.5 pl-2.5 pr-0.5 text-xs',
-                CONDITION_CHIP_CLASSES[condition.name.toLowerCase()] ?? DEFAULT_CONDITION_CHIP_CLASS,
-              )}
-            >
-              <span>{condition.name}</span>
-              {typeof condition.roundsRemaining === 'number' && (
-                <span className="font-mono text-[10px] tabular-nums opacity-80" title={`${condition.roundsRemaining} rounds remaining`}>
-                  <span aria-hidden="true">{condition.roundsRemaining}r</span>
-                  <span className="sr-only">{`, ${condition.roundsRemaining} rounds remaining`}</span>
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => onRemoveCondition(condition.name)}
-                aria-label={`Remove ${condition.name} from ${combatant.name}`}
-                className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
-              >
-                <Icons.X className="w-3 h-3" aria-hidden="true" />
-              </button>
-            </li>
-          ))}
-        </ul>
-        {availableConditions.length > 0 && (
-          <div className="flex items-center gap-1">
-            <select
-              value=""
-              onChange={(e) => {
-                if (!e.target.value) return;
-                onAddCondition(e.target.value, parseOptionalInt(conditionRounds));
-                setConditionRounds('');
-              }}
-              aria-label={`Add condition to ${combatant.name}`}
-              className={smallFieldClass('px-2 text-left text-slate-300')}
-            >
-              <option value="">+ Condition</option>
-              {availableConditions.map(name => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-            </select>
-            <input
-              type="number"
-              min={1}
-              value={conditionRounds}
-              onChange={(e) => setConditionRounds(e.target.value)}
-              aria-label={`Condition duration in rounds for ${combatant.name}`}
-              title="Duration in rounds (blank = until removed)"
-              placeholder="rds"
-              className={smallFieldClass('w-14')}
-            />
-          </div>
-        )}
-        <input
-          type="text"
-          value={combatant.notes || ''}
-          onChange={(e) => onChange({ notes: e.target.value })}
-          placeholder="Notes..."
-          aria-label={`Notes for ${combatant.name}`}
-          className="h-9 min-w-[8rem] flex-1 rounded-lg border border-transparent bg-transparent px-2 text-xs text-slate-300 placeholder:text-slate-500 hover:border-white/10 focus:border-amber-400/60 focus:bg-slate-950/70 focus:outline-none focus:ring-4 focus:ring-amber-400/10"
-        />
-      </div>
-    </li>
-  );
-};
-
-const EncounterDifficultyReadout: React.FC<{
-  combatants: Combatant[];
-  partyLevel: number;
-  partySize: number;
-  onPartyLevelChange: (level: number) => void;
-  onPartySizeChange: (size: number) => void;
-}> = ({ combatants, partyLevel, partySize, onPartyLevelChange, onPartySizeChange }) => {
-  const { partyLevels, monsterCRs, hasPcs, needsFallbackLevel, hasFoes, counted, allies } =
-    deriveDifficultyInputs(combatants, partyLevel, partySize);
-  if (!hasFoes) return null;
-
-  const alliesLine = allies.length > 0 ? (
-    <span className="basis-full text-slate-400" data-testid="encounter-difficulty-left-out">
-      On the party's side, so left out: {allies.map(sideName).join(', ')}
-    </span>
-  ) : null;
-
-  if (monsterCRs.length === 0) {
-    return (
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
-        <p className="italic">Set a CR on enemies to see encounter difficulty.</p>
-        {alliesLine}
-      </div>
-    );
-  }
-
-  const result = calculateEncounterDifficulty({ partyLevels, monsterCRs });
-  const { thresholds } = result;
-
-  return (
-    <section
-      aria-label="Encounter difficulty"
-      className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-white/[0.07] bg-white/[0.025] px-4 py-2.5 text-xs text-slate-400"
-    >
-      <span className="flex items-center gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.16em]">Difficulty</span>
-        <span className={twMerge('text-sm font-semibold', RATING_CLASSES[result.rating])} data-testid="encounter-difficulty-rating">
-          {RATING_LABELS[result.rating]}
-        </span>
-      </span>
-      <span className="tabular-nums">
-        <span className="font-semibold text-slate-100">{formatXp(result.adjustedXp)}</span> adj. XP
-        <span className="text-slate-500"> ({formatXp(result.baseXp)} × {result.multiplier})</span>
-      </span>
-      <span className="tabular-nums text-slate-500" title="Party XP thresholds: Easy / Medium / Hard / Deadly">
-        E {formatXp(thresholds.easy)} · M {formatXp(thresholds.medium)} · H {formatXp(thresholds.hard)} · D {formatXp(thresholds.deadly)}
-      </span>
-      <span className="ml-auto flex items-center gap-3">
-        {hasPcs ? (
-          <span>{partyLevels.length} PC{partyLevels.length === 1 ? '' : 's'}</span>
-        ) : (
-          <label className="flex items-center gap-1.5">
-            Party
-            <input
-              type="number"
-              min={1}
-              max={10}
-              value={partySize}
-              onChange={(e) => onPartySizeChange(Math.max(1, Math.min(10, parseInt(e.target.value, 10) || 1)))}
-              aria-label="Party size"
-              className={smallFieldClass('w-12')}
-            />
-          </label>
-        )}
-        {needsFallbackLevel && (
-          <label className="flex items-center gap-1.5" title={hasPcs ? 'Used for PCs without a level' : undefined}>
-            Lv
-            <input
-              type="number"
-              min={1}
-              max={20}
-              value={partyLevel}
-              onChange={(e) => onPartyLevelChange(Math.max(1, Math.min(20, parseInt(e.target.value, 10) || 1)))}
-              aria-label="Party level"
-              className={smallFieldClass('w-12')}
-            />
-          </label>
-        )}
-      </span>
-      <span className="basis-full text-slate-300" data-testid="encounter-difficulty-foes">
-        Foes in this estimate: {counted.map(countedLabel).join(', ')}
-      </span>
-      {alliesLine}
-    </section>
-  );
-};
-
-const EMPTY_MANUAL_FORM = { name: '', hp: 10, init: 10, ac: '', cr: '', type: 'monster' as CombatantType };
+const EMPTY_MANUAL_FORM = { name: '', hp: '10', init: 10, ac: '', cr: '', type: 'monster' as CombatantType };
 
 const MANUAL_TYPE_OPTIONS: { type: CombatantType; label: string }[] = [
     { type: 'pc', label: 'PC' },
@@ -866,65 +460,84 @@ const MANUAL_TYPE_OPTIONS: { type: CombatantType; label: string }[] = [
 ];
 
 const SEGMENT_BASE =
-    'rounded-md px-2 text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70';
+  'rounded-md px-2 text-xs font-semibold transition-colors pointer-coarse:min-h-10 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70';
 const SEGMENT_ON = 'bg-white/[0.08] text-amber-100 shadow-[inset_0_0_0_1px_rgb(246_212_126/0.45)]';
 const SEGMENT_OFF = 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200';
 
 const PcRosterRow: React.FC<{ pc: PlayerCharacter; onAdd: (data: NewCombatantData) => void }> = ({ pc, onAdd }) => {
-    const pcHp = estimatePcHp(pc);
-    const level = pcSummary(pc)?.totalLevel || pc.characterStatistics?.classes?.level;
-    return (
-        <button
-            type="button"
-            onClick={() => onAdd({
-                name: pc.characterSocial.characterName,
-                type: 'pc',
-                hp: pcHp,
-                initiative: 0,
-                level: typeof level === 'number' && level > 0 ? level : undefined,
-            })}
-            className="flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-white/[0.06] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
-        >
-            <span className="truncate font-serif text-sm font-semibold text-teal-200">{pc.characterSocial.characterName}</span>
-            <span className="flex-shrink-0 font-mono text-[11px] tabular-nums text-slate-400">({pcHp} HP)</span>
-        </button>
-    );
+  const data = combatantDataFromPc(pc);
+  return (
+    <button
+      type="button"
+      onClick={() => onAdd(data)}
+      className="flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-white/[0.06] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+    >
+      <span className="truncate font-serif text-sm font-semibold text-teal-200">{data.name}</span>
+      <span className="flex-shrink-0 font-mono text-[11px] tabular-nums text-slate-400">({data.hp} HP)</span>
+    </button>
+  );
 };
 
-const NpcRosterRow: React.FC<{ npc: NPC; onAdd: (data: NewCombatantData) => void }> = ({ npc, onAdd }) => {
-    const data = combatantDataFromNpc(npc);
-    const label = [
-        data.ac !== undefined ? `AC ${data.ac}` : null,
-        `${data.hp} HP`,
-        data.cr ? `CR ${data.cr}` : null,
-    ].filter(Boolean).join(' · ');
-    return (
-        <button
-            type="button"
-            onClick={() => onAdd(data)}
-            className="flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-white/[0.06] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
-        >
-            <span className="truncate font-serif text-sm font-semibold text-amber-200">{npc.name}</span>
-            <span className="flex-shrink-0 font-mono text-[11px] tabular-nums text-slate-400">({label})</span>
-        </button>
-    );
+const NpcRosterRow: React.FC<{ npc: NPC; onAdd: (data: NewCombatantData) => void }> = ({ npc, onAdd }) => (
+  <button
+    type="button"
+    onClick={() => onAdd(combatantDataFromNpc(npc))}
+    className="flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-white/[0.06] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+  >
+    <span className="truncate font-serif text-sm font-semibold text-amber-200">{npc.name}</span>
+    <span className="flex-shrink-0 font-mono text-[11px] tabular-nums text-slate-400">({numbersLine(npc)})</span>
+  </button>
+);
+
+/** The campaign's heroes and people, each a tap from the fight. People are found by any name they answer to. */
+const Roster: React.FC<{ npcs: NPC[]; pcs: PlayerCharacter[]; onAdd: (data: NewCombatantData) => void }> = ({ npcs, pcs, onAdd }) => {
+  const [query, setQuery] = useState('');
+  if (pcs.length === 0 && npcs.length === 0) {
+    return <p className="text-xs italic text-slate-400">No one in the campaign yet — add them by hand under Manual.</p>;
+  }
+  const heroes = pcs.filter(pc => answersTo(combatantDataFromPc(pc), query));
+  const people = npcs.filter(npc => answersTo(npc, query));
+  return (
+    <>
+      <p className="mb-2 text-xs text-slate-400">Tap someone to bring them into the fight.</p>
+      <input
+        type="text"
+        value={query}
+        onChange={event => setQuery(event.target.value)}
+        placeholder="Who joins the fight?"
+        aria-label="Search the roster"
+        autoComplete="off"
+        className={twMerge(inputBaseClasses, 'mb-2 h-10 w-full px-3 text-sm')}
+      />
+      {/* One height however many match: the panel stands on its foot, so a shorter list would drop the box under the GM's hands. */}
+      <div className="custom-scrollbar h-64 space-y-0.5 overflow-y-auto">
+        {heroes.map(pc => <PcRosterRow key={pc.id} pc={pc} onAdd={onAdd} />)}
+        {people.map(npc => <NpcRosterRow key={npc.id} npc={npc} onAdd={onAdd} />)}
+        {heroes.length + people.length === 0 && <p className="px-1 text-xs italic text-slate-400">Nothing matches.</p>}
+      </div>
+    </>
+  );
 };
 
 const AddCombatantMenu: React.FC<{
     npcs: NPC[],
     pcs: PlayerCharacter[],
-    onAdd: (data: NewCombatantData) => void,
+  /** Adds one and gives the name they go by in the fight. */
+  onAdd: (data: NewCombatantData) => string,
     isOpen: boolean,
     onToggle: () => void,
     onClose?: () => void,
 }> = ({ npcs, pcs, onAdd, isOpen, onToggle, onClose }) => {
     const [activeTab, setActiveTab] = useState<'manual' | 'roster'>('manual');
     const [manualForm, setManualForm] = useState(EMPTY_MANUAL_FORM);
+  const [added, setAdded] = useState('');
+  const nameRef = useRef<HTMLInputElement>(null);
     const triggerRef = useRef<HTMLButtonElement>(null);
     const ids = useId();
     const fieldId = (name: string) => `${ids}-${name}`;
     const manualField = twMerge(inputBaseClasses, 'h-10 w-full px-2.5 text-sm tabular-nums');
 
+  const add = (data: NewCombatantData) => setAdded(`${onAdd(data)} is in the fight.`);
     const close = () => {
         (onClose ?? onToggle)();
         triggerRef.current?.focus();
@@ -935,7 +548,7 @@ const AddCombatantMenu: React.FC<{
             <Button
                 ref={triggerRef}
                 variant="secondary"
-                onClick={onToggle}
+        onClick={() => { setAdded(''); onToggle(); }}
                 aria-expanded={isOpen}
                 className={twMerge('h-10', isOpen && 'border-amber-300/40 bg-white/[0.1]')}
             >
@@ -978,6 +591,7 @@ const AddCombatantMenu: React.FC<{
                     {activeTab === 'manual' ? (
                         <div className="space-y-3">
                             <input
+                ref={nameRef}
                                 type="text"
                                 placeholder="Name (e.g. Goblin Archer)"
                                 value={manualForm.name}
@@ -993,7 +607,7 @@ const AddCombatantMenu: React.FC<{
                                         id={fieldId('hp')}
                                         type="number"
                                         value={manualForm.hp}
-                                        onChange={e => setManualForm({ ...manualForm, hp: parseInt(e.target.value) || 0 })}
+                    onChange={e => setManualForm({ ...manualForm, hp: e.target.value })}
                                         className={manualField}
                                     />
                                 </div>
@@ -1046,35 +660,27 @@ const AddCombatantMenu: React.FC<{
                                 ))}
                             </div>
                             <Button
+                variant="secondary"
                                 onClick={() => {
-                                    onAdd({
+                  add({
                                         name: manualForm.name || 'Unknown',
                                         type: manualForm.type,
-                                        hp: manualForm.hp,
+                    hp: parseOptionalInt(manualForm.hp),
                                         initiative: manualForm.init,
                                         ac: parseOptionalInt(manualForm.ac),
                                         cr: manualForm.type !== 'pc' && manualForm.cr.trim() ? manualForm.cr.trim() : undefined,
                                     });
                                     setManualForm(EMPTY_MANUAL_FORM);
+                  nameRef.current?.focus();
                                 }}
                                 className="h-10 w-full"
                                 disabled={!manualForm.name}
                             >Add</Button>
                         </div>
                     ) : (
-                        <div className="custom-scrollbar max-h-64 space-y-0.5 overflow-y-auto">
-                            <p className="mb-2 text-xs text-slate-400">Tap someone to bring them into the fight.</p>
-                            {pcs.map(pc => (
-                                <PcRosterRow key={pc.id} pc={pc} onAdd={onAdd} />
-                            ))}
-                            {npcs.map(npc => (
-                                <NpcRosterRow key={npc.id} npc={npc} onAdd={onAdd} />
-                            ))}
-                            {pcs.length === 0 && npcs.length === 0 && (
-                                <p className="text-xs italic text-slate-400">No one in the campaign yet — add them by hand under Manual.</p>
-                            )}
-                        </div>
+            <Roster npcs={npcs} pcs={pcs} onAdd={add} />
                     )}
+          <p role="status" className="mt-2 min-h-4 text-xs text-slate-300">{added}</p>
                 </div>
             )}
         </div>

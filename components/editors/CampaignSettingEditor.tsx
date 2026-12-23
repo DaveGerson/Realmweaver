@@ -1,9 +1,10 @@
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useId, useRef } from 'react';
 import { twMerge } from 'tailwind-merge';
 import type { Campaign, SettingType, TableRunMetadata } from '../../types/index';
 import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
+import { FoldHeading } from '../common/FoldHeading';
 import { inputBaseClasses, textareaBaseClasses } from '../common/Textarea';
 import { analyzeWritingStyle } from '../../services/aiService';
 import { campaignService } from '../../services/campaignService';
@@ -50,6 +51,103 @@ function buildTableRun(
   };
 }
 
+/** A text box over a saved value: a change from elsewhere shows, unless the GM is editing. */
+function useSavedText(saved: string): [text: string, setText: (text: string) => void] {
+  const [text, setText] = useState(saved);
+  const lastSaved = useRef(saved);
+  useEffect(() => {
+    const before = lastSaved.current;
+    lastSaved.current = saved;
+    setText(shown => (shown === before ? saved : shown));
+  }, [saved]);
+  return [text, setText];
+}
+
+/** When this group meets, and where it left the written story. */
+function TableRunSettings({ campaign, onUpdate }: Pick<CampaignSettingEditorProps, 'campaign' | 'onUpdate'>) {
+  const run = campaign.tableRun;
+  const [scheduleLabel, setScheduleLabel] = useSavedText(run?.scheduleLabel ?? '');
+  const [divergenceNote, setDivergenceNote] = useSavedText(run?.divergenceNote ?? '');
+  const save = (patch: Partial<TableRunMetadata> = {}) =>
+    onUpdate({ tableRun: buildTableRun(run, { ...patch, scheduleLabel, divergenceNote }) });
+  const saveText = (text: string, saved: string | undefined) => {
+    if (text.trim() !== (saved ?? '').trim()) save();
+  };
+  const hasLeftModule = run?.divergedFromModule === true;
+
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label htmlFor="table-run-schedule" className={labelClasses}>
+            When you play <span className="font-normal text-slate-500">(optional)</span>
+          </label>
+          <input
+            id="table-run-schedule"
+            type="text"
+            maxLength={120}
+            value={scheduleLabel}
+            onChange={(e) => setScheduleLabel(e.target.value)}
+            onBlur={() => saveText(scheduleLabel, run?.scheduleLabel)}
+            placeholder="e.g. Tuesdays 7pm"
+            className={fieldClasses}
+          />
+        </div>
+
+        <div className="flex flex-col justify-end">
+          <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border border-white/[0.08] bg-slate-950/45 px-3.5 py-2 text-sm text-slate-200 transition-colors hover:border-amber-300/30">
+            <input
+              type="checkbox"
+              checked={hasLeftModule}
+              onChange={(e) => save({ divergedFromModule: e.target.checked })}
+              className="h-4 w-4 rounded border-white/20 bg-slate-900 text-amber-300 focus:ring-amber-400/70"
+            />
+            <span>Off the written path</span>
+          </label>
+        </div>
+      </div>
+
+      {(hasLeftModule || !!divergenceNote.trim()) && (
+        <div>
+          <label htmlFor="table-run-divergence-note" className={labelClasses}>
+            Where they went off it <span className="font-normal text-slate-500">(optional)</span>
+          </label>
+          <textarea
+            id="table-run-divergence-note"
+            rows={2}
+            maxLength={500}
+            value={divergenceNote}
+            onChange={(e) => setDivergenceNote(e.target.value)}
+            onBlur={() => saveText(divergenceNote, run?.divergenceNote)}
+            placeholder="Where did this table leave the written module or forge its own path?"
+            className={twMerge(textareaBaseClasses, 'w-full px-3 py-2 text-sm leading-relaxed resize-y')}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The key for live transcription, folded away: only a GM who records a session needs one. It is never printed. */
+function TranscriptionKey({ isSaved, children }: { isSaved: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  return (
+    <div className="border-t border-white/[0.06] pt-4">
+      <FoldHeading
+        open={open}
+        onToggle={() => setOpen(was => !was)}
+        controls={bodyId}
+        className="gap-2 text-sm normal-case tracking-normal text-slate-200 hover:text-slate-50"
+      >
+        <Icons.Mic className="h-4 w-4 text-amber-300" aria-hidden="true" />
+        Live transcription ({isSaved ? 'key saved' : 'optional'})
+      </FoldHeading>
+      {open && <div id={bodyId} className="mt-2 px-1">{children}</div>}
+    </div>
+  );
+}
+
 export const CampaignSettingEditor: React.FC<CampaignSettingEditorProps> = ({
   campaign,
   onUpdate,
@@ -65,9 +163,6 @@ export const CampaignSettingEditor: React.FC<CampaignSettingEditorProps> = ({
     officialSetting: campaign.officialSetting || OFFICIAL_SETTINGS[0],
     gcpApiKey: campaign.gcpApiKey || '',
   });
-  const [tableScheduleLabel, setTableScheduleLabel] = useState(campaign.tableRun?.scheduleLabel ?? '');
-  const [tableDivergenceNote, setTableDivergenceNote] = useState(campaign.tableRun?.divergenceNote ?? '');
-
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
 
@@ -93,16 +188,6 @@ export const CampaignSettingEditor: React.FC<CampaignSettingEditorProps> = ({
         if (prev.gcpApiKey === (prevCampaign.gcpApiKey || '')) merged.gcpApiKey = campaign.gcpApiKey || '';
         return merged;
       });
-      setTableScheduleLabel(prev =>
-        prev === (prevCampaign.tableRun?.scheduleLabel ?? '')
-          ? (campaign.tableRun?.scheduleLabel ?? '')
-          : prev,
-      );
-      setTableDivergenceNote(prev =>
-        prev === (prevCampaign.tableRun?.divergenceNote ?? '')
-          ? (campaign.tableRun?.divergenceNote ?? '')
-          : prev,
-      );
     }
     prevCampaignRef.current = campaign;
   }, [campaign]);
@@ -264,28 +349,6 @@ export const CampaignSettingEditor: React.FC<CampaignSettingEditorProps> = ({
         />
       </div>
 
-      {/* Google Cloud API Key (for audio transcription only) */}
-      <div className="border-t border-white/[0.06] pt-6">
-        <div className="flex items-center gap-2 mb-3">
-          <Icons.Mic className="w-4 h-4 text-amber-300" aria-hidden="true" />
-          <h3 id="campaign-setting-gcp-label" className="text-sm font-semibold text-slate-200">Google Cloud API Key (optional)</h3>
-        </div>
-        <input
-          type="password"
-          name="gcpApiKey"
-          value={formData.gcpApiKey}
-          onChange={handleChange}
-          onBlur={handleBlur}
-          aria-labelledby="campaign-setting-gcp-label"
-          aria-describedby="campaign-setting-gcp-help"
-          placeholder="Paste your GCP API key here..."
-          className={`${inputBaseClasses} w-full px-3 py-2 font-mono text-sm`}
-        />
-        <p id="campaign-setting-gcp-help" className="text-xs text-slate-500 mt-1.5">
-          Enables real-time audio transcription in Session Logs. Your key is stored locally and never sent to our servers.
-        </p>
-      </div>
-
       {/* Writing Style Section */}
       <div className="border-t border-white/[0.06] pt-6">
         <div className="flex items-center gap-2 mb-3">
@@ -380,83 +443,26 @@ export const CampaignSettingEditor: React.FC<CampaignSettingEditorProps> = ({
             Which group you run this campaign for, and where they have left the written story.
           </p>
         </div>
-
-          <div className="space-y-5">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="table-run-schedule" className={labelClasses}>
-                  When you play <span className="font-normal text-slate-500">(optional)</span>
-                </label>
-                <input
-                  id="table-run-schedule"
-                  type="text"
-                  maxLength={120}
-                  value={tableScheduleLabel}
-                  onChange={(e) => setTableScheduleLabel(e.target.value)}
-                  onBlur={() => {
-                    if (tableScheduleLabel.trim() !== (campaign.tableRun?.scheduleLabel ?? '').trim()) {
-                      onUpdate({
-                        tableRun: buildTableRun(campaign.tableRun, {
-                          scheduleLabel: tableScheduleLabel,
-                          divergenceNote: tableDivergenceNote,
-                        }),
-                      });
-                    }
-                  }}
-                  placeholder="e.g. Tuesdays 7pm"
-                  className={fieldClasses}
-                />
-              </div>
-
-              <div className="flex flex-col justify-end">
-                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border border-white/[0.08] bg-slate-950/45 px-3.5 py-2 text-sm text-slate-200 transition-colors hover:border-amber-300/30">
-                  <input
-                    type="checkbox"
-                    checked={campaign.tableRun?.divergedFromModule === true}
-                    onChange={(e) =>
-                      onUpdate({
-                        tableRun: buildTableRun(campaign.tableRun, {
-                          divergedFromModule: e.target.checked,
-                          scheduleLabel: tableScheduleLabel,
-                          divergenceNote: tableDivergenceNote,
-                        }),
-                      })
-                    }
-                    className="h-4 w-4 rounded border-white/20 bg-slate-900 text-amber-300 focus:ring-amber-400/70"
-                  />
-                  <span>Off the written path</span>
-                </label>
-              </div>
-            </div>
-
-            {(campaign.tableRun?.divergedFromModule === true || Boolean(tableDivergenceNote.trim())) && (
-              <div>
-                <label htmlFor="table-run-divergence-note" className={labelClasses}>
-                  Where they went off it <span className="font-normal text-slate-500">(optional)</span>
-                </label>
-                <textarea
-                  id="table-run-divergence-note"
-                  rows={2}
-                  maxLength={500}
-                  value={tableDivergenceNote}
-                  onChange={(e) => setTableDivergenceNote(e.target.value)}
-                  onBlur={() => {
-                    if (tableDivergenceNote.trim() !== (campaign.tableRun?.divergenceNote ?? '').trim()) {
-                      onUpdate({
-                        tableRun: buildTableRun(campaign.tableRun, {
-                          scheduleLabel: tableScheduleLabel,
-                          divergenceNote: tableDivergenceNote,
-                        }),
-                      });
-                    }
-                  }}
-                  placeholder="Where did this table leave the written module or forge its own path?"
-                  className={twMerge(textareaBaseClasses, 'w-full px-3 py-2 text-sm leading-relaxed resize-y')}
-                />
-              </div>
-            )}
-          </div>
+        <TableRunSettings campaign={campaign} onUpdate={onUpdate} />
       </div>
+
+      <TranscriptionKey isSaved={!!campaign.gcpApiKey}>
+        <label htmlFor="campaign-setting-gcp" className={labelClasses}>Google Cloud API key</label>
+        <input
+          id="campaign-setting-gcp"
+          type="password"
+          name="gcpApiKey"
+          value={formData.gcpApiKey}
+          onChange={handleChange}
+          onBlur={handleBlur}
+          aria-describedby="campaign-setting-gcp-help"
+          placeholder="Paste your GCP API key here..."
+          className={`${inputBaseClasses} w-full px-3 py-2 font-mono text-sm`}
+        />
+        <p id="campaign-setting-gcp-help" className="mt-1.5 text-xs text-slate-400">
+          Enables real-time audio transcription in Session Logs. Your key is stored locally and never sent to our servers.
+        </p>
+      </TranscriptionKey>
     </div>
   );
 };

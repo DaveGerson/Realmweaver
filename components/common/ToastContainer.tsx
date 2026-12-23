@@ -37,13 +37,14 @@ export const PHONE_TOASTS_QUERY = '(width < 40rem), (height < 30rem)';
 export type ToastPlacement = 'corner' | 'top';
 
 /**
- * Static maps (no composed classes). The top keeps below the store's status banners (their
+ * Static maps (no composed classes). The corner keeps above a part at the foot of the screen that asked for it
+ * (`useToastsAbove`, `--rw-toast-lift`). The top keeps below the store's status banners (their
  * stack's height, `--rw-banner-stack`) and puts the newest toast nearest the edge, as the corner
  * does. Each toast takes taps; the region between and beside them lets them through.
  */
 const PLACEMENT_CLASSES: Record<ToastPlacement, { region: string; item: string }> = {
   corner: {
-    region: 'bottom-5 right-5 flex-col items-end',
+    region: 'bottom-[calc(var(--rw-toast-lift,0px)_+_1.25rem)] right-5 flex-col items-end',
     item: 'w-80 max-w-[calc(100vw-2.5rem)] slide-in-from-bottom-2',
   },
   top: {

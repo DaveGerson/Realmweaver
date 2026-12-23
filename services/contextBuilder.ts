@@ -25,10 +25,12 @@
  */
 
 import type { Campaign } from '../types/Campaign';
+import type { Combatant } from '../types/Encounter';
 import type { NPC } from '../types/NPC';
 import type { Scene } from '../types/Scene';
 import type { SessionLog } from '../types/SessionLog';
 import type { Secret } from '../types/Secret';
+import { hpNotOnFile } from '../utils/plannedFight';
 import { normalizePlotClock } from '../utils/plotClock';
 import { sceneMentionTargets } from './linking/sceneLinks';
 import { readPartyKnowledge } from '@/utils/partyKnowledge';
@@ -500,10 +502,11 @@ export function buildCampaignContext(options: ContextOptions): string {
   // --- Combat encounter (coach variant, high priority) ---
   if (variant === 'coach' && campaign.activeEncounter && hasBudget()) {
     const enc = campaign.activeEncounter;
-    const alive = enc.combatants.filter(c => c.hp > 0);
+    const standing = enc.combatants.filter(c => c.hp > 0 || hpNotOnFile(c));
+    const health = (c: Combatant) => (hpNotOnFile(c) ? 'HP not on file' : `HP ${c.hp}/${c.maxHp}`);
     const combatLines: string[] = [
       `Active Combat — Round ${enc.round}`,
-      `  Combatants: ${alive.map(c => `${c.name} (HP ${c.hp}/${c.maxHp})`).join(', ')}`,
+      `  Combatants: ${standing.map(c => `${c.name} (${health(c)})`).join(', ')}`,
     ];
     tryAdd(combatLines.join('\n'));
   }

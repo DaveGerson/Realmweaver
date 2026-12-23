@@ -73,7 +73,7 @@ interface ItemDashboardProps {
 }
 
 export const ItemDashboard: React.FC<ItemDashboardProps> = ({ items, onItemCreated, onSelectItem, isMockMode, isOfficialSetting, campaignContext }) => {
-  const { filteredEntities: filteredItems, searchTerm, setSearchTerm } = useEntitySearch(items, ['name', 'description', 'properties']);
+  const { filteredEntities: filteredItems, searchTerm, setSearchTerm } = useEntitySearch(items, ['name', 'aliases', 'description', 'properties']);
   const incremental = useIncrementalList(filteredItems, { resetKey: searchTerm });
   const { getRovingProps } = useRovingTabIndex({
     direction: 'both', columns: { base: 1, md: 2, xl: 3 },

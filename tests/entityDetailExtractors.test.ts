@@ -203,7 +203,7 @@ describe('getNpcDetails', () => {
             factionId: 'fac-1',
         });
         const campaign = makeCampaignLike({
-            factions: [{ id: 'fac-1', name: 'Royal Guard' }],
+      factions: [{ id: 'fac-1', name: 'Royal Guard', memberIds: [] }],
         });
         const details = getNpcDetails(npc, campaign);
         expect(details.length).toBeLessThanOrEqual(4);
@@ -233,6 +233,46 @@ describe('getNpcDetails', () => {
         // Should not include faction since it cannot be resolved
         expect(details.some(d => d.label === 'Faction')).toBe(false);
     });
+});
+
+describe('what is tied to a person or a place, on their quick card', () => {
+  const lens = { id: 'lens', name: 'Storm Lens' };
+  const article = (title: string, relatedId: string) => ({ id: title, title, content: '', category: 'lore', relatedEntityIds: [relatedId] });
+  const value = (details: { label: string; value: string }[], label: string) => details.find(d => d.label === label)?.value;
+
+  it('names a person\'s mentions and what they carry, after a full card of their own rows', () => {
+    const npc = makeNpc({ description: 'Tall.', traits: 'Brave', motivations: 'Protect the realm', factionId: 'fac-1' });
+    const details = getNpcDetails(npc, makeCampaignLike({
+      npcs: [npc], factions: [{ id: 'fac-1', name: 'Royal Guard', memberIds: [] }],
+      articles: [article('The Rope War', npc.id)], items: [{ ...lens, holderId: npc.id }],
+    }));
+    expect(value(details, 'Motivation')).toBe('Protect the realm');
+    expect(value(details, 'Mentioned in')).toBe('The Rope War');
+    expect(value(details, 'Carries')).toBe('Storm Lens');
+  });
+
+  it('names what is kept at a place and where the place is mentioned', () => {
+    const loc = makeLocation();
+    const details = getLocationDetails(loc, makeCampaignLike({
+      locations: [loc], articles: [article('The Flood Year', loc.id)], items: [{ ...lens, holderId: loc.id }],
+    }));
+    expect(value(details, 'Kept here')).toBe('Storm Lens');
+    expect(value(details, 'Mentioned in')).toBe('The Flood Year');
+  });
+
+  it('names three at most and counts the rest', () => {
+    const npc = makeNpc();
+    const details = getNpcDetails(npc, makeCampaignLike({ npcs: [npc], articles: ['A', 'B', 'C', 'D', 'E'].map(title => article(title, npc.id)) }));
+    expect(value(details, 'Mentioned in')).toMatch(/A, B, C.*2/);
+  });
+
+  it('adds no row when nothing is tied', () => {
+    const npc = makeNpc();
+    const loc = makeLocation();
+    const campaign = makeCampaignLike({ npcs: [npc], locations: [loc] });
+    expect(getNpcDetails(npc, campaign)).toEqual([]);
+    expect(getLocationDetails(loc, campaign)).toEqual([]);
+  });
 });
 
 describe('getLocationDetails', () => {

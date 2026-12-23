@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * W8e — where the toasts stand. From a tablet up they stay in the bottom-right corner, as ever. On
+ * Where the toasts stand. From a tablet up they stay in the bottom-right corner, as ever. On
  * a phone (PHONE_TOASTS_QUERY: narrower than `sm`, or a phone on its side) an open dialog fills
  * the screen and its footer, with its one primary action, sits where those toasts would, so they
  * stand at the top, under the status banners. Either way they stay above dialogs (z-[110]),
@@ -95,7 +95,7 @@ describe('ToastContainer — where the toasts stand', () => {
     expect(region.getAttribute('data-toast-placement')).toBe('top');
     const classes = region.className.split(/\s+/);
     expect(classes).toEqual(expect.arrayContaining(['fixed', 'inset-x-3', 'top-[calc(var(--rw-banner-stack,0px)_+_0.75rem)]', 'flex-col-reverse']));
-    expect(classes).not.toContain('bottom-5');
+    expect(classes.some((c) => c.startsWith('bottom-'))).toBe(false);
     expect(toast.className.split(/\s+/)).toEqual(expect.arrayContaining(['w-full', 'max-w-sm', 'slide-in-from-top-2']));
     expect(toast.className).not.toContain('slide-in-from-bottom-2');
   });
@@ -105,7 +105,7 @@ describe('ToastContainer — where the toasts stand', () => {
     const { toast, region } = raiseToastOverDialog();
     expect(region.getAttribute('data-toast-placement')).toBe('corner');
     const classes = region.className.split(/\s+/);
-    expect(classes).toEqual(expect.arrayContaining(['fixed', 'bottom-5', 'right-5', 'flex-col', 'items-end']));
+    expect(classes).toEqual(expect.arrayContaining(['fixed', 'bottom-[calc(var(--rw-toast-lift,0px)_+_1.25rem)]', 'right-5', 'flex-col', 'items-end']));
     expect(classes.some((c) => c.startsWith('top-') || c.startsWith('inset-'))).toBe(false);
     expect(toast.className.split(/\s+/)).toEqual(expect.arrayContaining(['w-80', 'max-w-[calc(100vw-2.5rem)]', 'slide-in-from-bottom-2']));
   });

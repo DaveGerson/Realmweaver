@@ -1,4 +1,6 @@
 import type { Note, SessionLog } from '../../types/index';
+import { sessionDateWords } from '../../utils/sessionDates';
+import { openEndLines } from '../../utils/sessionFacts';
 import { generateWithSchema } from './core';
 
 export type CampaignNotesDigestScope = 'recent' | 'all';
@@ -154,6 +156,9 @@ export function resolveNotesCopilotOptions(
   };
 }
 
+/** A session's date as an answer writes it: the day in words, or the text itself when no day can be read from it. */
+const dayWritten = (stored: string): string => sessionDateWords(stored) ?? stored;
+
 function clip(text: string, maxChars = 320): string {
   const normalized = text.replace(/\s+/g, ' ').trim();
   if (normalized.length <= maxChars) return normalized;
@@ -180,18 +185,21 @@ function selectScopeItems(
   notes: Note[],
   sessionLogs: SessionLog[],
   scope: CampaignNotesDigestScope,
-): { notes: Note[]; sessions: SessionLog[] } {
+): { notes: Note[]; sessions: SessionLog[]; open: string[] } {
   const orderedSessions = sortedSessions(sessionLogs);
   const orderedNotes = sortedNotes(notes);
+  const open = openEndLines(sessionLogs);
   if (scope === 'recent') {
     return {
       sessions: orderedSessions.slice(0, 3),
       notes: orderedNotes.slice(0, 12),
+      open,
     };
   }
   return {
     sessions: orderedSessions.slice(0, 20),
     notes: orderedNotes.slice(0, 40),
+    open,
   };
 }
 
@@ -212,7 +220,7 @@ function buildIndexedSnippets(notes: Note[], sessions: SessionLog[]): IndexedSni
       session.recap?.trim(),
       session.playerRecap?.trim() ? `Player recap: ${session.playerRecap.trim()}` : '',
       session.notableEvents?.trim() ? `Notable events: ${session.notableEvents.trim()}` : '',
-      session.looseEnds?.trim() ? `Loose ends: ${session.looseEnds.trim()}` : '',
+      session.looseEnds?.trim() ? `Left open at the time: ${session.looseEnds.trim()}` : '',
       session.runningNotes?.trim() ? `Running notes: ${session.runningNotes.trim()}` : '',
     ].filter(Boolean);
 
@@ -253,17 +261,17 @@ function buildIndexedSnippets(notes: Note[], sessions: SessionLog[]): IndexedSni
   return items;
 }
 
-function buildPromptCorpus(notes: Note[], sessions: SessionLog[]): string {
+function buildPromptCorpus(notes: Note[], sessions: SessionLog[], open: string[]): string {
   const blocks: string[] = [];
 
   if (sessions.length > 0) {
     const sessionLines = sessions.map((session) => {
-      const header = `[Session: ${session.title || 'Untitled'}${session.sessionDate ? ` | ${session.sessionDate}` : ''} | ${session.status}]`;
+      const header = `[Session: ${session.title || 'Untitled'}${session.sessionDate ? ` | ${dayWritten(session.sessionDate)}` : ''} | ${session.status}]`;
       const parts: string[] = [header];
       if (session.recap?.trim()) parts.push(`Recap: ${clip(session.recap, 500)}`);
       if (session.playerRecap?.trim()) parts.push(`Player recap: ${clip(session.playerRecap, 400)}`);
       if (session.notableEvents?.trim()) parts.push(`Notable events: ${clip(session.notableEvents, 300)}`);
-      if (session.looseEnds?.trim()) parts.push(`Loose ends: ${clip(session.looseEnds, 300)}`);
+      if (session.looseEnds?.trim()) parts.push(`Left open at the time: ${clip(session.looseEnds, 300)}`);
       if (session.runningNotes?.trim()) parts.push(`Running notes: ${clip(session.runningNotes, 300)}`);
       const autoEntries = (session.structuredNotes || [])
         .filter((entry) => entry?.content?.trim() && entry.type !== 'discovery-withdrawn')
@@ -280,6 +288,10 @@ function buildPromptCorpus(notes: Note[], sessions: SessionLog[]): string {
     blocks.push(`=== SESSION LOGS ===\n${sessionLines.join('\n\n')}`);
   }
 
+  if (open.length > 0) {
+    blocks.push(`=== STILL OPEN (the GM's list) ===\n${open.map(line => `- ${line}`).join('\n')}`);
+  }
+
   if (notes.length > 0) {
     const noteLines = notes.map((note) => {
       const tags = note.tags?.filter(Boolean).length ? ` [${note.tags.filter(Boolean).join(', ')}]` : '';
@@ -292,8 +304,7 @@ function buildPromptCorpus(notes: Note[], sessions: SessionLog[]): string {
 }
 
 function buildLocalDigest(
-  notes: Note[],
-  sessions: SessionLog[],
+  { notes, sessions, open }: { notes: Note[]; sessions: SessionLog[]; open: string[] },
   scope: CampaignNotesDigestScope,
 ): CampaignNotesDigestResult {
   if (notes.length === 0 && sessions.length === 0) {
@@ -346,12 +357,7 @@ function buildLocalDigest(
     );
   }
 
-  const activeThreads: string[] = [];
-  for (const session of sessions) {
-    if (session.looseEnds?.trim() && activeThreads.length < 5) {
-      activeThreads.push(`${session.title}: ${clip(session.looseEnds, 140)}`);
-    }
-  }
+  const activeThreads = open.slice(0, 5).map(line => clip(line, 160));
   for (const note of notes) {
     if (activeThreads.length >= 5) break;
     const lowerTags = (note.tags || []).map((t) => t.toLowerCase());
@@ -423,7 +429,7 @@ function buildLocalAsk(
 
   const summaryLines = citations
     .slice(0, 3)
-    .map((c) => `${c.label}${c.sessionDate ? ` (${c.sessionDate})` : ''}: ${c.snippet}`);
+    .map((c) => `${c.label}${c.sessionDate ? ` (${dayWritten(c.sessionDate)})` : ''}: ${c.snippet}`);
 
   return {
     answer: summaryLines.join(' '),
@@ -439,7 +445,7 @@ export function buildLocalCampaignNotesDigest(
   scope: CampaignNotesDigestScope = 'recent',
 ): CampaignNotesDigestResult {
   const selected = selectScopeItems(notes, sessionLogs, scope);
-  return buildLocalDigest(selected.notes, selected.sessions, scope);
+  return buildLocalDigest(selected, scope);
 }
 
 /** Answers a question deterministically against all campaign notes and session logs. */
@@ -467,10 +473,10 @@ export async function summarizeCampaignNotesAndLogs(
   const selected = selectScopeItems(notes, sessionLogs, scope);
 
   if (isMockMode || (selected.notes.length === 0 && selected.sessions.length === 0)) {
-    return buildLocalDigest(selected.notes, selected.sessions, scope);
+    return buildLocalDigest(selected, scope);
   }
 
-  const corpus = buildPromptCorpus(selected.notes, selected.sessions);
+  const corpus = buildPromptCorpus(selected.notes, selected.sessions, selected.open);
   const instructions =
     'You are RealmWeaver’s Campaign Notes & Session Log Copilot. Summarize ONLY what appears in ' +
     'the provided session logs, auto-generated session entries, and campaign notes. Do not invent ' +
@@ -492,7 +498,7 @@ export async function summarizeCampaignNotesAndLogs(
   const summary =
     typeof raw?.summary === 'string' && raw.summary.trim()
       ? raw.summary.trim()
-      : buildLocalDigest(selected.notes, selected.sessions, scope).summary;
+      : buildLocalDigest(selected, scope).summary;
   const highlights = Array.isArray(raw?.highlights)
     ? raw.highlights.filter((v: unknown): v is string => typeof v === 'string' && v.trim().length > 0).slice(0, 6)
     : [];
@@ -528,7 +534,7 @@ export async function askCampaignNotesAndLogs(
     return buildLocalAsk(trimmed, selected.notes, selected.sessions);
   }
 
-  const corpus = buildPromptCorpus(selected.notes, selected.sessions);
+  const corpus = buildPromptCorpus(selected.notes, selected.sessions, selected.open);
   const instructions =
     'You are RealmWeaver’s Campaign Notes & Session Log Q&A assistant. Answer the question ONLY ' +
     'using the provided session logs, structured auto-notes, and campaign notes. State clearly ' +

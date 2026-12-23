@@ -13,7 +13,7 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import type { SessionLog } from '../types/index';
+import type { Campaign, SessionLog } from '../types/index';
 import { ToastProvider } from '../hooks/useToast';
 
 const h = vi.hoisted(() => {
@@ -39,6 +39,8 @@ afterEach(() => {
 
 const TAPPED = 'Party learned: The oil was watered';
 const WRITTEN_BACK = 'Party learned: The bell was cast from a drowned ship';
+
+const CAMPAIGN = { id: 'camp-1', npcs: [], locations: [], items: [], notes: [] } as unknown as Campaign;
 
 function sessionLog(): SessionLog {
   return {
@@ -67,7 +69,7 @@ describe('RunningLog — a lead the party learned', () => {
   it('shows each discovery entry’s words, counted with the rest', () => {
     render(
       <ToastProvider>
-        <RunningLog sessionLog={sessionLog()} mobileTab="active" />
+        <RunningLog campaign={CAMPAIGN} sessionLog={sessionLog()} mobileTab="active" />
       </ToastProvider>,
     );
     expect(screen.getByText(TAPPED)).toBeTruthy();
@@ -78,7 +80,7 @@ describe('RunningLog — a lead the party learned', () => {
   it('offers "Make this canon" only on what the GM typed, never on a discovery entry', () => {
     render(
       <ToastProvider>
-        <RunningLog sessionLog={sessionLog()} mobileTab="active" />
+        <RunningLog campaign={CAMPAIGN} sessionLog={sessionLog()} mobileTab="active" />
       </ToastProvider>,
     );
     expect(screen.getAllByRole('button', { name: 'Make this canon' })).toHaveLength(1);
@@ -89,7 +91,7 @@ describe('RunningLog — a lead the party learned', () => {
   it('renders in the log’s default style: no coloured edge or glyph of its own', () => {
     render(
       <ToastProvider>
-        <RunningLog sessionLog={sessionLog()} mobileTab="active" />
+        <RunningLog campaign={CAMPAIGN} sessionLog={sessionLog()} mobileTab="active" />
       </ToastProvider>,
     );
     // The style is the one thing with no role to read it by, so the classes say it.

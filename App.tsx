@@ -10,7 +10,9 @@ import { ConflictBanner, BackupRecoveryBanner } from './components/layout/Status
 import { DRAWER_MEDIA_QUERY, useMediaQuery } from './components/layout/useMediaQuery';
 import type { ExportEntityCounts } from './components/dialogs/ExportModal';
 import type { CommandPaletteEntityType } from './components/common/CommandPalette';
-import type { EditorView, GeneratorType } from './types/index';
+import type { BatchAddData, EditorView, GeneratorType } from './types/index';
+import type { SourceNote } from './components/dialogs/BringInText';
+import { keepAsNote } from './components/dialogs/keepAsNote';
 
 // Loaded when first needed, so the front pages open with a small bundle.
 const ViewRouter = React.lazy(() => import('./components/layout/ViewRouter').then(m => ({ default: m.ViewRouter })));
@@ -27,12 +29,12 @@ import { LoadingState } from './components/common/LoadingState';
 import { KeyboardShortcutsHelp } from './components/common/KeyboardShortcutsHelp';
 import { campaignService } from './services/campaignService';
 import { buildCampaignContext } from './services/contextBuilder';
-import { checkContinuity } from './services/continuityChecker';
 import { exportCampaignAsJson, exportCampaignAsObsidian } from './services/importExportService';
 import { analyzeWritingStyle } from './services/aiService';
 import { matchShortcut } from './utils/keyboardShortcuts';
 import { runSmokeTests } from './smokeTest';
 import { useToast } from '@/hooks/useToast';
+import { useContinuityCount } from '@/hooks/useContinuityCount';
 import { useModalState } from '@/hooks/useModalState';
 import { useEntitySelection } from '@/hooks/useEntitySelection';
 import { useTitleFirst } from '@/hooks/useTitleFirst';
@@ -41,6 +43,7 @@ import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { noteOpened } from '@/utils/lastOpened';
 import { applyPageLightToDocument, usePageLight } from '@/utils/pageLight';
 import { isPlayableSession } from '@/utils/partyKnowledge';
+import { countPicturesLeftBehind } from '@/utils/recordPictures';
 import { releaseTitle } from '@/utils/titleFirst';
 import { syncUiStyleToDocument, useUiStyle } from '@/utils/uiStyle';
 
@@ -77,14 +80,14 @@ const App: FC = () => {
 
   const modals = useModalState();
   const {
-    isCoachOpen, isWizardOpen, isWorldSimOpen, isFirstCampaignWizardOpen,
+    isCoachOpen, isWizardOpen, wizardTakesText, isWorldSimOpen, isFirstCampaignWizardOpen,
     isExportModalOpen, isContinuityCheckerOpen, isShortcutsHelpOpen,
-    isCommandPaletteOpen, isSidebarOpen,
+    isCommandPaletteOpen, paletteWords, isSidebarOpen,
     setIsCoachOpen, setIsWizardOpen, setIsWorldSimOpen, setIsFirstCampaignWizardOpen,
     setIsExportModalOpen, setIsContinuityCheckerOpen, setIsSidebarOpen,
     setIsShortcutsHelpOpen, setIsCommandPaletteOpen,
-    toggleCoach, toggleWizard, toggleWorldSim, toggleSidebar,
-    toggleCommandPalette, toggleShortcutsHelp, toggleContinuityChecker,
+    toggleCoach, toggleWizard, bringInText, toggleWorldSim, toggleSidebar,
+    toggleCommandPalette, searchEverything, toggleShortcutsHelp, toggleContinuityChecker,
     closeTopModal,
   } = modals;
 
@@ -95,7 +98,7 @@ const App: FC = () => {
   const {
     selectedAdventureId, selectedSceneId, selectedNpcId, selectedLocationId,
     selectedFactionId, selectedItemId, selectedArticleId, selectedSessionLogId,
-    selectedPlayerCharacterId, selectedPlotId, selectedNoteId,
+    selectedPlayerCharacterId, selectedPlotId, selectedNoteId, askedLead,
     navStack, activeView, activeGenerator, bestiaryOnly, recentItems,
     selectedAdventure, selectedScene, selectedNpc, selectedLocation,
     selectedFaction, selectedItem, selectedArticle, selectedSessionLog,
@@ -312,16 +315,7 @@ const App: FC = () => {
       (activeCampaign?.adventures.length ?? 0),
   ]);
 
-  // Continuity issue count — debounced so it doesn't run on every state change
-  const [continuityIssueCount, setContinuityIssueCount] = useState(0);
-  useEffect(() => {
-    if (!activeCampaign) { setContinuityIssueCount(0); return; }
-    const timer = setTimeout(() => {
-      const issues = checkContinuity(activeCampaign);
-      setContinuityIssueCount(issues.filter(i => i.severity === 'error' || i.severity === 'warning').length);
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, [activeCampaign]);
+  const continuityIssueCount = useContinuityCount(activeCampaign, isContinuityCheckerOpen);
 
   // --- Campaign context (AI generation) ---
   const campaignContext = useMemo(() => {
@@ -573,6 +567,40 @@ const App: FC = () => {
     />
   );
 
+  function addWizardSelection(id: string, data: BatchAddData, kept?: SourceNote) {
+    const count = data.npcs.length + data.locations.length + data.factions.length + data.items.length + data.adventures.length;
+    const note = campaignService.inDocument(id, () => {
+      const made = campaignService.batchAddToCampaign(data);
+      return kept && campaignService.keepSourceNote(kept, made);
+    });
+    setIsWizardOpen(false);
+    const records = `${count} ${count === 1 ? 'record' : 'records'} added`;
+    if (note) addToast(`${count ? `${records}. ` : ''}Your text is in Notes as “${note}”.`, 'success');
+    else if (count) addToast(`${records} to your campaign!`, 'success');
+  }
+
+  /** The command palette's pages: the bestiary is the people page with its filter on. */
+  const goToPage = (page: string) => {
+    handleSelectView((page === 'bestiary' ? 'npcs' : page) as EditorView);
+    if (page === 'bestiary') setBestiaryOnly(true);
+  };
+
+  const openStarterWizard = () => setIsFirstCampaignWizardOpen(true);
+
+  const dismissStarterWizard = () => {
+    if (activeCampaign) campaignService.inDocument(activeCampaign.id, () => campaignService.dismissWizard());
+    setIsFirstCampaignWizardOpen(false);
+  };
+
+  const finishStarterWizard = (view: 'npcs' | 'adventures') => {
+    setIsFirstCampaignWizardOpen(false);
+    setSidebarExpandAll(true);
+    // The wizard's save has just put its adventure last.
+    const adventure = view === 'adventures' ? activeCampaign?.adventures.at(-1) : undefined;
+    if (adventure) handleSelect('adventure', adventure.id);
+    else handleSelectView(view);
+  };
+
   const appContent = () => {
     if (titleUp) return welcome(true);
     switch (appStatus) {
@@ -670,6 +698,7 @@ const App: FC = () => {
                     onSetDmStyle={campaignService.setDmStyle}
                     onSetFeatureOverride={campaignService.setFeatureOverride}
                     onClearFeatureOverride={campaignService.clearFeatureOverride}
+                    onSearchAll={searchEverything}
                     expandAllSections={sidebarExpandAll}
                   />
                 </div>
@@ -735,7 +764,9 @@ const App: FC = () => {
                       onSetSelectedNoteId={setSelectedNoteId}
                       onGoLive={handleGoLive}
                       onQuickStart={handleQuickStart}
-                      onDraftStarter={() => setIsFirstCampaignWizardOpen(true)}
+                      onDraftStarter={openStarterWizard}
+                      onBringInText={bringInText}
+                      askedLead={askedLead}
                       bestiaryOnly={bestiaryOnly}
                       onSetBestiaryOnly={setBestiaryOnly}
                       onImportPC={handleImportPC}
@@ -763,15 +794,8 @@ const App: FC = () => {
                       officialSetting={activeCampaign.settingType === 'official' ? activeCampaign.officialSetting : undefined}
                       campaignContext={campaignContext}
                       isMockMode={isMockMode}
-                      onDismiss={() => {
-                        campaignService.dismissWizard();
-                        setIsFirstCampaignWizardOpen(false);
-                      }}
-                      onComplete={(view) => {
-                        setIsFirstCampaignWizardOpen(false);
-                        setSidebarExpandAll(true);
-                        handleSelectView(view);
-                      }}
+                      onDismiss={dismissStarterWizard}
+                      onComplete={finishStarterWizard}
                     />
                   </ErrorBoundary>
                 )}
@@ -795,6 +819,7 @@ const App: FC = () => {
                         activeSceneNpcIds={activeSceneNpcIds}
                         onClose={() => setIsCoachOpen(false)}
                         onSendToNotes={(content) => campaignService.addAutoEvent('coach-used', content)}
+                        onSaveAsNote={(title, content) => keepAsNote(activeCampaign.id, title, content)}
                         isMockMode={isMockMode}
                         onNavigate={handleEntityNavigate}
                       />
@@ -808,16 +833,9 @@ const App: FC = () => {
                       <EvocationWizard
                         key={activeCampaign.id}
                         campaign={activeCampaign}
+                        initialMode={wizardTakesText ? 'ingest' : 'simple'}
                         onClose={() => setIsWizardOpen(false)}
-                        onAddToCampaign={(data) => {
-                          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                          const count = Object.values(data).reduce((sum: number, arr: any) => sum + (Array.isArray(arr) ? arr.length : 0), 0) as number;
-                          campaignService.batchAddToCampaign(data);
-                          setIsWizardOpen(false);
-                          if (count > 0) {
-                            addToast(`${count} entit${count === 1 ? 'y' : 'ies'} added to your campaign!`, 'success');
-                          }
-                        }}
+                        onAddToCampaign={(data, kept) => addWizardSelection(activeCampaign.id, data, kept)}
                         isMockMode={isMockMode}
                       />
                     </Suspense>
@@ -856,6 +874,9 @@ const App: FC = () => {
                           sessionLogs: (activeCampaign.sessionLogs ?? []).filter(isPlayableSession).length,
                           plots: (activeCampaign.plots ?? []).length,
                           playerCharacters: (activeCampaign.playerCharacters ?? []).length,
+                          secrets: (activeCampaign.secrets ?? []).length,
+                          notes: (activeCampaign.notes ?? []).length,
+                          pictures: countPicturesLeftBehind(activeCampaign),
                         } satisfies ExportEntityCounts}
                       />
                     </Suspense>
@@ -884,6 +905,7 @@ const App: FC = () => {
 
                 <CommandPalette
                   isOpen={isCommandPaletteOpen}
+                  initialQuery={paletteWords}
                   onClose={() => setIsCommandPaletteOpen(false)}
                   npcs={activeCampaign.npcs}
                   locations={activeCampaign.locations}
@@ -895,6 +917,7 @@ const App: FC = () => {
                   plots={activeCampaign.plots || []}
                   playerCharacters={activeCampaign.playerCharacters || []}
                   notes={activeCampaign.notes || []}
+                  secrets={activeCampaign.secrets}
                   recentItems={recentItems}
                   onSelectNpc={(id) => handleSelect('npc', id)}
                   onSelectLocation={(id) => handleSelect('location', id)}
@@ -907,7 +930,8 @@ const App: FC = () => {
                   onSelectPlayerCharacter={(id) => handleSelect('player-character', id)}
                   onSelectScene={(id) => handleSelect('scene', id)}
                   onSelectNote={(id) => handleSelect('note', id)}
-                  onNavigateTo={(view) => { handleSelectView(view as EditorView); }}
+                  onSelectSecret={(id) => handleSelect('secret', id)}
+                  onNavigateTo={goToPage}
                   onOpenCoach={() => setIsCoachOpen(true)}
                 />
               </div>

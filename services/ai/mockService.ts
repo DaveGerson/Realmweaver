@@ -19,6 +19,7 @@ import {
   type CampaignNotesDigestScope,
   type NotesCopilotOptions,
 } from './notesCopilot';
+import type { ZoneDraft } from './zoneDrafts';
 import type { AudioTranscriptionConfig, AudioTranscriptionSession } from './audioTranscription';
 
 // --- Mock Data ---
@@ -864,6 +865,51 @@ export const generateLocationAspects = async (
     logContext(campaignContext);
     await abortableDelay(MOCK_DELAY, signal);
     return [...MOCK_LOCATION_ASPECTS];
+};
+
+/// --- "Draft zones" at a place's battlefield ---------------------------------
+
+const MOCK_ZONE_DRAFTS: ZoneDraft[] = [
+  {
+    label: 'the lip of the falls',
+    tags: ['high ground', 'a drop'],
+    ground: 'Up 30 ft, slick stone, no cover.',
+    ways: [{ to: 'the pool', words: 'a 30 ft drop into deep water', oneWay: true }],
+    takenFrom: 'A serene waterfall that cascades into a crystal-clear pool',
+  },
+  {
+    label: 'the pool',
+    tags: ['deep water'],
+    ground: 'Chest deep at the edge, out of reach of the bottom in the middle.',
+    ways: [{ to: 'the near bank', words: 'a few strokes, then a climb out', oneWay: false }],
+    takenFrom: 'a crystal-clear pool',
+  },
+  {
+    label: 'the near bank',
+    tags: ['cover'],
+    ground: 'Level grass, half cover behind the boulders.',
+    ways: [{ to: 'the lip of the falls', words: 'a goat path, about 60 ft and steep', oneWay: false }],
+    takenFrom: 'Slick stone underfoot makes every step feel provisional.',
+  },
+  {
+    label: 'behind the curtain of water',
+    tags: ['chokepoint'],
+    ground: 'A dry ledge 5 ft wide. The water hides whoever stands here.',
+    ways: [{ to: 'the pool', words: 'about 15 ft, through the falling water', oneWay: false }],
+    takenFrom: 'Behind the waterfall is a hidden cave entrance.',
+  },
+];
+
+/** Mock counterpart of `zoneDrafts.generateZoneDrafts`: the same four zones for any place, after the usual delay. */
+export const generateZoneDrafts = async (
+  place: Pick<Location, 'name'>,
+  campaignContext?: string,
+  signal?: AbortSignal,
+): Promise<ZoneDraft[]> => {
+  console.log(`[MOCK MODE] Called generateZoneDrafts for: "${place.name}"`);
+  logContext(campaignContext);
+  await abortableDelay(MOCK_DELAY, signal);
+  return structuredClone(MOCK_ZONE_DRAFTS);
 };
 
 /// --- §4.2: GM Intrusion (zero-precondition live complication) --------------

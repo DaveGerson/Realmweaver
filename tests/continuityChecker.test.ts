@@ -479,6 +479,15 @@ describe('checkContinuity — dormant plots', () => {
         expect(dormant).toBeUndefined();
     });
 
+  it('does not flag a plot marked advanced in a session that links none', () => {
+    const campaign = makeCampaign({
+      plots: [makePlot(), makePlot({ id: 'plot-2', title: 'The Other' })],
+      sessionLogs: [makeSessionLog({ id: 'sl-1', relatedPlotIds: [], plotProgressions: { 'plot-1': 'advanced' } })],
+    });
+    const flagged = checkContinuity(campaign).filter(i => i.ruleId === 'dormant-plot').flatMap(i => i.entityIds);
+    expect(flagged).toEqual(['plot-2']);
+  });
+
     it('does not flag resolved or dormant plots', () => {
         const campaign = makeCampaign({
             plots: [

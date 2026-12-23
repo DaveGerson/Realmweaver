@@ -8,7 +8,11 @@ import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import type { Campaign, Secret, Scene, SessionLog, PlayerCharacter } from '@/types/index';
 import { Icons } from '@/components/common/Icons';
 import { Button } from '@/components/common/Button';
+import { EntityLink } from '@/components/common/EntityLink';
+import { RecordChip } from '@/components/common/RecordChip';
+import { PICKER_POSITION, RecordPickerField } from '@/components/common/RecordPicker';
 import { inputBaseClasses } from '@/components/common/Textarea';
+import type { QuickCardEntityType } from '@/components/common/EntityQuickCard';
 import { twMerge } from 'tailwind-merge';
 import { campaignService } from '@/services/campaignService';
 import { generateSecretBatch, type SecretDraft } from '@/services/aiService';
@@ -16,9 +20,11 @@ import { buildCampaignContext } from '@/services/contextBuilder';
 import { useAiRequest } from '@/hooks/useAiRequest';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { useOptionalToast } from '@/hooks/useToast';
-import { getEntityTypeConfig } from '@/utils/entityUtils';
-import { readPartyKnowledge, type PartyKnowledge } from '@/utils/partyKnowledge';
+import { readSecrets, type SecretView } from '@/utils/secretAdapter';
+import { leadsTiedTo, scenesHoldingLead } from '@/utils/leadTies';
 import { resolveSecretLinks, secretLinkId, secretRef, secretTargets, toggleSecretLink, type NamedSecretTarget as PickableEntity } from '@/utils/secretLinks';
+import { scrollToTop } from '@/utils/scrollBox';
+import { characterName, LearnedLine } from './LearnedLine';
 import { VisibilityScopeBadge } from './VisibilityScopeBadge';
 
 /** The lead's name: its `title`, else the `name` an imported lead may carry. */
@@ -55,12 +61,10 @@ interface SecretsTrackerProps {
   isMockMode?: boolean;
   /** Layout — see `SecretsTrackerVariant`. Defaults to `'panel'`. */
   variant?: SecretsTrackerVariant;
-  /**
-   * Whether the GM may record "Party learned this" and take it back here.
-   * Defaults to true. False (a world, or a game copy whose running game reads the record every
-   * turn) hides both buttons; a learned card still says what the record holds.
-   */
-  canRecord?: boolean;
+  /** A lead asked for by name: its card is opened, and listed whatever the filters say until one is pressed. Each request is a new object. */
+  openLead?: { id: string } | null;
+  /** Given (on the page), the records and sessions a lead names open. */
+  onNavigate?: (entityType: QuickCardEntityType, entityId: string) => void;
 }
 
 // --- Constants ---
@@ -87,25 +91,6 @@ const CATEGORY_FILTERS: { value: CategoryFilter; label: string }[] = [
   { value: 'revelation', label: 'Revelations' },
   { value: 'rumor', label: 'Rumors' },
 ];
-
-/** Linked-entity chip tints, per ENTITY_TYPE_CONFIG accent (static map). */
-const ENTITY_CHIP_CLASSES: Record<string, string> = {
-  npc: 'border-amber-400/25 bg-amber-400/10 text-amber-200',
-  location: 'border-emerald-400/25 bg-emerald-400/10 text-emerald-200',
-  faction: 'border-violet-400/25 bg-violet-400/10 text-violet-200',
-  plot: 'border-yellow-400/25 bg-yellow-400/10 text-yellow-200',
-  item: 'border-sky-400/25 bg-sky-400/10 text-sky-200',
-};
-const ENTITY_CHIP_FALLBACK = 'border-white/[0.08] bg-white/[0.05] text-slate-300';
-
-/** Picker group-heading tints, same accents (static map). */
-const ENTITY_LABEL_CLASSES: Record<string, string> = {
-  npc: 'text-amber-300',
-  location: 'text-emerald-300',
-  faction: 'text-violet-300',
-  plot: 'text-yellow-300',
-  item: 'text-sky-300',
-};
 
 // Shared control styles. Every control is ≥ 40px tall below `md` (touch) and
 // compact from `md` up; every custom focusable gets the gold focus ring.
@@ -139,6 +124,22 @@ function findActiveScene(campaign: Campaign): Scene | undefined {
     if (found) return found;
   }
   return undefined;
+}
+
+/** A lead tied to the live scene itself, among the ids "in the room". */
+function leadRef(id: string): string {
+  return `rec:secrets/${id}`;
+}
+
+/** The records "in the room": the scene's people, its place and the leads tied to it. */
+function idsInRoom(campaign: Campaign, scene: Scene): ReadonlySet<string> {
+  const { npcIds, locationId } = scene;
+  // Bare matches keep old scenes with missing records usable. A typed link
+  // only matches the corresponding kind, even when two records share an id.
+  const ids = new Set((npcIds ?? []).flatMap(id => [id, secretRef({ type: 'npc', id })]));
+  if (locationId) ids.add(locationId).add(secretRef({ type: 'location', id: locationId }));
+  for (const id of leadsTiedTo(campaign, scene)) ids.add(leadRef(id));
+  return ids;
 }
 
 // --- "Take back": which session logs it changes ---
@@ -213,16 +214,6 @@ export function unrevealSessionLines(sessions: readonly UnrevealSession[]): stri
 
 export const VITAL_TITLE = 'Vital: the Continuity Checker suggests three clues for it';
 
-/**
- * A learned card's state line: its provenance with its
- * first letter capitalised, "Learned in Session 3" or "Recorded outside a session". Those
- * words are the card's words, so a card says what every other reader says.
- */
-export function learnedStateLine(provenance: string | undefined): string {
-  const words = (provenance ?? '').trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : '';
-}
-
 // --- Small pieces ---
 
 const CategoryChip: React.FC<{ category: SecretCategory }> = ({ category }) => {
@@ -234,184 +225,6 @@ const CategoryChip: React.FC<{ category: SecretCategory }> = ({ category }) => {
     </span>
   );
 };
-
-interface EntityChipProps {
-  entity: PickableEntity;
-  onRemove?: (entity: PickableEntity) => void;
-}
-
-const EntityChip: React.FC<EntityChipProps> = ({ entity, onRemove }) => (
-  <span
-    className={twMerge(
-      'inline-flex max-w-full items-center gap-1 rounded-full border py-0.5 pl-2 text-[11px] font-medium',
-      onRemove ? 'pr-0.5' : 'pr-2',
-      ENTITY_CHIP_CLASSES[entity.type] ?? ENTITY_CHIP_FALLBACK
-    )}
-  >
-    <span className="truncate max-w-[12rem]">{entity.name}</span>
-    {onRemove && (
-      <button
-        type="button"
-        onClick={() => onRemove(entity)}
-        className={`inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full opacity-70 transition-opacity hover:bg-white/10 hover:opacity-100 ${FOCUS_RING}`}
-        aria-label={`Remove ${entity.name}`}
-      >
-        <Icons.X className="w-3 h-3" aria-hidden="true" />
-      </button>
-    )}
-  </span>
-);
-
-// --- Entity picker popover ---
-
-interface EntityPickerProps {
-  selected: ReadonlySet<string>;
-  allEntities: PickableEntity[];
-  onToggle: (entity: PickableEntity) => void;
-  /**
-   * Called on every dismissal. `restoreFocus` is true for keyboard dismissal
-   * (Escape / Done) and false for a pointer dismissal (outside mousedown), so
-   * the caller can avoid stealing focus — and scrolling a panel back into
-   * view — out from under an in-flight click elsewhere on the page.
-   */
-  onClose: (restoreFocus: boolean) => void;
-  /** Ref to the trigger button that opened this picker, so outside-click detection doesn't fight the trigger's own toggle handler. */
-  triggerRef: React.RefObject<HTMLElement>;
-}
-
-/**
- * Anchored to the RIGHT edge of its row (the trigger sits at the row's right
- * end) and capped at the row's width, so it opens inward over the card. It
- * used to hang `left-0` off the trigger, 256px past the card's right edge,
- * which scrolled the whole secrets list sideways.
- */
-const PICKER_POSITION = 'absolute right-0 top-full z-50 mt-1 w-64 max-w-full';
-
-const EntityPicker: React.FC<EntityPickerProps> = ({
-  selected,
-  allEntities,
-  onToggle,
-  onClose,
-  triggerRef,
-}) => {
-  const [search, setSearch] = useState('');
-  const popoverRef = useRef<HTMLDivElement>(null);
-
-  // Dismiss on Escape (anywhere) or on a mousedown outside the popover/trigger.
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose(true);
-    };
-    const handleMouseDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (popoverRef.current?.contains(target)) return;
-      if (triggerRef.current?.contains(target)) return;
-      // Pointer dismissal: don't steal focus from wherever the user clicked.
-      onClose(false);
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('mousedown', handleMouseDown);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('mousedown', handleMouseDown);
-    };
-  }, [onClose, triggerRef]);
-
-  const filtered = useMemo(() => {
-    const q = search.toLowerCase();
-    return q ? allEntities.filter(e => e.name.toLowerCase().includes(q) || e.type.includes(q)) : allEntities;
-  }, [allEntities, search]);
-
-  // Group by type for readability
-  const grouped = useMemo(() => {
-    const map: Record<string, PickableEntity[]> = {};
-    filtered.forEach(e => {
-      if (!map[e.type]) map[e.type] = [];
-      map[e.type].push(e);
-    });
-    return map;
-  }, [filtered]);
-
-  const typeOrder = ['npc', 'location', 'faction', 'plot', 'item'];
-  const orderedTypes = typeOrder.filter(t => grouped[t]?.length);
-
-  if (allEntities.length === 0) {
-    return (
-      <div ref={popoverRef} className={`${PICKER_POSITION} rounded-xl border border-white/10 bg-slate-900 p-3 text-xs italic text-slate-400 shadow-float`}>
-        No entities in campaign yet.
-        <button type="button" onClick={() => onClose(true)} className={`mt-2 block rounded not-italic font-medium text-amber-300 hover:text-amber-200 ${FOCUS_RING}`}>Close</button>
-      </div>
-    );
-  }
-
-  return (
-    <div ref={popoverRef} className={`${PICKER_POSITION} flex max-h-72 flex-col overflow-hidden rounded-xl border border-white/10 bg-slate-900 shadow-float`}>
-      {/* Search */}
-      <div className="flex-shrink-0 border-b border-white/[0.06] p-2">
-        <input
-          type="text"
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          placeholder="Search entities..."
-          aria-label="Search entities"
-          className={`${inputBaseClasses} w-full px-2.5 py-1.5 text-sm`}
-          autoFocus
-        />
-      </div>
-
-      {/* List */}
-      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-1">
-        {orderedTypes.length === 0 && (
-          <p className="px-2 py-2 text-xs italic text-slate-400">No results.</p>
-        )}
-        {orderedTypes.map(type => {
-          const config = getEntityTypeConfig(type);
-          return (
-            <div key={type} className="mb-1">
-              <p className={twMerge('px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em]', ENTITY_LABEL_CLASSES[type] ?? 'text-slate-400')}>
-                {config?.label ?? type}
-              </p>
-              {grouped[type].map(entity => {
-                const isLinked = selected.has(secretRef(entity));
-                return (
-                  <button
-                    type="button"
-                    key={secretRef(entity)}
-                    onClick={() => onToggle(entity)}
-                    aria-pressed={isLinked}
-                    className={twMerge(
-                      'flex min-h-10 w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm transition-colors md:min-h-8',
-                      FOCUS_RING,
-                      isLinked
-                        ? 'bg-amber-400/[0.08] text-amber-100 hover:bg-amber-400/[0.12]'
-                        : 'text-slate-300 hover:bg-white/[0.05] hover:text-slate-100'
-                    )}
-                  >
-                    {isLinked
-                      ? <Icons.Check className="w-3.5 h-3.5 flex-shrink-0 text-amber-300" aria-hidden="true" />
-                      : <span className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
-                    }
-                    <span className="truncate">{entity.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Footer */}
-      <div className="flex flex-shrink-0 justify-end border-t border-white/[0.06] p-1.5">
-        <Button variant="ghost" size="sm" onClick={() => onClose(true)}>
-          Done
-        </Button>
-      </div>
-    </div>
-  );
-};
-
-/** A name is only presentation: records and choices always use the campaign PC's id. */
-const characterName = (pc: PlayerCharacter): string => pc.characterSocial?.characterName || 'Unnamed character';
 
 interface CharacterPickerProps {
   characters: readonly PlayerCharacter[];
@@ -478,9 +291,9 @@ interface SecretCardProps {
   secret: Secret;
   /** The party has learned it, by an entry in a session log. */
   learned: boolean;
-  /** For a learned lead, where it was learned ("learned in Session 3"). */
-  provenance?: string;
-  heldBy: PartyKnowledge['heldBy'][string];
+  /** Where it was learned (`LearnedLine`); nothing for a lead nobody has learned. */
+  learnedLine: React.ReactNode;
+  heldBy: SecretView['heldBy'][string];
   characters: readonly PlayerCharacter[];
   activeSessionId?: string;
   allEntities: PickableEntity[];
@@ -488,8 +301,8 @@ interface SecretCardProps {
   revelations: Secret[];
   /** E1/E2: count of secrets whose `revealsSecretId` equals this card's id (self-reference excluded); 0 for a non-revelation. */
   inboundClueCount: number;
-  /** "Party learned this" and "Take back" are offered (false on a world or a game copy). */
-  canRecord: boolean;
+  /** The scenes the GM tied it to. */
+  scenes: Scene[];
   /** "Party learned this": records the lead in tonight's log, or the "Outside a session" log. */
   onRecord: (id: string, characterId?: string) => void;
   onTakeBack: (id: string, scope: 'party' | 'alone') => void;
@@ -498,6 +311,9 @@ interface SecretCardProps {
   onDelete: (id: string) => void;
   onUpdateSecret: (id: string, updates: Partial<Secret>) => void;
   variant: SecretsTrackerVariant;
+  /** The request that asked for this lead by name, when one did. */
+  asked?: object;
+  onNavigate: SecretsTrackerProps['onNavigate'];
   /** Its words are being changed. The list holds this, so a filter does not hide a card with typing in it. */
   editing: boolean;
   onEditing: (id: string, editing: boolean) => void;
@@ -505,9 +321,19 @@ interface SecretCardProps {
 
 const isOfCategory = (secret: Secret, filter: CategoryFilter) => filter === 'all' || secret.category === filter;
 
-/** Linked to someone or somewhere in the live scene (`hereNow`). With no such filter, every lead is. */
+/** Tied to the live scene (`hereNow`), or linked to someone or somewhere in it. With no such filter, every lead is. */
 function isHereNow(secret: Secret, hereNow: ReadonlySet<string> | null, allEntities: Parameters<typeof resolveSecretLinks>[1]): boolean {
-  return !hereNow || [...resolveSecretLinks(secret, allEntities).selected].some(id => hereNow.has(id));
+  return !hereNow || hereNow.has(leadRef(secret.id)) || [...resolveSecretLinks(secret, allEntities).selected].some(id => hereNow.has(id));
+}
+
+/** The lead asked for by name, until the GM presses a filter after it: that press is the newer wish. */
+function useAskedLead(openLead: { id: string } | null | undefined) {
+  const [filteredPast, setFilteredPast] = useState<{ id: string } | null | undefined>(null);
+  const pressFilter = (press: () => void) => () => {
+    setFilteredPast(openLead);
+    press();
+  };
+  return { askedId: openLead === filteredPast ? undefined : openLead?.id, pressFilter };
 }
 
 /** Which leads are being changed. Keyed by campaign too: a branch holds the same ids. */
@@ -523,39 +349,65 @@ function useLeadsBeingEdited(campaignId: string) {
   return { isEditing, setEditing };
 }
 
+/** Opens a lead's card each time the lead is asked for by name, with its title in focus at the top of the page. */
+function useOpenedWhenAsked(asked: object | undefined, setExpanded: (expanded: boolean) => void) {
+  const titleRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!asked || !titleRef.current) return;
+    setExpanded(true);
+    titleRef.current.focus({ preventScroll: true });
+    scrollToTop(titleRef.current.closest('article') ?? titleRef.current);
+  }, [asked, setExpanded]);
+  return titleRef;
+}
+
+/** The scenes a lead is tied to. Nothing when there are none. */
+function InTheScenes({ scenes, onNavigate }: Pick<SecretCardProps, 'scenes' | 'onNavigate'>) {
+  if (scenes.length === 0) return null;
+  return (
+    <div className="border-t border-white/[0.06] pt-2">
+      <p className={SECTION_LABEL}>In the scenes</p>
+      <ul className="mt-1 space-y-1 text-sm text-slate-300">
+        {scenes.map(({ id, title }) => (
+          <li key={id}>
+            {onNavigate ? <EntityLink entityType="scene" entityId={id} label={title || 'Untitled scene'} onNavigate={onNavigate} /> : title || 'Untitled scene'}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 const SecretCard: React.FC<SecretCardProps> = ({
   secret,
   learned,
-  provenance,
+  learnedLine,
   heldBy,
   characters,
   activeSessionId,
   allEntities,
   revelations,
   inboundClueCount,
-  canRecord,
+  scenes,
   onRecord,
   onTakeBack,
   sessionsHolding,
   onDelete,
   onUpdateSecret,
   variant,
+  asked,
+  onNavigate,
   editing,
   onEditing,
 }) => {
   const [expanded, setExpanded] = useState(false);
-  const [showPicker, setShowPicker] = useState(false);
+  const titleRef = useOpenedWhenAsked(asked, setExpanded);
   const [showCharacterPicker, setShowCharacterPicker] = useState(false);
   const editTriggerRef = useRef<HTMLButtonElement>(null);
-  const linkTriggerRef = useRef<HTMLButtonElement>(null);
   const characterTriggerRef = useRef<HTMLButtonElement>(null);
   const { confirm } = useConfirmDialog();
   const isPage = variant === 'page';
   const availableCharacters = characters.filter(pc => !heldBy.some(holder => holder.characterId === pc.id));
-  const heldLine = heldBy.map(holder => {
-    const pc = characters.find(candidate => candidate.id === holder.characterId);
-    return `by ${pc ? characterName(pc) : 'Unnamed character'} ${holder.where}`;
-  }).join('; ');
   const closeCharacterPicker = useCallback((restoreFocus: boolean) => {
     setShowCharacterPicker(false);
     if (restoreFocus) characterTriggerRef.current?.focus();
@@ -569,7 +421,8 @@ const SecretCard: React.FC<SecretCardProps> = ({
 
   const leadTitle = resolveLeadTitle(secret);
   const { selected, ambiguous } = useMemo(() => resolveSecretLinks(secret, allEntities), [secret, allEntities]);
-  const linkedEntities = allEntities.filter(entity => selected.has(secretRef(entity)));
+  const isLinked = (entity: PickableEntity) => selected.has(secretRef(entity));
+  const linkedEntities = allEntities.filter(isLinked);
 
   const handleRevealsSecretChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const value = e.target.value;
@@ -624,16 +477,8 @@ const SecretCard: React.FC<SecretCardProps> = ({
   const toggleDetails = () => setExpanded(prev => editing || !prev);
 
   const handlePickerToggle = (entity: PickableEntity) => {
-    onUpdateSecret(secret.id, toggleSecretLink(secret, entity, selected.has(secretRef(entity))));
+    onUpdateSecret(secret.id, toggleSecretLink(secret, entity, isLinked(entity)));
   };
-
-  const closePicker = useCallback((restoreFocus: boolean = true) => {
-    setShowPicker(false);
-    // Only steal focus back to the trigger for keyboard dismissal (Escape /
-    // Done); a pointer dismissal (e.g. mousedown on a different card) must
-    // not yank focus away from wherever the user just clicked.
-    if (restoreFocus) linkTriggerRef.current?.focus();
-  }, []);
 
   return (
     <article
@@ -711,6 +556,7 @@ const SecretCard: React.FC<SecretCardProps> = ({
 
       {/* Title */}
       <button
+        ref={titleRef}
         type="button"
         onClick={toggleDetails}
         aria-expanded={expanded}
@@ -729,79 +575,65 @@ const SecretCard: React.FC<SecretCardProps> = ({
           without recording actions. */}
       {learned ? (
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-slate-400" data-learned-state>
-            <Icons.CheckCircle className="h-3.5 w-3.5 flex-shrink-0 text-amber-300" aria-hidden="true" />
-            <span>{learnedStateLine(provenance)}</span>
-          </span>
-          {canRecord && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={handleTakeBack}
-              aria-label={`${TAKE_BACK_LABEL}: ${leadTitle}`}
-              className="min-h-10 md:min-h-8"
-            >
-              {TAKE_BACK_LABEL}
-            </Button>
-          )}
+          {learnedLine}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleTakeBack}
+            aria-label={`${TAKE_BACK_LABEL}: ${leadTitle}`}
+            className="min-h-10 md:min-h-8"
+          >
+            {TAKE_BACK_LABEL}
+          </Button>
         </div>
       ) : (
         <div className="relative mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-          {heldBy.length > 0 && (
-            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-slate-400" data-learned-state>
-              <Icons.PlayerCharacters className="h-3.5 w-3.5 flex-shrink-0 text-amber-300" aria-hidden="true" />
-              <span>{`Learned ${heldLine}`}</span>
-            </span>
+          {learnedLine}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onRecord(secret.id)}
+            aria-label={`${PARTY_LEARNED_LABEL}: ${leadTitle}`}
+            title={activeSessionId ? RECORD_IN_TONIGHT_TITLE : RECORD_OUTSIDE_TITLE}
+            className="-ml-2 min-h-10 md:min-h-8"
+          >
+            <Icons.Check className="mr-1.5 h-4 w-4" aria-hidden="true" />
+            {PARTY_LEARNED_LABEL}
+          </Button>
+          {characters.length > 0 && (
+            <Button
+              ref={characterTriggerRef}
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowCharacterPicker(open => !open)}
+              onKeyDown={event => {
+                if (event.key !== 'Escape' || !showCharacterPicker) return;
+                event.preventDefault();
+                event.stopPropagation();
+                closeCharacterPicker(true);
+              }}
+              aria-label={`Only one character learned this: ${leadTitle}`}
+              aria-haspopup="dialog"
+              aria-expanded={showCharacterPicker}
+              title={activeSessionId ? RECORD_IN_TONIGHT_TITLE : RECORD_OUTSIDE_TITLE}
+              className="min-h-10 md:min-h-8"
+            >
+              {ONE_CHARACTER_LABEL}
+            </Button>
           )}
-          {canRecord && (
-            <>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => onRecord(secret.id)}
-                aria-label={`${PARTY_LEARNED_LABEL}: ${leadTitle}`}
-                title={activeSessionId ? RECORD_IN_TONIGHT_TITLE : RECORD_OUTSIDE_TITLE}
-                className="-ml-2 min-h-10 md:min-h-8"
-              >
-                <Icons.Check className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                {PARTY_LEARNED_LABEL}
-              </Button>
-              {characters.length > 0 && (
-                <Button
-                  ref={characterTriggerRef}
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setShowCharacterPicker(open => !open)}
-                  onKeyDown={event => {
-                    if (event.key !== 'Escape' || !showCharacterPicker) return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    closeCharacterPicker(true);
-                  }}
-                  aria-label={`Only one character learned this: ${leadTitle}`}
-                  aria-haspopup="dialog"
-                  aria-expanded={showCharacterPicker}
-                  title={activeSessionId ? RECORD_IN_TONIGHT_TITLE : RECORD_OUTSIDE_TITLE}
-                  className="min-h-10 md:min-h-8"
-                >
-                  {ONE_CHARACTER_LABEL}
-                </Button>
-              )}
-              {heldBy.length > 0 && (
-                <Button variant="ghost" size="sm" onClick={handleTakeBack} aria-label={`${TAKE_BACK_LABEL}: ${leadTitle}`} className="min-h-10 md:min-h-8">
-                  {TAKE_BACK_LABEL}
-                </Button>
-              )}
-              {showCharacterPicker && (
-                <CharacterPicker
-                  characters={availableCharacters}
-                  title={leadTitle}
-                  triggerRef={characterTriggerRef}
-                  onClose={closeCharacterPicker}
-                  onPick={id => { onRecord(secret.id, id); closeCharacterPicker(true); }}
-                />
-              )}
-            </>
+          {heldBy.length > 0 && (
+            <Button variant="ghost" size="sm" onClick={handleTakeBack} aria-label={`${TAKE_BACK_LABEL}: ${leadTitle}`} className="min-h-10 md:min-h-8">
+              {TAKE_BACK_LABEL}
+            </Button>
+          )}
+          {showCharacterPicker && (
+            <CharacterPicker
+              characters={availableCharacters}
+              title={leadTitle}
+              triggerRef={characterTriggerRef}
+              onClose={closeCharacterPicker}
+              onPick={id => { onRecord(secret.id, id); closeCharacterPicker(true); }}
+            />
           )}
         </div>
       )}
@@ -811,7 +643,7 @@ const SecretCard: React.FC<SecretCardProps> = ({
       {!expanded && linkedEntities.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1">
           {linkedEntities.map(entity => (
-            <EntityChip key={secretRef(entity)} entity={entity} />
+            <RecordChip key={secretRef(entity)} record={entity} onNavigate={onNavigate} />
           ))}
         </div>
       )}
@@ -833,47 +665,19 @@ const SecretCard: React.FC<SecretCardProps> = ({
             onClose={closeEdit}
           />
 
-          {/* Entity link section — the row is the picker's positioning box. */}
           <div className="border-t border-white/[0.06] pt-2">
-            <div className="relative mb-1.5 flex items-center justify-between gap-2">
-              <p className={SECTION_LABEL}>Linked Entities</p>
-              <button
-                type="button"
-                ref={linkTriggerRef}
-                onClick={() => setShowPicker(prev => !prev)}
-                aria-expanded={showPicker}
-                className={twMerge(TOGGLE_BASE, 'text-amber-300 hover:bg-white/[0.05] hover:text-amber-200')}
-              >
-                <Icons.Link className="w-3.5 h-3.5" aria-hidden="true" />
-                {allEntities.length > 0 ? 'Link entity' : 'No entities'}
-              </button>
-              {showPicker && allEntities.length > 0 && (
-                <EntityPicker
-                  selected={selected}
-                  allEntities={allEntities}
-                  onToggle={handlePickerToggle}
-                  onClose={closePicker}
-                  triggerRef={linkTriggerRef}
-                />
-              )}
-            </div>
-
-            {linkedEntities.length > 0 ? (
-              <div className="flex flex-wrap gap-1">
-                {linkedEntities.map(entity => (
-                  <EntityChip
-                    key={secretRef(entity)}
-                    entity={entity}
-                    onRemove={handlePickerToggle}
-                  />
-                ))}
-              </div>
-            ) : (
-              <p className="text-xs text-slate-400 italic">
-                Use "Link entity" to connect this lead to NPCs, locations, factions, plots or items.
-              </p>
-            )}
+            <RecordPickerField
+              heading="Linked Entities"
+              action="Link entity"
+              records={allEntities}
+              isChosen={isLinked}
+              onToggle={handlePickerToggle}
+              onNavigate={onNavigate}
+              empty={'Use "Link entity" to connect this lead to NPCs, locations, factions, plots or items.'}
+            />
           </div>
+
+          <InTheScenes scenes={scenes} onNavigate={onNavigate} />
 
           <SupportsRevelation secret={secret} choices={revelations} onChange={handleRevealsSecretChange} />
 
@@ -1126,9 +930,6 @@ interface AddSecretFormProps {
 const AddSecretForm: React.FC<AddSecretFormProps> = ({ campaign, onAdd, onCancel, variant }) => {
   const [text, setText] = useState<LeadText>({ title: '', content: '', category: 'secret', notes: '' });
   const [linkedEntityRefs, setLinkedEntityRefs] = useState<string[]>([]);
-  const selected = new Set(linkedEntityRefs);
-  const [showPicker, setShowPicker] = useState(false);
-  const linkTriggerRef = useRef<HTMLButtonElement>(null);
   const isPage = variant === 'page';
 
   const allEntities = useMemo(() => secretTargets(campaign), [campaign]);
@@ -1147,15 +948,6 @@ const AddSecretForm: React.FC<AddSecretFormProps> = ({ campaign, onAdd, onCancel
     setLinkedEntityRefs(prev => prev.includes(ref) ? prev.filter(x => x !== ref) : [...prev, ref]);
   };
 
-  const closePicker = useCallback((restoreFocus: boolean = true) => {
-    setShowPicker(false);
-    // Only steal focus back to the trigger for keyboard dismissal (Escape /
-    // Done); a pointer dismissal must not yank focus away from the click.
-    if (restoreFocus) linkTriggerRef.current?.focus();
-  }, []);
-
-  const linkedEntities = allEntities.filter(entity => selected.has(secretRef(entity)));
-
   return (
     <div
       className={twMerge(
@@ -1169,43 +961,14 @@ const AddSecretForm: React.FC<AddSecretFormProps> = ({ campaign, onAdd, onCancel
 
       <LeadFields value={text} onChange={setText} />
 
-      {/* Entity linking in add form — the row is the picker's positioning box. */}
       {allEntities.length > 0 && (
-        <div>
-          <div className="relative mb-1 flex items-center justify-between gap-2">
-            <p className={SECTION_LABEL}>Link Entities (optional)</p>
-            <button
-              type="button"
-              ref={linkTriggerRef}
-              onClick={() => setShowPicker(prev => !prev)}
-              aria-expanded={showPicker}
-              className={twMerge(TOGGLE_BASE, 'text-amber-300 hover:bg-white/[0.05] hover:text-amber-200')}
-            >
-              <Icons.Link className="w-3.5 h-3.5" aria-hidden="true" />
-              Link entities
-            </button>
-            {showPicker && (
-              <EntityPicker
-                selected={selected}
-                allEntities={allEntities}
-                onToggle={toggleEntity}
-                onClose={closePicker}
-                triggerRef={linkTriggerRef}
-              />
-            )}
-          </div>
-          {linkedEntities.length > 0 && (
-            <div className="flex flex-wrap gap-1 mt-1">
-              {linkedEntities.map(entity => (
-                <EntityChip
-                  key={secretRef(entity)}
-                  entity={entity}
-                  onRemove={toggleEntity}
-                />
-              ))}
-            </div>
-          )}
-        </div>
+        <RecordPickerField
+          heading="Link Entities (optional)"
+          action="Link entities"
+          records={allEntities}
+          isChosen={entity => linkedEntityRefs.includes(secretRef(entity))}
+          onToggle={toggleEntity}
+        />
       )}
 
       <div className="flex flex-wrap gap-2 pt-0.5">
@@ -1433,7 +1196,8 @@ export const SecretsTracker: React.FC<SecretsTrackerProps> = ({
   activeSessionId,
   isMockMode = false,
   variant = 'panel',
-  canRecord = true,
+  openLead,
+  onNavigate,
 }) => {
   const isPage = variant === 'page';
   // The app always has a toast provider; a tracker rendered alone (a test) shows none.
@@ -1444,6 +1208,7 @@ export const SecretsTracker: React.FC<SecretsTrackerProps> = ({
   // R4: "here now" filter — defaults off, and only ever means anything when a
   // scene is actually live (see `activeScene` below).
   const [hereNowOnly, setHereNowOnly] = useState(false);
+  const { askedId, pressFilter } = useAskedLead(openLead);
   // R2: "Generate ten" — its error / preview suppress the roster's empty state.
   const generateTen = useGenerateTen(campaign, isMockMode);
   const { isEditing, setEditing } = useLeadsBeingEdited(campaign.id);
@@ -1463,30 +1228,18 @@ export const SecretsTracker: React.FC<SecretsTrackerProps> = ({
     setHereNowOnly(false);
   }, [activeSceneId]);
 
-  // The set of entity ids "in the room": the scene's NPCs plus its location.
-  const hereNowIds = useMemo(() => {
-    if (!activeScene) return null;
-    // Bare matches keep old scenes with missing records usable. A typed link
-    // only matches the corresponding kind, even when two records share an id.
-    const ids = new Set<string>(activeScene.npcIds ?? []);
-    for (const id of activeScene.npcIds ?? []) ids.add(secretRef({ type: 'npc', id }));
-    if (activeScene.locationId) {
-      ids.add(activeScene.locationId);
-      ids.add(secretRef({ type: 'location', id: activeScene.locationId }));
-    }
-    return ids;
-  }, [activeScene]);
+  const hereNowIds = useMemo(() => (activeScene ? idsInRoom(campaign, activeScene) : null), [campaign, activeScene]);
 
   // What the party has learned, read once from the session logs. The filter, the counts and
   // every card's state and words come from it, as every other reader's do.
-  const knowledge = useMemo(() => readPartyKnowledge(campaign), [campaign]);
-  const learnedIds = knowledge.learned;
+  const secretView = useMemo(() => readSecrets(campaign), [campaign]);
+  const learnedIds = useMemo(() => new Set(secretView.learned), [secretView]);
 
   const filteredSecrets = useMemo(() => {
     const hereNow = hereNowOnly ? hereNowIds : null;
-    return secrets.filter(s => isEditing(s.id)
+    return secrets.filter(s => isEditing(s.id) || s.id === askedId
       || ((showLearned || !learnedIds.has(s.id)) && isOfCategory(s, categoryFilter) && isHereNow(s, hereNow, allEntities)));
-  }, [secrets, isEditing, showLearned, learnedIds, categoryFilter, hereNowOnly, hereNowIds, allEntities]);
+  }, [secrets, isEditing, askedId, showLearned, learnedIds, categoryFilter, hereNowOnly, hereNowIds, allEntities]);
 
   const counts = useMemo(() => {
     const revealed = secrets.filter(s => learnedIds.has(s.id)).length;
@@ -1563,7 +1316,7 @@ export const SecretsTracker: React.FC<SecretsTrackerProps> = ({
     <>
       <button
         type="button"
-        onClick={() => setShowLearned(prev => !prev)}
+        onClick={pressFilter(() => setShowLearned(prev => !prev))}
         className={twMerge(TOGGLE_BASE, TOGGLE_IDLE, !isPage && PANEL_COMPACT_TOGGLE)}
       >
         {showLearned
@@ -1578,10 +1331,10 @@ export const SecretsTracker: React.FC<SecretsTrackerProps> = ({
       {activeScene && (
         <button
           type="button"
-          onClick={() => setHereNowOnly(prev => !prev)}
+          onClick={pressFilter(() => setHereNowOnly(prev => !prev))}
           aria-pressed={hereNowOnly}
           className={twMerge(TOGGLE_BASE, hereNowOnly ? TOGGLE_ON : TOGGLE_IDLE, !isPage && PANEL_COMPACT_TOGGLE)}
-          title="Show only leads linked to the active scene's NPCs or location"
+          title="Show only leads tied to the live scene, its people or its place"
         >
           <Icons.MapPin className="w-3.5 h-3.5" aria-hidden="true" />
           Here now
@@ -1598,7 +1351,7 @@ export const SecretsTracker: React.FC<SecretsTrackerProps> = ({
           <button
             type="button"
             key={f.value}
-            onClick={() => setCategoryFilter(f.value)}
+            onClick={pressFilter(() => setCategoryFilter(f.value))}
             aria-pressed={selected}
             className={twMerge(CHIP_BASE, selected ? CHIP_SELECTED : CHIP_IDLE, !isPage && PANEL_COMPACT_CHIP)}
           >
@@ -1649,20 +1402,22 @@ export const SecretsTracker: React.FC<SecretsTrackerProps> = ({
       key={`${campaign.id}:${secret.id}`}
       secret={secret}
       learned={learnedIds.has(secret.id)}
-      provenance={knowledge.provenance[secret.id]}
-      heldBy={knowledge.heldBy[secret.id] ?? []}
+      learnedLine={<LearnedLine campaign={campaign} view={secretView} secretId={secret.id} onNavigate={onNavigate} />}
+      heldBy={secretView.heldBy[secret.id] ?? []}
       characters={campaign.playerCharacters ?? []}
       activeSessionId={activeSessionId}
       allEntities={allEntities}
       revelations={revelations}
       inboundClueCount={inboundClueCounts.get(secret.id) ?? 0}
-      canRecord={canRecord}
+      scenes={scenesHoldingLead(campaign, secret.id)}
       onRecord={handleRecord}
       onTakeBack={handleTakeBack}
       sessionsHolding={sessionsHolding}
       onDelete={handleDelete}
       onUpdateSecret={handleUpdateSecret}
       variant={variant}
+      asked={secret.id === openLead?.id ? openLead : undefined}
+      onNavigate={onNavigate}
       editing={isEditing(secret.id)}
       onEditing={setEditing}
     />

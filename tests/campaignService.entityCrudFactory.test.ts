@@ -188,7 +188,7 @@ describe('endCombat (X6)', () => {
         const { service, campaign, sessionId } = liveSession();
         service.updateEncounter(fight(sessionId));
 
-        expect(service.endCombat()).toBe(true);
+    expect(service.endCombat()).toMatchObject({ campaignId: campaign().id, sessionId, encounterId: 'enc-1' });
 
         const c = campaign();
         const log = c.sessionLogs.find(s => s.id === sessionId)!;
@@ -216,7 +216,7 @@ describe('endCombat (X6)', () => {
         const sessionId = service.createSessionLog(noId(createDefaultSession())); // not live
         service.updateEncounter(fight());
 
-        expect(service.endCombat(campaign().id, sessionId)).toBe(true);
+    expect(service.endCombat(campaign().id, sessionId)).toMatchObject({ sessionId, encounterId: 'enc-1' });
         expect(campaign().sessionLogs[0].encounterLog[0].sessionId).toBe(sessionId);
     });
 
@@ -224,7 +224,7 @@ describe('endCombat (X6)', () => {
         const { service, campaign, sessionId } = liveSession();
         service.updateEncounter({ ...fight(sessionId), combatants: [], round: 3 });
 
-        expect(service.endCombat()).toBe(false);
+    expect(service.endCombat()).toBeNull();
         expect(campaign().sessionLogs[0].encounterLog).toEqual([]);
         expect(campaign().activeEncounter!.round).toBe(1);
     });
@@ -232,7 +232,7 @@ describe('endCombat (X6)', () => {
     it('resets without archiving when there is no session to archive into', () => {
         const { service, campaign } = makeTestStore(createCampaignStore);
         service.updateEncounter(fight());
-        expect(service.endCombat()).toBe(false);
+    expect(service.endCombat()).toBeNull();
         expect(campaign().activeEncounter!.combatants).toEqual([]);
     });
 

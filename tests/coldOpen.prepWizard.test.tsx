@@ -19,7 +19,7 @@
  * THE CONTRACT, IN PLAIN SENTENCES
  * --------------------------------
  * 1. **One button, one label, two places.** "Draft it from last session"
- *    appears on the Strong Start step (lazy path on) and, under a "Cold open"
+ *    appears on the Strong Start step (lazy path on) and, under a "Strong start"
  *    heading, on the Go Live step (lazy path off). It is never in both places
  *    at once — whichever step is asking the question owns it.
  *
@@ -211,7 +211,10 @@ beforeEach(() => {
   h.hasColdOpenMaterial.mockReturnValue(true);
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear(); // the wizard remembers Lazy prep here
+});
 
 // ── 1. where the button is ────────────────────────────────────────────────────
 
@@ -221,9 +224,9 @@ describe('One button, in whichever step is asking the question', () => {
     expect(draftButton()).toBeTruthy();
   });
 
-  it('offers it under a Cold open heading on Go Live when the lazy path is off', () => {
+  it('offers it under a Strong start heading on Go Live when the lazy path is off', () => {
     openReview();
-    expect(screen.getByRole('heading', { name: /^cold open$/i })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Strong start' })).toBeTruthy();
     expect(draftButton()).toBeTruthy();
   });
 
@@ -232,12 +235,17 @@ describe('One button, in whichever step is asking the question', () => {
     fireEvent.click(lazyToggle());
     gotoStep(/^Go Live/);
     expect(screen.queryByRole('button', { name: DRAFT_LABEL })).toBeNull();
-    expect(screen.queryByRole('heading', { name: /^cold open$/i })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Strong start' })).toBeNull();
   });
 
-  it('shows no cold-open field until something has been drafted', () => {
+  it('has an empty box for the GM’s own opening on Go Live, before anything is drafted', () => {
     openReview();
-    expect(screen.queryByRole('textbox', { name: COLD_OPEN_FIELD })).toBeNull();
+    const field = screen.getByRole('textbox', { name: COLD_OPEN_FIELD });
+    expect(valueOf(field)).toBe('');
+    expect(draftButton()).toBeTruthy();
+    type(field, 'The bell starts ringing by itself.');
+    fireEvent.click(screen.getByRole('button', { name: /^Go Live$/ }));
+    expect(payload().prepNotes).toBe(composeStrongStartPrepNotes('The bell starts ringing by itself.', ''));
   });
 });
 
@@ -340,7 +348,7 @@ describe('The draft fills the field the DM was going to fill anyway', () => {
   it('never shows the DM the storage machinery', async () => {
     openReview();
     fireEvent.click(draftButton());
-    await waitFor(() => expect(screen.getByRole('textbox', { name: COLD_OPEN_FIELD })).toBeTruthy());
+    await waitFor(() => expect(valueOf(screen.getByRole('textbox', { name: COLD_OPEN_FIELD }))).toBe('DRAFTED COLD OPEN'));
     expect(document.body.textContent).not.toContain(STRONG_START_OPEN);
     expect(document.body.textContent).not.toMatch(/prepNotes|styleProfile|isImportant/);
   });
@@ -490,7 +498,7 @@ describe('What Go Live persists — zero new schema', () => {
   it('folds a Go Live cold open into prepNotes with the strong-start encoding', async () => {
     openReview();
     fireEvent.click(draftButton());
-    await waitFor(() => expect(screen.getByRole('textbox', { name: COLD_OPEN_FIELD })).toBeTruthy());
+    await waitFor(() => expect(valueOf(screen.getByRole('textbox', { name: COLD_OPEN_FIELD }))).toBe('DRAFTED COLD OPEN'));
 
     type(screen.getByRole('textbox', { name: /prep notes/i }), 'Scottish accent for Angus.');
     fireEvent.click(screen.getByRole('button', { name: /^Go Live$/ }));
@@ -507,7 +515,7 @@ describe('What Go Live persists — zero new schema', () => {
   it('ships the DM edited version, not the draft it started from', async () => {
     openReview();
     fireEvent.click(draftButton());
-    await waitFor(() => expect(screen.getByRole('textbox', { name: COLD_OPEN_FIELD })).toBeTruthy());
+    await waitFor(() => expect(valueOf(screen.getByRole('textbox', { name: COLD_OPEN_FIELD }))).toBe('DRAFTED COLD OPEN'));
 
     type(screen.getByRole('textbox', { name: COLD_OPEN_FIELD }), 'The bell starts ringing by itself.');
     fireEvent.click(screen.getByRole('button', { name: /^Go Live$/ }));
@@ -520,7 +528,7 @@ describe('What Go Live persists — zero new schema', () => {
   it('brings no beats along with it', async () => {
     openReview();
     fireEvent.click(draftButton());
-    await waitFor(() => expect(screen.getByRole('textbox', { name: COLD_OPEN_FIELD })).toBeTruthy());
+    await waitFor(() => expect(valueOf(screen.getByRole('textbox', { name: COLD_OPEN_FIELD }))).toBe('DRAFTED COLD OPEN'));
     fireEvent.click(screen.getByRole('button', { name: /^Go Live$/ }));
 
     expect((payload().beats as Beat[]) ?? []).toEqual([]);
@@ -538,7 +546,7 @@ describe('What Go Live persists — zero new schema', () => {
   it('writes no markers when the drafted cold open is edited down to nothing', async () => {
     openReview();
     fireEvent.click(draftButton());
-    await waitFor(() => expect(screen.getByRole('textbox', { name: COLD_OPEN_FIELD })).toBeTruthy());
+    await waitFor(() => expect(valueOf(screen.getByRole('textbox', { name: COLD_OPEN_FIELD }))).toBe('DRAFTED COLD OPEN'));
 
     type(screen.getByRole('textbox', { name: COLD_OPEN_FIELD }), '   ');
     type(screen.getByRole('textbox', { name: /prep notes/i }), 'Angus is Scottish.');
@@ -564,7 +572,7 @@ describe('What Go Live persists — zero new schema', () => {
   it('drops a Go Live cold open when the lazy path is switched on, as the strong start is dropped when it is switched off', async () => {
     openReview();
     fireEvent.click(draftButton());
-    await waitFor(() => expect(screen.getByRole('textbox', { name: COLD_OPEN_FIELD })).toBeTruthy());
+    await waitFor(() => expect(valueOf(screen.getByRole('textbox', { name: COLD_OPEN_FIELD }))).toBe('DRAFTED COLD OPEN'));
 
     gotoStep(/^Adventure/);
     fireEvent.click(lazyToggle());
@@ -578,7 +586,7 @@ describe('What Go Live persists — zero new schema', () => {
     const { onComplete } = renderWizard();
     gotoStep(/^Go Live/);
     fireEvent.click(draftButton());
-    await waitFor(() => expect(screen.getByRole('textbox', { name: COLD_OPEN_FIELD })).toBeTruthy());
+    await waitFor(() => expect(valueOf(screen.getByRole('textbox', { name: COLD_OPEN_FIELD }))).toBe('DRAFTED COLD OPEN'));
 
     const button = screen.getByRole('button', { name: /^Go Live$/ });
     fireEvent.click(button);

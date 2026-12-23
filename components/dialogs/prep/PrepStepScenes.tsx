@@ -2,14 +2,16 @@ import React from 'react';
 import { twMerge } from 'tailwind-merge';
 import type { Adventure, Beat, Campaign, Scene, SessionLog } from '@/types/index';
 import type { DormantPiece } from '@/utils/dormantMaterial';
-import { parseStrongStartPrepNotes } from '@/utils/strongStartFormat';
+import { parseStrongStartPrepNotes, plannedSessionLabel } from '@/utils/strongStartFormat';
 import { CONTINUITY_THREAD_LABELS, type ContinuityThread } from '@/utils/continuityThreads';
 import { Button } from '@/components/common/Button';
 import { ContinuityThreadIcon } from '@/components/common/ContinuityThreadIcon';
 import { Icons, SceneIcon } from '@/components/common/Icons';
+import { ReplacedWords } from '@/components/common/ReplacedWords';
 import { inputBaseClasses, textareaBaseClasses } from '@/components/common/Textarea';
 import { SceneMenuSuggestions } from './SceneMenuSuggestions';
 import { StrongStartStyles, type StrongStartStyle } from './StrongStartStyles';
+import { readLazyPrepChoice } from './lazyPrepChoice';
 
 // ── Shared class strings (literal, so the Tailwind scanner sees them) ─────────
 export const FOCUS_RING = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70';
@@ -53,8 +55,6 @@ export const CheckSquare: React.FC<{ checked: boolean; className?: string }> = (
     {checked && <Icons.Check className="h-3 w-3 text-slate-950" />}
   </span>
 );
-
-export const plannedSessionLabel = (log: SessionLog) => log.title?.trim() || 'Untitled session';
 
 const sceneStatusBadge = (status: Scene['status']) => {
   switch (status) {
@@ -101,17 +101,39 @@ export const PrepStepAdventure: React.FC<PrepStepAdventureProps> = ({
   onSelectAdventure,
 }) => (
   <div className="space-y-5">
-    {resumedTitle !== null && <p className="text-sm text-slate-300">{`Resuming “${resumedTitle}”.`}</p>}
+    <div className={twMerge(ROW_CLASSES, 'flex flex-wrap items-center justify-between gap-3 p-3.5')}>
+      <div className="min-w-0 flex-1 basis-56">
+        <p className="text-sm font-semibold text-slate-100">Lazy prep</p>
+        <p className="mt-0.5 text-xs text-slate-400">Just a strong start, a few beats, and a glance at your leads.</p>
+      </div>
+      <button
+        type="button"
+        onClick={onToggleLazyPrep}
+        aria-pressed={lazyPrepOn}
+        className={twMerge(
+          'inline-flex min-h-10 flex-shrink-0 items-center gap-2 rounded-full border px-3.5 text-xs font-semibold uppercase tracking-wider transition-colors md:min-h-8',
+          FOCUS_RING,
+          lazyPrepOn
+            ? 'border-amber-300/40 bg-amber-400/[0.08] text-amber-100'
+            : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-white/[0.18] hover:text-slate-100',
+        )}
+      >
+        <span aria-hidden="true" className={twMerge('h-1.5 w-1.5 rounded-full', lazyPrepOn ? 'bg-amber-300' : 'bg-slate-500')} />
+        {lazyPrepOn ? 'Lazy prep: on' : 'Lazy prep: off'}
+      </button>
+    </div>
+
+    {resumedTitle !== null && <p className="text-sm text-slate-300">{`Prepping “${resumedTitle}”.`}</p>}
 
     {resumedDraftId === null && plannedSessions.length > 0 && (
       <section aria-labelledby="prep-resume-heading" className={twMerge(ROW_CLASSES, 'space-y-3 p-4')}>
         <div>
           <h3 id="prep-resume-heading" className="flex items-center gap-2 text-base font-semibold text-slate-50">
             <Icons.SessionLog className="h-4 w-4 flex-shrink-0 text-rose-300" aria-hidden="true" />
-            Pick up a planned session
+            Keep prepping a planned session
           </h3>
           <p className="mt-1 text-sm text-slate-400">
-            The wizard starts fresh. Resume one to fill in its saved choices; its notes stay as they are.
+            The wizard starts fresh. Keep prepping one to fill in its saved choices; its notes stay as they are.
           </p>
         </div>
         <ul className="custom-scrollbar -mx-1 max-h-56 space-y-0.5 overflow-y-auto">
@@ -124,10 +146,10 @@ export const PrepStepAdventure: React.FC<PrepStepAdventureProps> = ({
                   variant="secondary"
                   size="sm"
                   onClick={() => onResumeDraft(log.id)}
-                  aria-label={`Resume ${label}`}
+                  aria-label={`Keep prepping ${label}`}
                   className="flex-shrink-0"
                 >
-                  Resume
+                  Keep prepping
                 </Button>
               </li>
             );
@@ -137,20 +159,20 @@ export const PrepStepAdventure: React.FC<PrepStepAdventureProps> = ({
     )}
 
     {continuityThreads.length > 0 && (
-      <section aria-labelledby="prep-loose-ends-heading" className={twMerge(ROW_CLASSES, 'space-y-3 p-4')}>
+      <section aria-labelledby="prep-open-threads-heading" className={twMerge(ROW_CLASSES, 'space-y-3 p-4')}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1 basis-60">
-            <h3 id="prep-loose-ends-heading" className="flex items-center gap-2 text-base font-semibold text-slate-50">
+            <h3 id="prep-open-threads-heading" className="flex items-center gap-2 text-base font-semibold text-slate-50">
               <Icons.SessionLog className="h-4 w-4 flex-shrink-0 text-rose-300" aria-hidden="true" />
-              Previously on… Loose ends
+              Previously on… Open threads
             </h3>
             <p className="mt-1 text-sm text-slate-400">
               Check the threads to pick back up — they're added to this session's prep notes.
             </p>
           </div>
           <div className="flex flex-shrink-0 gap-2">
-            <Button onClick={onCarryAllThreads} variant="secondary" size="sm" aria-label="Carry all loose ends">All</Button>
-            <Button onClick={onCarryNoThreads} variant="secondary" size="sm" aria-label="Carry no loose ends">None</Button>
+            <Button onClick={onCarryAllThreads} variant="secondary" size="sm" aria-label="Carry all open threads">All</Button>
+            <Button onClick={onCarryNoThreads} variant="secondary" size="sm" aria-label="Carry no open threads">None</Button>
           </div>
         </div>
         <ul className="custom-scrollbar -mx-1 max-h-56 space-y-0.5 overflow-y-auto">
@@ -183,28 +205,6 @@ export const PrepStepAdventure: React.FC<PrepStepAdventureProps> = ({
     <div>
       <h3 className={STEP_TITLE_CLASSES}>Select an Adventure</h3>
       <p className={STEP_LEDE_CLASSES}>Choose the adventure this session will follow, or run a freeform session.</p>
-    </div>
-
-    <div className={twMerge(ROW_CLASSES, 'flex flex-wrap items-center justify-between gap-3 p-3.5')}>
-      <div className="min-w-0 flex-1 basis-56">
-        <p className="text-sm font-semibold text-slate-100">Lazy prep</p>
-        <p className="mt-0.5 text-xs text-slate-400">Just a strong start, a few beats, and a glance at your secrets.</p>
-      </div>
-      <button
-        type="button"
-        onClick={onToggleLazyPrep}
-        aria-pressed={lazyPrepOn}
-        className={twMerge(
-          'inline-flex min-h-10 flex-shrink-0 items-center gap-2 rounded-full border px-3.5 text-xs font-semibold uppercase tracking-wider transition-colors md:min-h-8',
-          FOCUS_RING,
-          lazyPrepOn
-            ? 'border-amber-300/40 bg-amber-400/[0.08] text-amber-100'
-            : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-white/[0.18] hover:text-slate-100',
-        )}
-      >
-        <span aria-hidden="true" className={twMerge('h-1.5 w-1.5 rounded-full', lazyPrepOn ? 'bg-amber-300' : 'bg-slate-500')} />
-        {lazyPrepOn ? 'Lazy prep: on' : 'Lazy prep: off'}
-      </button>
     </div>
 
     <div className="space-y-2.5">
@@ -271,7 +271,11 @@ export interface PrepStepStrongStartProps {
   coldOpenPhase: 'idle' | 'loading' | 'error';
   onSelectStyle: (style: StrongStartStyle, dormantPiece?: DormantPiece) => void;
   onCancelDraft: () => void;
+  putMineBack: (() => void) | null;
 }
+
+/** Shown in the empty box for tonight's opening, on whichever step has it. */
+export const STRONG_START_EXAMPLE = 'e.g. "The bell in the drowned chapel starts ringing by itself."';
 
 export const PrepStepStrongStart: React.FC<PrepStepStrongStartProps> = ({
   campaign,
@@ -281,6 +285,7 @@ export const PrepStepStrongStart: React.FC<PrepStepStrongStartProps> = ({
   coldOpenPhase,
   onSelectStyle,
   onCancelDraft,
+  putMineBack,
 }) => (
   <div className="space-y-4">
     <div>
@@ -301,9 +306,10 @@ export const PrepStepStrongStart: React.FC<PrepStepStrongStartProps> = ({
           onChangeStrongStart(e.target.value);
         }}
         rows={6}
-        placeholder={'e.g. "The bell in the drowned chapel starts ringing by itself."'}
-        className={`${textareaBaseClasses} w-full px-3.5 py-2.5 font-serif text-[15px] leading-relaxed`}
+        placeholder={STRONG_START_EXAMPLE}
+        className={`${textareaBaseClasses} block w-full px-3.5 py-2.5 font-serif text-[15px] leading-relaxed`}
       />
+      <ReplacedWords boxId="strong-start-field" putMineBack={putMineBack} />
     </div>
     <StrongStartStyles
       campaign={campaign}
@@ -479,7 +485,7 @@ export function toggleSetItem(prev: ReadonlySet<string>, id: string): Set<string
 /**
  * The planned session the GM asked to resume, or null. The wizard never picks
  * one by itself: it opens on a fresh plan, and a GM who wants to carry on with
- * a planned session presses Resume beside it on the first step.
+ * a planned session presses Keep prepping beside it on the first step.
  */
 export function findResumableDraft(campaign: Campaign, draftSessionId?: string): SessionLog | null {
   if (!draftSessionId) return null;
@@ -487,7 +493,7 @@ export function findResumableDraft(campaign: Campaign, draftSessionId?: string):
 }
 
 export function computeDraftHydration(campaign: Campaign, draft: SessionLog | null) {
-  const advId = draft?.adventureId ?? null;
+  const advId = draft?.adventureId || null;
   const adv = advId ? (campaign.adventures.find((a) => a.id === advId) ?? null) : null;
   const sceneIds = new Set<string>(draft?.plannedSceneIds ?? []);
   const autoNpcIds = new Set<string>();
@@ -542,10 +548,11 @@ export function computeDraftHydration(campaign: Campaign, draft: SessionLog | nu
     removedLocationIds: removedLoc,
     selectedPlotIds: new Set<string>(draft?.relatedPlotIds ?? []),
     strongStart: parsedNotes.strongStart ?? '',
-    goLiveColdOpen: parsedNotes.strongStart,
+    goLiveColdOpen: parsedNotes.strongStart ?? '',
     prepNotes: parsedNotes.rest,
     lazyBeats: beats,
-    lazyPrepOn: beats.length > 0,
+    /** A planned session keeps its own shape; a fresh one opens the way the GM last chose. */
+    lazyPrepOn: draft ? beats.length > 0 : readLazyPrepChoice(),
     sessionTitle: draft?.title ?? '',
   };
 }

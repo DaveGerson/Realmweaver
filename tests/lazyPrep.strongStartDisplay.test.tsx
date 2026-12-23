@@ -7,12 +7,9 @@
  * that the DM then has to hunt for is worth nothing; it is the first thing they
  * say, so it is the first thing on the screen.
  *
- * WHY THIS PANEL. The strong start lives inside the session's `prepNotes`, and
- * SceneListPanel is the Session Runner panel that already receives the whole
- * `sessionLog` prop — it is also where beats already live, so prep and the
- * opening line sit together. ActiveScenePanel receives only `previousSession`,
- * so homing it there would mean rewiring SessionRunner.tsx, which is outside
- * this lane.
+ * WHY THIS PANEL. The strong start lives inside the session's `prepNotes`, and this panel is also
+ * where beats live, so prep and the opening line sit together. On a phone or tablet the panel is a tab
+ * away, so the Active column carries the same words (tests/unstructured.runner.test.tsx).
  *
  * THE CONTRACT
  *
@@ -119,7 +116,6 @@ const renderPanel = (sessionLog: SessionLog, plannedScenes: Scene[] = []) =>
             activeSceneId={null}
             campaign={campaign}
             sessionLog={sessionLog}
-            previousSessionRecap={null}
             mobileTab="scenes"
             onSelectScene={() => {}}
         />

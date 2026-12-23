@@ -4,6 +4,7 @@ import {
   makeTestStore,
   type CreateCampaignStoreFn,
 } from './helpers/testStoreFactory';
+import { createDefaultPlayerCharacter } from '../utils/entityUtils';
 
 setupTestEnvironment();
 
@@ -115,5 +116,34 @@ describe('Item.holderId / Item.holderKind integrity in campaignService', () => {
     expect(copiedItem.attunementBy).toBe('by a spellcaster');
     expect(copiedItem.hidden).toBe('Curse of Ember-Rot');
     expect(copiedItem.mechanics?.rechargeAmount).toBe('1d6+1');
+  });
+});
+
+describe('who an item is attuned to', () => {
+  const attuned = () => {
+    const { service } = makeTestStore(createCampaignStore);
+    const wren = service.createPlayerCharacter(createDefaultPlayerCharacter())!;
+    const item = (name: string, attunementBy: string) =>
+      service.createItem({ name, description: '', rarity: 'rare', properties: '', attunement: true, attunementBy });
+    item('Black Oar', wren);
+    item('Marsh Lamp', 'by a spellcaster');
+    const wearers = (at = 0) => service.getState().campaigns[at].items.map(one => one.attunementBy);
+    return { service, wren, wearers };
+  };
+
+  it('goes with a deleted hero, and a written rule stays', () => {
+    const { service, wren, wearers } = attuned();
+    expect(wearers()).toEqual([wren, 'by a spellcaster']);
+    service.deletePlayerCharacter(wren);
+    expect(wearers()).toEqual([undefined, 'by a spellcaster']);
+    expect(service.getState().campaigns[0].items.map(one => one.attunement)).toEqual([true, true]);
+  });
+
+  it('is the copy\'s own hero in a duplicated campaign', () => {
+    const { service, wren } = attuned();
+    const copyId = service.duplicateCampaign(service.getState().campaigns[0].id)!;
+    const copy = service.getState().campaigns.find(one => one.id === copyId)!;
+    expect(copy.playerCharacters![0].id).not.toBe(wren);
+    expect(copy.items.map(one => one.attunementBy)).toEqual([copy.playerCharacters![0].id, 'by a spellcaster']);
   });
 });

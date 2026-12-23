@@ -8,13 +8,13 @@
  *
  * What they are. The look is the design system's one link style and nothing else: the class
  * `rw-link` (semi-bold in the accent, a plain solid underline that thickens under the pointer
- * and the keyboard; Owner Decisions rows 133 and 135). No class is written here beside it, so
+ * and the keyboard). No class is written here beside it, so
  * a correction to the link style in index.css reaches every name on a record's page.
  *
  * The behaviour is the older `EntityLink`'s and `LinkedText`'s, unchanged, through the pieces
  * they are built from: a press (or a mouse resting on the name) opens the record's quick
  * card (`useHoverCard`, `EntityQuickCard`), and the card's own action goes to the record;
- * names in a text are found by the shared matcher (`getMatchingEngine`), from the same
+ * names in a text are found by the same reader (`linkSegmentsFor`), from the same
  * candidate list, so a page and the form beside it never disagree about what is a name.
  * Those two components are not used directly because they bring their own colours and a
  * dotted underline, which a page must not have. A name two records share links to the
@@ -23,10 +23,9 @@
 import React, { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { EntityQuickCard, quickCardIsSheet } from '@/components/common/EntityQuickCard';
 import type { QuickCardEntityType } from '@/components/common/EntityQuickCard';
-import { getCampaignLinkCandidates, segmentsFromMatches, type LinkedTextSegment } from '@/components/common/LinkedText';
+import { getCampaignLinkCandidates, linkSegmentsFor, type LinkedTextSegment } from '@/components/common/LinkedText';
 import { useHoverCard } from '@/components/common/useHoverCard';
 import { campaignService } from '@/services/campaignService';
-import { getMatchingEngine } from '@/services/linking/engineRegistry';
 
 export type Navigate = (entityType: QuickCardEntityType, entityId: string) => void;
 
@@ -74,6 +73,7 @@ export const RecordLink: React.FC<RecordLinkProps> = ({ type, id, onNavigate, ch
           entityId={id}
           triggerRect={card.triggerRect}
           anchorRef={card.triggerRef}
+          pressed={card.openedBy === 'click'}
           onNavigate={go}
           onClose={closeCard}
           onPointerEnter={card.cardProps.onPointerEnter}
@@ -96,17 +96,13 @@ interface RecordLinkedTextProps {
   onNavigate: Navigate;
 }
 
-/** A text of a record with every name in it as a `RecordLink`. Its words are exactly `text`. */
+/** A text of a record with every name in it as a `RecordLink`. Its words are those of `text`, less the brackets round a linked name. */
 export const RecordLinkedText: React.FC<RecordLinkedTextProps> = ({ text, onNavigate }) => {
   // The same source the form's LinkedText reads, so the links stay current when a record is renamed.
   const state = useSyncExternalStore(campaignService.subscribe, campaignService.getState);
   const campaign = state.campaigns.find((c) => c.id === state.activeCampaignId);
   const candidates = getCampaignLinkCandidates(campaign);
-  const segments = useMemo<LinkedTextSegment[]>(() => {
-    if (!text) return [];
-    if (candidates.length === 0) return [{ kind: 'plain', text }];
-    return segmentsFromMatches(text, getMatchingEngine().findMatches(text, candidates));
-  }, [text, candidates]);
+  const segments = useMemo(() => linkSegmentsFor(text, candidates), [text, candidates]);
 
   return (
     <>

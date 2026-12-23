@@ -16,13 +16,18 @@
  * 3. **"Spend this" calls the exact same `generateCallbackComplication`
  *    facade** the Callback Machine uses, with a material array containing
  *    exactly the one clicked piece — bypassing the random sampler entirely.
- * 4. **One press is one request** — the clicked button shows a spinner while
- *    in flight, and a second click on any "Spend this" button in that window
- *    is a no-op.
- * 5. **The result card offers Use It**, which logs a `coach-used` entry once
- *    and only confirms when the write actually landed.
- * 6. **A failed generation shows an alert and writes nothing.**
- * 7. **An empty shelf says so, once expanded**, rather than showing nothing
+ * 4. **One press is one request** — one line says it is working, and a second
+ *    click on any "Spend this" button in that window is a no-op.
+ * 5. **The result card offers Use It**, which logs a `coach-used` entry once,
+ *    only confirms when the write actually landed, and says so when it did
+ *    not. A lead spent and used can then be recorded as learned.
+ * 6. **A failed generation shows an alert and writes nothing**, and the last
+ *    complication stays.
+ * 7. **The answer, or the alert, opens in the row that was spent**, and stays
+ *    on screen when that row leaves the shelf.
+ * 8. **People no session has used stand last**, five first, and are never
+ *    drawn at random (`tests/dormantMaterial.sampler.test.ts`).
+ * 9. **An empty shelf says so, once expanded**, rather than showing nothing
  *    or erroring.
  */
 
@@ -30,11 +35,14 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import type { Campaign, Scene } from '../types/index';
+import { ToastProvider } from '../hooks/useToast';
 
 const h = vi.hoisted(() => ({
   generateCallbackComplication: vi.fn(),
   buildCampaignContext: vi.fn((_options: Record<string, unknown>) => 'COACH-CONTEXT'),
   addAutoEvent: vi.fn((_type: string, _content: string) => true),
+  recordPartyLearned: vi.fn((_leadId: string, _sessionId: string) => true),
+  getActiveCampaign: vi.fn(),
 }));
 
 vi.mock('@/services/aiService', () => ({
@@ -45,7 +53,10 @@ vi.mock('@/services/contextBuilder', () => ({ buildCampaignContext: h.buildCampa
 
 vi.mock('@/services/campaignService', () => ({
   campaignService: {
+    inDocument: (_id: string, write: () => unknown) => write(),
     addAutoEvent: h.addAutoEvent,
+    recordPartyLearned: h.recordPartyLearned,
+    getActiveCampaign: h.getActiveCampaign,
   },
 }));
 
@@ -163,6 +174,7 @@ function renderShelf(over: { campaign?: Campaign; activeScene?: Scene | null; is
       activeSceneNpcs={[{ id: 'npc-here', name: 'Doryn' }]}
       isMockMode={over.isMockMode ?? true}
     />,
+    { wrapper: ToastProvider },
   );
 }
 
@@ -182,6 +194,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.buildCampaignContext.mockReturnValue('COACH-CONTEXT');
   h.addAutoEvent.mockReturnValue(true);
+  h.recordPartyLearned.mockReturnValue(true);
+  h.getActiveCampaign.mockReturnValue(makeCampaign());
   h.generateCallbackComplication.mockResolvedValue(COMPLICATION);
 });
 
@@ -307,7 +321,7 @@ describe('one press is one request', () => {
 
 describe('Cancel gives up on a slow piece', () => {
   const cancelButton = () =>
-    within(screen.getByRole('status', { name: 'Dormant material' })).getByRole('button', { name: 'Cancel' });
+    within(screen.getByRole('group', { name: 'Dormant material' })).getByRole('button', { name: 'Cancel' });
 
   it('stops the call, drops a late answer and lets the GM spend another piece', async () => {
     const slow = deferred<string>();
@@ -322,7 +336,7 @@ describe('Cancel gives up on a slow piece', () => {
     expect(signal.aborted).toBe(true);
     expect(screen.queryByRole('button', { name: /^cancel/i })).toBeNull();
     for (const button of spendButtons()) expect((button as HTMLButtonElement).disabled).toBe(false);
-    expect(document.activeElement).toBe(toggle());
+    expect(document.activeElement).toBe(spendButtons()[0]);
 
     // The next press runs at once, and the cancelled answer never lands over it.
     const next = deferred<string>();
@@ -394,12 +408,13 @@ describe('Cancel gives up on a slow piece', () => {
     const signal = h.generateCallbackComplication.mock.calls[0][2] as AbortSignal;
     expect(signal.aborted).toBe(true);
     expect(screen.queryByRole('status')).toBeNull();
+    expect(document.activeElement).toBe(toggle());
   });
 
   it('stays in reach when the piece leaves the shelf while the GM waits', () => {
     h.generateCallbackComplication.mockReturnValueOnce(deferred<string>().promise);
     const props = { activeScene: LIVE_SCENE, activeSceneNpcs: [], isMockMode: true };
-    const { rerender } = render(<DormantShelf campaign={makeCampaign()} {...props} />);
+    const { rerender } = render(<DormantShelf campaign={makeCampaign()} {...props} />, { wrapper: ToastProvider });
     fireEvent.click(toggle());
     fireEvent.click(screen.getByRole('button', { name: 'Spend this: Serah Vane' }));
 
@@ -407,6 +422,18 @@ describe('Cancel gives up on a slow piece', () => {
     expect(screen.queryByRole('button', { name: 'Spend this: Serah Vane' })).toBeNull();
     fireEvent.click(cancelButton());
     for (const button of spendButtons()) expect((button as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(toggle());
+  });
+
+  it('gives the focus back to the piece that was pressed, though another was spent before', async () => {
+    renderShelf();
+    fireEvent.click(toggle());
+    fireEvent.click(screen.getByRole('button', { name: 'Spend this: Serah Vane' }));
+    await screen.findByText(COMPLICATION);
+    h.generateCallbackComplication.mockReturnValueOnce(deferred<string>().promise);
+    fireEvent.click(screen.getByRole('button', { name: 'Spend this: The Hollow Crown' }));
+    fireEvent.click(cancelButton());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Spend this: The Hollow Crown' }));
   });
 });
 
@@ -428,6 +455,39 @@ describe('Use It logs the complication, once', () => {
     fireEvent.click(screen.getByRole('button', { name: /use it/i }));
     expect(h.addAutoEvent).toHaveBeenCalledTimes(1);
   });
+
+  it('says so when the line could not be logged, and can be used again', async () => {
+    h.addAutoEvent.mockReturnValueOnce(false);
+    renderShelf();
+    fireEvent.click(toggle());
+    fireEvent.click(screen.getByRole('button', { name: 'Spend this: The Ashen Key' }));
+    fireEvent.click(await screen.findByRole('button', { name: /use it/i }));
+    expect(await screen.findByText(/couldn't add this complication/i)).toBeTruthy();
+    expect(screen.queryByText(/logged/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: /party learned this/i })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /use it/i }));
+    expect(await screen.findByText(/logged/i)).toBeTruthy();
+  });
+
+  it('records a spent lead as learned in the session that used it', async () => {
+    renderShelf();
+    fireEvent.click(toggle());
+    fireEvent.click(screen.getByRole('button', { name: 'Spend this: The Ashen Key' }));
+    fireEvent.click(await screen.findByRole('button', { name: /use it/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /party learned this/i }));
+    expect(h.recordPartyLearned.mock.calls).toEqual([['sec-key', 's2']]);
+    expect(((await screen.findByRole('button', { name: /recorded as learned/i })) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('offers no learning for a piece that is not a lead', async () => {
+    renderShelf();
+    fireEvent.click(toggle());
+    fireEvent.click(screen.getByRole('button', { name: 'Spend this: Serah Vane' }));
+    fireEvent.click(await screen.findByRole('button', { name: /use it/i }));
+    expect(await screen.findByText(/logged/i)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /party learned this/i })).toBeNull();
+  });
 });
 
 // --- 6. failure ------------------------------------------------------------------
@@ -442,9 +502,173 @@ describe('a failed generation says so and writes nothing', () => {
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(h.addAutoEvent).not.toHaveBeenCalled();
   });
+
+  it('keeps the last complication in its own row when the next piece fails', async () => {
+    renderShelf();
+    fireEvent.click(toggle());
+    fireEvent.click(screen.getByRole('button', { name: 'Spend this: Serah Vane' }));
+    await screen.findByText(COMPLICATION);
+    h.generateCallbackComplication.mockRejectedValueOnce(new Error('504 gateway timeout'));
+    fireEvent.click(screen.getByRole('button', { name: 'Spend this: The Hollow Crown' }));
+    const problem = await screen.findByRole('alert');
+    expect(problem.closest('li')?.textContent).toContain('The Hollow Crown');
+    expect(screen.getByText(COMPLICATION).closest('li')?.textContent).toContain('Serah Vane');
+  });
 });
 
-// --- 7. empty shelf ----------------------------------------------------------------
+// --- 7. the answer opens where it was asked for ----------------------------------
+
+describe('the answer opens in the row that was spent', () => {
+  const rowOf = (label: string) => screen.getByText(label).closest('li') as HTMLElement;
+  const spendSerah = () => {
+    fireEvent.click(toggle());
+    fireEvent.click(within(rowOf('Serah Vane')).getByRole('button', { name: /spend this/i }));
+  };
+
+  it('holds the complication and its Use It', async () => {
+    renderShelf();
+    spendSerah();
+    expect(await within(rowOf('Serah Vane')).findByText(COMPLICATION)).toBeTruthy();
+    expect(within(rowOf('Serah Vane')).getByRole('button', { name: /use it/i })).toBeTruthy();
+    expect(within(rowOf('The Hollow Crown')).queryByText(COMPLICATION)).toBeNull();
+  });
+
+  it('holds the alert when generation fails', async () => {
+    h.generateCallbackComplication.mockRejectedValue(new Error('504 gateway timeout'));
+    renderShelf();
+    spendSerah();
+    expect(await within(rowOf('Serah Vane')).findByRole('alert')).toBeTruthy();
+  });
+
+  it('keeps the row and its complication when the piece is no longer dormant, until another is spent', async () => {
+    const { rerender } = renderShelf();
+    spendSerah();
+    await screen.findByText(COMPLICATION);
+    const order = () => spendButtons().map(button => button.getAttribute('aria-label'));
+    const before = order();
+    rerender(
+      <DormantShelf campaign={makeCampaign()} activeScene={LIVE_SCENE} activeSceneNpcs={[]} presentNpcIds={['npc-serah']} isMockMode />,
+    );
+    expect(order()).toEqual(before);
+    fireEvent.click(within(rowOf('Serah Vane')).getByRole('button', { name: /use it/i }));
+    expect(String(h.addAutoEvent.mock.calls[0][1])).toContain(COMPLICATION);
+    fireEvent.click(screen.getByRole('button', { name: 'Spend this: The Hollow Crown' }));
+    expect(await within(rowOf('The Hollow Crown')).findByText(COMPLICATION)).toBeTruthy();
+    expect(screen.queryByText('Serah Vane')).toBeNull();
+  });
+});
+
+describe('the card in a row can be closed', () => {
+  const spendSerah = async () => {
+    fireEvent.click(toggle());
+    fireEvent.click(screen.getByRole('button', { name: 'Spend this: Serah Vane' }));
+    await screen.findByText(COMPLICATION);
+  };
+  const close = () => fireEvent.click(screen.getByRole('button', { name: 'Close the complication from Serah Vane' }));
+
+  it('leaves the row, with the focus on its Spend this', async () => {
+    renderShelf();
+    await spendSerah();
+    close();
+    expect(screen.queryByText(COMPLICATION)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Spend this: Serah Vane' }));
+  });
+
+  it('gives the focus to the shelf when the row goes with it', async () => {
+    const { rerender } = renderShelf();
+    await spendSerah();
+    rerender(
+      <DormantShelf campaign={makeCampaign()} activeScene={LIVE_SCENE} activeSceneNpcs={[]} presentNpcIds={['npc-serah']} isMockMode />,
+    );
+    close();
+    expect(screen.queryByText('Serah Vane')).toBeNull();
+    expect(document.activeElement).toBe(toggle());
+  });
+});
+
+// --- 8. the people no session has used --------------------------------------------
+
+describe('people the GM wrote and never staged', () => {
+  const NAMES = ['Ansa', 'Bertil', 'Cass', 'Dorte', 'Egil', 'Frode', 'Gerd'];
+  const cast = [
+    { id: 'npc-serah', name: 'Serah Vane' },
+    { id: 'npc-here', name: 'Doryn' },
+    ...[...NAMES].reverse().map(name => ({ id: name.toLowerCase(), name })),
+  ];
+  const session = { ...makeCampaign().sessionLogs[0] };
+  /** Whom "Spend this" can be pressed for under the heading, in the order they stand. */
+  const unstaged = () => within(screen.getByText('Not yet on stage').parentElement!)
+    .getAllByRole('button', { name: /spend this/i }).map(button => button.getAttribute('aria-label')!.replace('Spend this: ', ''));
+
+  it('are listed last, and spending one sends exactly that person', async () => {
+    renderShelf({ campaign: makeCampaign({ npcs: cast.slice(-1).concat(cast[0], cast[1]) }) });
+    fireEvent.click(toggle());
+    expect(unstaged()).toEqual(['Ansa']);
+    expect(spendButtons().at(-1)?.getAttribute('aria-label')).toBe('Spend this: Ansa');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Spend this: Ansa' }));
+    await screen.findByText(COMPLICATION);
+    expect(h.generateCallbackComplication.mock.calls[0][0].material)
+      .toEqual([expect.objectContaining({ kind: 'npc', id: 'ansa', label: 'Ansa' })]);
+  });
+
+  it('show five first, then everyone after one press, with the focus on the first one it added', () => {
+    renderShelf({ campaign: makeCampaign({ npcs: cast }) });
+    fireEvent.click(toggle());
+    expect(unstaged()).toEqual(NAMES.slice(0, 5));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 7' }));
+    expect(unstaged()).toEqual(NAMES);
+    expect(screen.queryByRole('button', { name: /show all/i })).toBeNull();
+    expect(document.activeElement?.textContent).toContain('Frode');
+  });
+
+  it('keep the complication in its place when the person walks on stage', async () => {
+    const campaign = makeCampaign({ npcs: cast });
+    const props = { campaign, activeScene: LIVE_SCENE, activeSceneNpcs: [], isMockMode: true };
+    const { rerender } = render(<DormantShelf {...props} />, { wrapper: ToastProvider });
+    fireEvent.click(toggle());
+    fireEvent.click(screen.getByRole('button', { name: 'Spend this: Bertil' }));
+    await screen.findByText(COMPLICATION);
+    rerender(<DormantShelf {...props} presentNpcIds={['bertil']} />);
+    expect(unstaged().slice(0, 2)).toEqual(['Ansa', 'Bertil']);
+    expect(screen.getByText(COMPLICATION).closest('li')?.textContent).toContain('Bertil');
+  });
+
+  it('are neither here now, nor in a fight that ended, nor a creature record', () => {
+    const fight = { id: 'f1', combatants: [{ id: 'c1', name: 'Cass', type: 'npc', npcId: 'cass', hp: 0, maxHp: 9 }] };
+    renderShelf({ campaign: makeCampaign({
+      npcs: [...cast.slice(0, 2), ...cast.slice(-4), { id: 'reaver', name: 'Reaver', kind: 'creature' }],
+      sessionLogs: [{ ...session, encounterLog: [fight] }],
+      adventures: [{ ...ADVENTURE, scenes: [{ ...LIVE_SCENE, npcIds: ['npc-here', 'dorte'] }] }],
+    }) });
+    fireEvent.click(toggle());
+    expect(unstaged()).toEqual(['Ansa', 'Bertil']);
+  });
+
+  it('say on their row that they are not alive, and can still be spent', async () => {
+    const lives = { ansa: 'dead', bertil: 'alive' } as Record<string, string>;
+    renderShelf({ campaign: makeCampaign({ npcs: [...cast.slice(0, 2), ...cast.slice(-3)].map(npc => ({ ...npc, lifeStatus: lives[npc.id] })) }) });
+    fireEvent.click(toggle());
+    const row = (name: string) => screen.getByRole('button', { name: `Spend this: ${name}` }).closest('li')!;
+    expect(row('Ansa').textContent).toContain('Recorded dead');
+    expect(row('Bertil').textContent).not.toMatch(/recorded/i);
+    expect(row('Cass').textContent).not.toMatch(/recorded/i);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Spend this: Ansa' }));
+    await screen.findByText(COMPLICATION);
+    expect(h.generateCallbackComplication.mock.calls[0][0].material[0]).toMatchObject({ id: 'ansa' });
+  });
+
+  it('are enough for a shelf of their own', () => {
+    renderShelf({ campaign: makeCampaign({ npcs: cast, plots: [], secrets: [], adventures: [], sessionLogs: [] }), activeScene: null });
+    fireEvent.click(toggle());
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(unstaged()).toHaveLength(5);
+  });
+});
+
+// --- 9. empty shelf ----------------------------------------------------------------
 
 describe('an empty shelf says so once expanded', () => {
   it('shows an invitational message and no Spend-this buttons', () => {

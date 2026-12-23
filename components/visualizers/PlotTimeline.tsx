@@ -1,24 +1,16 @@
 
-import React, { useRef, useState, useEffect, useCallback } from 'react';
+import React, { useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react';
 import type { Plot } from '../../types/index';
-import type { SessionLog, PlotSessionStatus } from '../../types/index';
+import type { SessionLog } from '../../types/index';
+import { plotMark, type PlotMark } from '../../utils/sessionPlots';
 import { Icons } from '../common/Icons';
 
 export interface PlotTimelineProps {
   plots: Plot[];
+  /** The sessions to draw, oldest first: `getPlayedSessionsInOrder`. */
   sessionLogs: SessionLog[];
   onSelectPlot?: (plotId: string) => void;
   onSelectSession?: (sessionId: string) => void;
-}
-
-// Ordered by sessionDate ascending, so the timeline reads left-to-right chronologically.
-function sortedSessions(sessionLogs: SessionLog[]): SessionLog[] {
-  return [...sessionLogs].sort((a, b) => {
-    if (!a.sessionDate && !b.sessionDate) return 0;
-    if (!a.sessionDate) return 1;
-    if (!b.sessionDate) return -1;
-    return a.sessionDate.localeCompare(b.sessionDate);
-  });
 }
 
 // Every row is a plot, so every row wears the plot accent (yellow, per
@@ -32,38 +24,6 @@ const GRIDLINE_B = 'border-b border-white/[0.06]';
 const GRIDLINE_R = 'border-r border-white/[0.06]';
 const FOCUS_RING_INSET = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400/70';
 
-// Returns the PlotSessionStatus recorded for a given plot in a given session,
-// or null if the session has no record of this plot.
-export function getPlotSessionStatus(
-  session: SessionLog,
-  plotId: string
-): PlotSessionStatus | 'resolved' | null {
-  // Check explicit per-plot status first
-  if (session.plotProgressions && session.plotProgressions[plotId]) {
-    return session.plotProgressions[plotId];
-  }
-  // Fall back to relatedPlotIds (treated as "advanced" if present, but without explicit status)
-  if (session.relatedPlotIds?.includes(plotId)) {
-    return 'advanced';
-  }
-  return null;
-}
-
-// PlotSessionStatus (session.plotProgressions) has no 'resolved' value of its own —
-// resolution lives on the Plot itself (Plot.status). Combine the two so a plot marked
-// resolved actually renders as resolved somewhere on the timeline: we surface it on the
-// most recent session column, since that's the closest thing to "when" a DM would place it.
-export function getEffectiveSessionStatus(
-  session: SessionLog,
-  plot: Plot,
-  isMostRecentSession: boolean
-): PlotSessionStatus | 'resolved' | null {
-  if (plot.status === 'resolved' && isMostRecentSession) {
-    return 'resolved';
-  }
-  return getPlotSessionStatus(session, plot.id);
-}
-
 interface TooltipState {
   visible: boolean;
   // Anchor element rect, used for clamped positioning
@@ -73,56 +33,42 @@ interface TooltipState {
 
 // ---- Status indicator sub-component ----
 // Semantic, calm: green = the plot moved, gold = stalled, a grey ring =
-// mentioned but unchanged, a faint ring = not mentioned, a green check =
-// resolved. The legend below uses the same classes.
+// unchanged, a small grey dot = the session was about it and nobody marked it,
+// a faint ring = not mentioned. A plot that is over has a green check beside
+// its name, not in a session. The legend below uses the same classes.
 const STATUS_DOT_CLASSES = {
   none: 'inline-block w-3 h-3 rounded-full border border-slate-600 bg-slate-900',
   advanced: 'inline-block w-3.5 h-3.5 rounded-full bg-green-400',
   stalled: 'inline-block w-3.5 h-3.5 rounded-full bg-amber-400',
   unchanged: 'inline-block w-3.5 h-3.5 rounded-full border-2 border-slate-400 bg-slate-900',
+  linked: 'inline-block w-2 h-2 rounded-full bg-slate-400 ring-2 ring-slate-900',
 } as const;
+const STATUS_LABELS: Record<PlotMark | 'none', string> = {
+  none: 'Not mentioned',
+  advanced: 'Advanced',
+  stalled: 'Stalled',
+  unchanged: 'Unchanged',
+  linked: 'In play, not marked',
+};
+/** The order of the legend. */
+const STATUSES = ['advanced', 'stalled', 'unchanged', 'linked', 'none'] as const;
 const RESOLVED_CHECK_CLASSES = 'w-3.5 h-3.5 text-green-400';
 
 interface StatusDotProps {
-  status: PlotSessionStatus | 'resolved' | null;
-  label: string;
+  status: PlotMark | 'none';
   onMouseEnter: (e: React.MouseEvent) => void;
   onMouseLeave: () => void;
 }
 
-const StatusDot: React.FC<StatusDotProps> = ({ status, label, onMouseEnter, onMouseLeave }) => {
-  if (status === 'resolved') {
-    return (
-      <span
-        onMouseEnter={onMouseEnter}
-        onMouseLeave={onMouseLeave}
-        aria-label={label}
-        role="img"
-        className="inline-flex flex-shrink-0 items-center"
-      >
-        <Icons.Check className={RESOLVED_CHECK_CLASSES} aria-hidden="true" />
-      </span>
-    );
-  }
-
-  const dotClass =
-    status === null ? STATUS_DOT_CLASSES.none
-    : status === 'advanced' ? STATUS_DOT_CLASSES.advanced
-    : status === 'stalled' ? STATUS_DOT_CLASSES.stalled
-    : status === 'unchanged' ? STATUS_DOT_CLASSES.unchanged
-    : null;
-  if (!dotClass) return null;
-
-  return (
-    <span
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      aria-label={label}
-      role="img"
-      className={`${dotClass} flex-shrink-0`}
-    />
-  );
-};
+const StatusDot: React.FC<StatusDotProps> = ({ status, onMouseEnter, onMouseLeave }) => (
+  <span
+    onMouseEnter={onMouseEnter}
+    onMouseLeave={onMouseLeave}
+    aria-label={STATUS_LABELS[status]}
+    role="img"
+    className={`${STATUS_DOT_CLASSES[status]} flex-shrink-0`}
+  />
+);
 
 // ---- Dormant / dangling warnings ----
 interface PlotWarning {
@@ -142,19 +88,12 @@ function computeWarnings(plots: Plot[], sessions: SessionLog[]): PlotWarning[] {
       warnings.push({ plotId: plot.id, plotTitle: plot.title, type: 'dangling' });
     }
 
-    // Dormant: no status change in 3+ consecutive sessions
+    // Dormant: marked in the last three sessions, and in none of them moved. A plot
+    // nobody marked is unknown, not stalled.
     if (sessions.length >= 3) {
-      const lastThree = sessions.slice(-3);
-      const allUnchangedOrAbsent = lastThree.every(s => {
-        const st = getPlotSessionStatus(s, plot.id);
-        return st === null || st === 'unchanged' || st === 'stalled';
-      });
-      // Only flag as dormant if the plot was mentioned at least once in those 3 sessions
-      const everMentioned = lastThree.some(s => getPlotSessionStatus(s, plot.id) !== null);
-      if (allUnchangedOrAbsent && everMentioned) {
-        if (!warnings.find(w => w.plotId === plot.id && w.type === 'dormant')) {
-          warnings.push({ plotId: plot.id, plotTitle: plot.title, type: 'dormant' });
-        }
+      const marks = sessions.slice(-3).map(s => plotMark(s, plot.id)).filter(mark => mark !== null);
+      if (marks.length > 0 && marks.every(mark => mark === 'stalled' || mark === 'unchanged')) {
+        warnings.push({ plotId: plot.id, plotTitle: plot.title, type: 'dormant' });
       }
     }
   }
@@ -234,14 +173,13 @@ const ClampedTooltip: React.FC<ClampedTooltipProps> = ({ anchorRect, content, vi
 // ---- Main component ----
 export const PlotTimeline: React.FC<PlotTimelineProps> = ({
   plots,
-  sessionLogs,
+  sessionLogs: sessions,
   onSelectPlot,
   onSelectSession,
 }) => {
-  const sessions = sortedSessions(sessionLogs);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [tooltip, setTooltip] = useState<TooltipState>({ visible: false, anchorRect: null, content: '' });
-  const [hasOverflow, setHasOverflow] = useState(false);
+  const [moreToTheRight, setMoreToTheRight] = useState(false);
 
   // Compact mode: show session numbers only when many sessions exist, on a
   // phone-width screen (120px title columns leave room for one session), or
@@ -257,12 +195,19 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
 
   const warnings = computeWarnings(plots, sessions);
 
-  // Detect horizontal overflow in the session grid to show the fade gradient
+  // The fade at the right edge says there are more sessions that way
   const checkOverflow = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
-    setHasOverflow(el.scrollWidth > el.clientWidth);
+    setMoreToTheRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
   }, []);
+
+  // The newest session is in view first, and again when the columns change width
+  const hasSessions = sessions.length > 0;
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (el && hasSessions) el.scrollLeft = el.scrollWidth;
+  }, [compactMode, hasSessions]);
 
   useEffect(() => {
     checkOverflow();
@@ -347,13 +292,19 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
               className={`group flex w-full cursor-pointer items-center pr-3 text-left ${GRIDLINE_B} ${FOCUS_RING_INSET}`}
               style={{ height: ROW_HEIGHT }}
               onClick={() => onSelectPlot?.(plot.id)}
-              title={plot.title}
+              title={plot.status === 'resolved' ? `${plot.title}: Resolved` : plot.title}
             >
               {/* Plot-accent swatch */}
               <span className={`mr-2 h-5 w-1.5 flex-shrink-0 rounded-full ${ROW_SWATCH}`} aria-hidden="true" />
-              <span className="truncate font-serif text-[13px] leading-tight text-slate-200 transition-colors group-hover:text-amber-200">
+              <span className="min-w-0 truncate font-serif text-[13px] leading-tight text-slate-200 transition-colors group-hover:text-amber-200">
                 {plot.title}
               </span>
+              {plot.status === 'resolved' && (
+                <>
+                  <Icons.Check className={`ml-1.5 flex-shrink-0 ${RESOLVED_CHECK_CLASSES}`} aria-hidden="true" />
+                  <span className="sr-only">, resolved</span>
+                </>
+              )}
             </button>
           ))}
         </div>
@@ -368,7 +319,7 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
           >
             {sessions.length === 0 ? (
               <div className="flex items-center justify-center h-full px-8 py-6">
-                <p className="text-xs italic text-slate-400">No session logs yet — tag this arc in a session to chart it here.</p>
+                <p className="text-xs italic text-slate-400">No session played yet — each one you play shows here, with how its arcs went.</p>
               </div>
             ) : (
               <div style={{ width: Math.max(sessions.length * COL_WIDTH, 1), minWidth: '100%' }}>
@@ -416,17 +367,8 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
 
                     {/* Session cells */}
                     {sessions.map((session, si) => {
-                      const status = getEffectiveSessionStatus(session, plot, si === sessions.length - 1);
-                      const active = status !== null;
-
-                      // Build tooltip string
-                      const sessionLabel = session.title || `Session ${si + 1}`;
-                      let statusLabel = 'Not mentioned';
-                      if (status === 'advanced') statusLabel = 'Advanced';
-                      else if (status === 'stalled') statusLabel = 'Stalled';
-                      else if (status === 'unchanged') statusLabel = 'Unchanged';
-                      else if (status === 'resolved') statusLabel = 'Resolved';
-                      const tooltipContent = `${sessionLabel}: ${statusLabel}`;
+                      const status = plotMark(session, plot.id) ?? 'none';
+                      const tooltipContent = `${session.title || `Session ${si + 1}`}: ${STATUS_LABELS[status]}`;
 
                       return (
                         <button
@@ -438,7 +380,7 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
                           onClick={e => { e.stopPropagation(); onSelectSession?.(session.id); }}
                         >
                           {/* The stretch of track where the plot was in play */}
-                          {active && (
+                          {status !== 'none' && (
                             <span className={`pointer-events-none absolute left-0 right-0 top-1/2 h-[3px] -translate-y-1/2 ${ROW_ACTIVE}`} />
                           )}
 
@@ -446,7 +388,6 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
                           <span className="relative z-10">
                             <StatusDot
                               status={status}
-                              label={statusLabel}
                               onMouseEnter={e => showTooltip(e, tooltipContent)}
                               onMouseLeave={hideTooltip}
                             />
@@ -460,14 +401,9 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
             )}
           </div>
 
-          {/* Right-edge fade gradient — visible when content overflows */}
-          {hasOverflow && (
-            <div
-              className="absolute top-0 right-0 bottom-0 w-10 pointer-events-none"
-              style={{
-                background: 'linear-gradient(to left, #141419, transparent)', // slate-900, the panel
-              }}
-            />
+          {/* Right-edge fade: there are more sessions that way */}
+          {moreToTheRight && (
+            <div className="pointer-events-none absolute bottom-0 right-0 top-0 w-10 bg-gradient-to-l from-slate-900 to-transparent" />
           )}
         </div>
       </div>
@@ -475,10 +411,7 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
       {/* ---- Legend ---- */}
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 px-1">
         {[
-          { label: 'Advanced', el: <span className={STATUS_DOT_CLASSES.advanced} /> },
-          { label: 'Stalled', el: <span className={STATUS_DOT_CLASSES.stalled} /> },
-          { label: 'Unchanged', el: <span className={STATUS_DOT_CLASSES.unchanged} /> },
-          { label: 'Not mentioned', el: <span className={STATUS_DOT_CLASSES.none} /> },
+          ...STATUSES.map(status => ({ label: STATUS_LABELS[status], el: <span className={STATUS_DOT_CLASSES[status]} /> })),
           { label: 'Resolved', el: <Icons.Check className={`${RESOLVED_CHECK_CLASSES} inline-block`} /> },
         ].map(({ label, el }) => (
           <span key={label} className="flex items-center gap-1.5 text-xs text-slate-400">
@@ -495,13 +428,12 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
             <button
               type="button"
               key={`${w.plotId}-dormant-${idx}`}
-              aria-label={`${w.plotTitle}: stalled or unchanged for 3+ sessions`}
               className={`flex w-full items-start gap-2 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2 text-left text-xs text-slate-300 transition-colors hover:border-white/[0.12] hover:bg-white/[0.04] ${FOCUS_RING_INSET}`}
               onClick={() => onSelectPlot?.(w.plotId)}
             >
               <Icons.AlertTriangle className="mt-px h-3.5 w-3.5 flex-shrink-0 text-amber-300" aria-hidden="true" />
               <span>
-                <strong className="font-semibold text-slate-100">{w.plotTitle}</strong> has stalled or been unchanged for 3+ sessions — consider advancing it.
+                <strong className="font-semibold text-slate-100">{w.plotTitle}</strong> hasn't moved in the last three sessions.
               </span>
             </button>
           ))}

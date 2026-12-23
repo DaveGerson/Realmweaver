@@ -211,7 +211,7 @@ every archived and live fight's links, `Campaign.pinnedEntities`, and
 | Session End | `dialogs/SessionEndWizard.tsx` | `aiService` -> `ai/dmCoach` |
 | Combat Tracker | `tools/CombatTracker.tsx` | `campaignService` |
 | Dice Roller | `tools/DiceRoller.tsx` | `utils/diceUtils` |
-| Prepared fights | `editors/EncounterPlanPanel.tsx` (scene), `editors/BattlefieldPanel.tsx` (place), `tools/PlannedFightBar.tsx`, `tools/EncounterZonesPanel.tsx` | `utils/plannedFight`, `utils/encounterZones`, `utils/encounterDifficulty` |
+| Prepared fights | `editors/EncounterPlanPanel.tsx` (scene), `editors/BattlefieldPanel.tsx` (place), `views/session/PreparedFightPanel.tsx`, `tools/combat/*`, `tools/EncounterZonesPanel.tsx` | `utils/plannedFight`, `utils/encounterZones`, `utils/encounterDifficulty` |
 | Stat blocks and bestiary | `editors/StatBlockEditor.tsx`, `dashboards/NpcDashboard.tsx` | `utils/statBlock5e/readStatBlock`; `aiService.generateNpcStatBlock` / `generateNpcTactics` -> `ai/statBlocks` |
 | Character sheets | `editors/characterSheet/*`, `editors/nativeSheet/*`, `editors/SystemSheets.tsx` | `utils/build5e`, `utils/nativeSheet` |
 | Character import | `generators/DirectDdbImport.tsx`, `generators/PlayerCharacterImporter.tsx`, `generators/manifestImport/*` | `sheetReader.ts` -> `vite-plugin-sheet-reader.ts` (no AI); `aiService.parseCharacterSheetPdf` as the fallback |
@@ -224,7 +224,9 @@ every archived and live fight's links, `Campaign.pinnedEntities`, and
 | Leads & Lore | `tools/SecretsTracker.tsx` | `campaignService`; `aiService.generateSecretBatch` -> `ai/realmWeaver` for R2 "Generate ten" |
 | Continuity Check | `dialogs/ContinuityChecker.tsx` | `continuityChecker.ts` (pure, no AI) |
 | Plot Timeline | `visualizers/PlotTimeline.tsx` | Pure component |
-| Relationship Graph | `visualizers/RelationshipGraph.tsx` | Pure component (D3) |
+| World Graph | `visualizers/WorldGraphView.tsx` (`RelationshipGraph.tsx`, `PlaceMap.tsx`) | Pure components (D3); `utils/mapLayers` |
+| Pictures of places | `editors/place/PlacePictures.tsx`, `editors/place/PicturePins.tsx` | `pictureClient.ts` -> `vite-plugin-pictures.ts`; `utils/placePictures`, `utils/pins` |
+| Zone drafts | `editors/place/ZoneDrafts.tsx` | `aiService.generateZoneDrafts` -> `ai/zoneDrafts` |
 | AI Scribe (voice capture) | `editors/SessionLogEditor.tsx` | `aiService.startAudioTranscription` -> `ai/audioTranscription` (mocked in mock mode) |
 | Smart Linking | `common/SceneSmartLinkBar.tsx`, `common/LinkSuggestionsPanel.tsx`, `common/MentionInput.tsx` | `services/linking/` (`matchingEngine`, `engineRegistry`, `autoLinker`) |
 | Navigation | `EntityLink`, `BacklinksPanel`, `LinkedText`, `Breadcrumbs` | `backlinkUtils.ts` |
@@ -276,6 +278,7 @@ Realmweaver/
 ├── vite.config.ts                   # Dev server (127.0.0.1:4200, strictPort), Tailwind plugin, AI proxy, path alias, env define, vendor chunking
 ├── vite-plugin-ai-proxy.ts          # Vite dev + preview middleware: POST /api/ai/generate -> claude CLI
 ├── vite-plugin-sheet-reader.ts      # Vite dev + preview middleware: D&D Beyond sheets and PDF text, no AI (same local-request gate)
+├── vite-plugin-pictures.ts          # Vite dev + preview middleware: places' pictures as files on this computer (same gate)
 ├── .github/workflows/ci.yml         # typecheck -> unit -> build -> Chromium E2E
 │
 ├── hooks/                           # Custom React hooks (extracted from App.tsx)
@@ -350,8 +353,8 @@ Realmweaver/
 │   ├── editors/                     # Detail editors with tabbed layouts (12 editors + PrepDocumentView)
 │   ├── dialogs/                     # Modals (all use DialogShell): DmCoach, 4 wizards, ContinuityChecker, ExportModal
 │   ├── characterLibrary/            # Characters across campaigns
-│   ├── tools/                       # CombatTracker, EncounterZonesPanel, PlannedFightBar, DiceRoller, SecretsTracker
-│   ├── visualizers/                 # RelationshipGraph (D3), PlotTimeline
+│   ├── tools/                       # CombatTracker (+ combat/), EncounterZonesPanel, DiceRoller, SecretsTracker
+│   ├── visualizers/                 # WorldGraphView (RelationshipGraph, D3; PlaceMap), PlotTimeline
 │   └── RealmChat/                   # Floating chat assistant (indigo accent only)
 │
 ├── services/

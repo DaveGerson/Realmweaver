@@ -14,7 +14,10 @@
 // delegated to `utils/storyDerivations.ts` (P1) — this module ranks, filters,
 // and picks; it never re-derives what lives there.
 
-import type { Campaign } from '../types/index';
+import type { Campaign, NPC, NPCLifeStatus, Plot, Scene, Secret } from '../types/index';
+import { buildEntityContext } from './entityUtils';
+import { readLifeStatus } from './npcLife';
+import { inPlay } from './sessionFacts';
 import {
   getPlayedSessionsInOrder,
   deriveNpcLastAppearances,
@@ -40,6 +43,27 @@ export interface DormantPiece {
   label: string;
   /** Session-ordinal phrasing for why this is dormant. Never empty. */
   reason: string;
+  /** What the GM wrote on the record, hidden things included, for the AI. GM-only, and absent when the record holds only a name. */
+  gmWords?: string;
+  /** A person the table has not met: they are introduced, not brought back. */
+  isNew?: boolean;
+  /** A person's recorded life, when they are not alive. */
+  life?: Exclude<NPCLifeStatus, 'alive'>;
+}
+
+/** The record's own words, without the name it is already called by. */
+function gmWordsOf(kind: DormantKind, record: NPC | Secret | Plot | Scene | undefined, campaign: Campaign): Pick<DormantPiece, 'gmWords'> {
+  if (!record) return {};
+  const [, ...lines] = buildEntityContext(kind, record, campaign).split('\n');
+  // The shared context is also what a page's rework reads, so it leaves out what a person hides.
+  if (kind === 'npc' && (record as NPC).secrets?.trim()) lines.push(`What they hide: ${(record as NPC).secrets}`);
+  return lines.length > 0 ? { gmWords: lines.join('\n') } : {};
+}
+
+/** What the campaign holds of a person: the GM's words, and the life on record when they are not alive. */
+function personDetail(npc: NPC | undefined, campaign: Campaign): Pick<DormantPiece, 'gmWords' | 'life'> {
+  const life = readLifeStatus(npc?.lifeStatus);
+  return { ...gmWordsOf('npc', npc, campaign), ...(life && life !== 'alive' && { life }) };
 }
 
 /** The ranked candidate pool for each kind, best-first. */
@@ -107,6 +131,7 @@ function collectOffstageNpcs(campaign: Campaign, liveSceneNpcIds: Set<string>): 
       id: a.npcId,
       label: a.npcName,
       reason: formatLastSeenLabel(a),
+      ...personDetail(campaign.npcs.find((npc) => npc.id === a.npcId), campaign),
     }));
 }
 
@@ -124,6 +149,7 @@ function collectLoadedGunSecrets(campaign: Campaign): DormantPiece[] {
     id: gun.secretId,
     label: gun.secretTitle,
     reason: formatLoadedGunReason(gun.reason),
+    ...gmWordsOf('secret', campaign.secrets?.find((secret) => secret.id === gun.secretId), campaign),
   }));
 }
 
@@ -136,6 +162,7 @@ function collectStalledPlots(campaign: Campaign): DormantPiece[] {
       id: t.plotId,
       label: t.plotTitle,
       reason: formatThreadAgeLabel(t),
+      ...gmWordsOf('plot', campaign.plots?.find((plot) => plot.id === t.plotId), campaign),
     }));
 
   const dormant = (campaign.plots ?? [])
@@ -147,6 +174,7 @@ function collectStalledPlots(campaign: Campaign): DormantPiece[] {
       id: p.id,
       label: p.title,
       reason: 'Marked dormant by the DM',
+      ...gmWordsOf('plot', p, campaign),
     }));
 
   return [...stale, ...dormant];
@@ -166,6 +194,7 @@ function collectUnusedScenes(campaign: Campaign, activeSceneId?: string | null):
         id: scene.id,
         label: scene.title,
         reason: `Prepped for "${adventure.title}", never run`,
+        ...gmWordsOf('scene', scene, campaign),
       });
     }
   }
@@ -189,6 +218,28 @@ export function collectDormantCandidates(
     plot: collectStalledPlots(campaign),
     scene: collectUnusedScenes(campaign, activeSceneId),
   };
+}
+
+/**
+ * The people the GM wrote whom no session has in play (`inPlay`: they came on stage, or fought), and who are not here
+ * now, by name. A shelf the GM picks from offers them. `collectDormantCandidates` leaves them out: a random draw brings
+ * back only someone the table has met.
+ */
+export function collectUnstagedPeople(
+  campaign: Campaign,
+  activeSceneId?: string | null,
+  presentNpcIds: readonly string[] = [],
+): DormantPiece[] {
+  const used = new Set([...collectLiveSceneNpcIds(campaign, activeSceneId), ...presentNpcIds]);
+  for (const session of getPlayedSessionsInOrder(campaign)) {
+    for (const { kind, id } of inPlay(session)) if (kind === 'npc') used.add(id);
+  }
+  return (campaign.npcs ?? [])
+    .filter(npc => npc.kind !== 'creature' && !used.has(npc.id))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(npc => ({
+      kind: 'npc', id: npc.id, label: npc.name, reason: 'No session says the party has met them.', isNew: true, ...personDetail(npc, campaign),
+    }));
 }
 
 /**

@@ -135,7 +135,7 @@ describe('Sprint 1: Session Runner Service Methods', () => {
             expect(session.sessionDate).not.toBe('');
         });
 
-        it('preserves existing sessionDate', () => {
+    it('keeps the date of a session that has been live before', () => {
             const { service, campaign } = createTestStore();
 
             const existingDate = '2026-01-15';
@@ -143,6 +143,7 @@ describe('Sprint 1: Session Runner Service Methods', () => {
                 title: 'Session',
                 status: 'planned',
                 sessionDate: existingDate,
+        startedAt: '2026-01-15T19:00:00.000Z',
                 plannedSceneIds: [],
                 prepNotes: '',
                 relatedPlotIds: [],

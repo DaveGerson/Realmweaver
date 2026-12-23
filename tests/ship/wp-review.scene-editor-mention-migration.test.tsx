@@ -38,12 +38,13 @@ vi.mock('../../services/aiService', () => ({
   generateEnhancedText: vi.fn(),
 }));
 
-const storeState = { campaigns: [], activeCampaignId: null, saveStatus: 'idle', lastSavedAt: null, appStatus: 'editing' };
+const storeState = { campaigns: [] as Campaign[], activeCampaignId: 'camp-1', saveStatus: 'idle', lastSavedAt: null, appStatus: 'editing' };
 vi.mock('../../services/campaignService', () => ({
   campaignService: {
     createNpc: vi.fn(() => 'npc-generated'),
     subscribe: () => () => {},
     getState: () => storeState,
+    inDocument: (_id: string, write: () => void) => write(),
     getActiveCampaign: () => undefined,
   },
 }));
@@ -72,9 +73,15 @@ const makeScene = (overrides: Partial<Scene>): Scene => ({
 
 const campaign = {
   id: 'camp-1', title: 'Test Campaign',
-  npcs: [kara], locations: [], factions: [], items: [], adventures: [],
-  articles: [], sessionLogs: [], playerCharacters: [], plots: [], notes: [], secrets: [],
+  npcs: [kara], locations: [{ id: 'wharf', name: 'Old Wharf' }], factions: [], items: [], adventures: [],
+  articles: [], sessionLogs: [], plots: [{ id: 'plot-key', title: 'Lost Key' }], notes: [],
+  playerCharacters: [{ id: 'pc-ara', characterSocial: { characterName: 'Ara' } }],
+  secrets: [
+    { id: 'vow', title: 'Hidden vow', content: 'PRIVATE_ORACLE' },
+    { id: 'seal', title: 'Lost seal', content: 'PRIVATE_CURRENT' },
+  ],
 } as unknown as Campaign;
+storeState.campaigns.push(campaign);
 
 function fieldByPlaceholder(container: HTMLElement, re: RegExp): HTMLTextAreaElement {
   const el = Array.from(container.querySelectorAll('textarea'))
@@ -101,6 +108,26 @@ function renderEditor(onUpdate: ReturnType<typeof createOnUpdateMock>, scene: Sc
     </ConfirmDialogProvider>
   );
   return render(strict ? <React.StrictMode>{tree}</React.StrictMode> : tree);
+}
+
+function renderEditableScene(onUpdate: OnUpdateFn, initial: Partial<Scene>) {
+  function EditingScene() {
+    const [scene, setScene] = React.useState(makeScene(initial));
+    return (
+      <ConfirmDialogProvider>
+        <SceneEditor
+          scene={scene} allNpcs={campaign.npcs} allLocations={campaign.locations} campaign={campaign} isMockMode
+          onDelete={() => {}}
+          onNavigate={() => {}}
+          onUpdate={(id, patch) => {
+            onUpdate(id, patch);
+            setScene(prev => ({ ...prev, ...patch }));
+          }}
+        />
+      </ConfirmDialogProvider>
+    );
+  }
+  return render(<React.StrictMode><EditingScene /></React.StrictMode>);
 }
 
 describe('wp-review C5/C6/C10 — SceneEditor mention fields match the other editors', () => {
@@ -134,6 +161,74 @@ describe('wp-review C5/C6/C10 — SceneEditor mention fields match the other edi
       mentionWrites.length,
       'StrictMode double-invokes state updaters — a store write inside one runs twice',
     ).toBeLessThanOrEqual(1);
+  });
+
+  it('removes a PC or a secret from Connections without sending private text to the narrative', () => {
+    const onUpdate = createOnUpdateMock();
+    const { container, getByRole, queryByText } = renderEditableScene(onUpdate, {
+      mentionedEntityIds: ['pc-ara', 'seal', 'vow'], readAloudText: 'A door swings open.',
+    });
+    expect(readAloudField(container).value).toBe('A door swings open.');
+    expect(queryByText(/Hidden vow|Lost seal|PRIVATE_/)).toBeNull();
+    fireEvent.click(getByRole('tab', { name: 'Connections' }));
+    expect(queryByText(/PRIVATE_/)).toBeNull();
+    // The leads are under "Leads here", covered until the GM asks. A lead has its own page, so its name opens it.
+    expect(queryByText(/Hidden vow|Lost seal/)).toBeNull();
+    fireEvent.click(getByRole('button', { name: 'Show 2 the party has not learned' }));
+    expect(getByRole('button', { name: 'Show quick info for Hidden vow' })).toBeTruthy();
+    fireEvent.click(getByRole('button', { name: 'Remove Hidden vow from this scene' }));
+    expect(onUpdate).toHaveBeenLastCalledWith('scene-1', { mentionedEntityIds: ['pc-ara', 'seal'] });
+    fireEvent.click(getByRole('button', { name: 'Remove mention of Ara' }));
+    expect(onUpdate).toHaveBeenLastCalledWith('scene-1', { mentionedEntityIds: ['seal'] });
+    fireEvent.click(getByRole('button', { name: 'Remove Lost seal from this scene' }));
+    expect(onUpdate).toHaveBeenLastCalledWith('scene-1', { mentionedEntityIds: [] });
+  });
+
+  it('keeps prep links outside the prose when adding an @ mention, until the GM removes one', () => {
+    const onUpdate = createOnUpdateMock();
+    const { container, getByRole } = renderEditableScene(onUpdate, { mentionedEntityIds: ['plot-key', 'outside-picker'] });
+    fireEvent.change(readAloudField(container), { target: { value: 'A faded engraving.' } });
+    expect(onUpdate).not.toHaveBeenCalled();
+
+    fireEvent.change(gmNotesField(container), { target: { value: 'Look for @Kar' } });
+    fireEvent.pointerDown(getByRole('option', { name: /Kara/ }));
+    const mentionWrites = () => onUpdate.mock.calls.filter(([, patch]) => patch.mentionedEntityIds);
+    expect(mentionWrites()).toEqual([
+      ['scene-1', { mentionedEntityIds: ['plot-key', 'outside-picker', 'id-kara'] }],
+    ]);
+
+    fireEvent.click(getByRole('tab', { name: 'Connections' }));
+    fireEvent.click(getByRole('button', { name: 'Remove mention of Lost Key' }));
+    expect(onUpdate).toHaveBeenLastCalledWith('scene-1', { mentionedEntityIds: ['outside-picker', 'id-kara'] });
+    fireEvent.click(getByRole('tab', { name: 'Narrative' }));
+    expect(gmNotesField(container).value).toContain('@Kara');
+    fireEvent.change(readAloudField(container), { target: { value: 'A faded engraving on the door.' } });
+    expect(mentionWrites()).toHaveLength(2);
+
+    fireEvent.click(getByRole('tab', { name: 'Connections' }));
+    fireEvent.click(getByRole('button', { name: 'Remove mention of Kara' }));
+    fireEvent.click(getByRole('tab', { name: 'Narrative' }));
+    expect(gmNotesField(container).value).toContain('@Kara');
+    fireEvent.change(gmNotesField(container), { target: { value: 'Look for @Kara in the archive.' } });
+    expect(mentionWrites().at(-1)).toEqual(['scene-1', { mentionedEntityIds: ['outside-picker'] }]);
+  });
+
+  it('keeps references out of both suggestion panels and replaces only the roles the GM promotes', () => {
+    const onUpdate = createOnUpdateMock();
+    const { getByRole, queryByRole, queryByTitle } = renderEditableScene(onUpdate, {
+      gmNotes: 'A letter from Kara at Old Wharf.',
+      mentionedEntityIds: ['plot-key', 'id-kara', 'wharf'],
+    });
+    fireEvent.click(getByRole('tab', { name: 'Connections' }));
+    expect(queryByTitle(/Add NPC: Kara/)).toBeNull();
+    expect(queryByTitle(/Set location: Old Wharf/)).toBeNull();
+    expect(queryByRole('button', { name: /Link Suggestions/ })).toBeNull();
+
+    fireEvent.click(getByRole('checkbox', { name: 'Kara' }));
+    expect(onUpdate).toHaveBeenLastCalledWith('scene-1', { npcIds: ['id-kara'], mentionedEntityIds: ['plot-key', 'wharf'] });
+    fireEvent.change(getByRole('combobox'), { target: { value: 'wharf' } });
+    expect(onUpdate).toHaveBeenLastCalledWith('scene-1', { locationId: 'wharf', mentionedEntityIds: ['plot-key'] });
+    expect(queryByRole('button', { name: /Remove mention of (Kara|Old Wharf)/ })).toBeNull();
   });
 
   it('flushes a pending debounced edit on unmount instead of dropping it', async () => {

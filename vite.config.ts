@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { aiProxyPlugin } from './vite-plugin-ai-proxy';
 import { sheetReaderPlugin } from './vite-plugin-sheet-reader';
+import { picturesPlugin } from './vite-plugin-pictures';
 
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, '.', '');
@@ -16,6 +17,8 @@ export default defineConfig(({ mode }) => {
     if (env.REALMWEAVER_TIMEOUT_MS !== undefined) {
       process.env.REALMWEAVER_TIMEOUT_MS = env.REALMWEAVER_TIMEOUT_MS;
     }
+    // vite-plugin-pictures.ts reads this live too.
+    if (env.REALMWEAVER_PICTURES_DIR) process.env.REALMWEAVER_PICTURES_DIR = env.REALMWEAVER_PICTURES_DIR;
     // SECURITY: This dev server IS the production runtime (see CLAUDE.md) and
     // exposes /api/ai/generate, which shells out to the local Claude CLI with
     // client-supplied prompt/model/systemPrompt. Bind to localhost only by
@@ -37,6 +40,7 @@ export default defineConfig(({ mode }) => {
         tailwindcss(),
         aiProxyPlugin(),
         sheetReaderPlugin(),
+        picturesPlugin(),
       ],
       build: {
         rollupOptions: {

@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
@@ -29,6 +31,8 @@ export default defineConfig({
   ],
   webServer: {
     command: 'npm run dev',
+    // A picture a spec uploads never lands in the GM's own folder.
+    env: { REALMWEAVER_PICTURES_DIR: path.join(tmpdir(), 'realmweaver-e2e-pictures') },
     url: 'http://127.0.0.1:4200',
     reuseExistingServer: !process.env.CI,
     // CI runs with reuseExistingServer:false, so this always pays for a cold

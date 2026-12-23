@@ -7,6 +7,7 @@ import { twMerge } from 'tailwind-merge';
 import { campaignService } from '@/services/campaignService';
 import { parseFormula, rollDice } from '@/utils/diceUtils';
 import { QUICK_TABLES, tableDieSides, resolveTableEntry } from '@/data/randomTables';
+import { TOOL_BUTTON, TOOL_OPEN } from './panelStyles';
 
 /**
  * §4.9 — Quick Tables. A disclosure using the exact same toggle pattern as
@@ -57,7 +58,7 @@ export const QuickTablesPanel: React.FC = () => {
                 size="sm"
                 onClick={() => setExpanded((prev) => !prev)}
                 aria-expanded={expanded}
-                className={twMerge('w-full justify-start h-10 md:h-9', expanded && 'border-amber-300/40 bg-white/[0.1]')}
+        className={twMerge(TOOL_BUTTON, expanded && TOOL_OPEN)}
             >
                 <Icons.List className="w-4 h-4 mr-2 text-amber-300" aria-hidden="true" />
                 Quick Tables
@@ -72,7 +73,7 @@ export const QuickTablesPanel: React.FC = () => {
                                 key={table.title}
                                 type="button"
                                 onClick={() => handleRoll(table)}
-                                className="w-full min-h-10 md:min-h-9 flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded-lg border border-white/[0.07] bg-white/[0.025] hover:bg-white/[0.06] hover:border-white/[0.12] text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                className="w-full min-h-10 @min-[60rem]/runner:min-h-9 flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded-lg border border-white/[0.07] bg-white/[0.025] hover:bg-white/[0.06] hover:border-white/[0.12] text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
                             >
                                 <span className="text-slate-200 truncate">{table.title}</span>
                                 <span className="text-slate-400 font-mono flex-shrink-0">{table.dieType}</span>

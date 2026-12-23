@@ -4,7 +4,8 @@ import type { DmStyle } from '@/types/index';
 
 /**
  * Features that are hidden in guided mode (new DMs).
- * These are the advanced tools that can overwhelm beginners.
+ * These are the advanced tools that can overwhelm beginners. The Combat Tracker
+ * and Leads & Lore are not among them: a first fight and a first reveal need them.
  *
  * Only features that are actually consulted via `isFeatureVisible(...)`
  * somewhere in the app belong here — an entry for a feature nothing checks
@@ -18,8 +19,6 @@ import type { DmStyle } from '@/types/index';
 export const GUIDED_HIDDEN = new Set([
   'continuity-checker',
   'relationship-graph',
-  'secrets-tracker',
-  'combat-tracker',
   'keyboard-shortcuts',
 ]);
 

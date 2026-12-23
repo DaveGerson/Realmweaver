@@ -1,19 +1,25 @@
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 
 export interface ModalState {
   isCoachOpen: boolean;
   isWizardOpen: boolean;
+  /** The Evocation Wizard was opened to bring in the GM's own text. */
+  wizardTakesText: boolean;
   isWorldSimOpen: boolean;
   isFirstCampaignWizardOpen: boolean;
   isExportModalOpen: boolean;
   isContinuityCheckerOpen: boolean;
   isShortcutsHelpOpen: boolean;
   isCommandPaletteOpen: boolean;
+  /** The words the command palette opens with. */
+  paletteWords: string;
   isSidebarOpen: boolean;
 
   setIsCoachOpen: (v: boolean) => void;
   setIsWizardOpen: (v: boolean) => void;
+  /** Opens the Evocation Wizard where the GM's own text goes. */
+  bringInText: () => void;
   setIsWorldSimOpen: (v: boolean) => void;
   setIsFirstCampaignWizardOpen: (v: boolean) => void;
   setIsExportModalOpen: (v: boolean) => void;
@@ -27,6 +33,8 @@ export interface ModalState {
   toggleWorldSim: () => void;
   toggleSidebar: () => void;
   toggleCommandPalette: () => void;
+  /** Opens the command palette on these words, over a page with its drawer shut. */
+  searchEverything: (words: string) => void;
   toggleShortcutsHelp: () => void;
   toggleContinuityChecker: () => void;
 
@@ -42,19 +50,36 @@ export interface ModalState {
 export function useModalState(): ModalState {
   const [isCoachOpen, setIsCoachOpen] = useState(false);
   const [isWizardOpen, setIsWizardOpen] = useState(false);
+  const [wizardTakesText, setWizardTakesText] = useState(false);
   const [isWorldSimOpen, setIsWorldSimOpen] = useState(false);
   const [isFirstCampaignWizardOpen, setIsFirstCampaignWizardOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isContinuityCheckerOpen, setIsContinuityCheckerOpen] = useState(false);
   const [isShortcutsHelpOpen, setIsShortcutsHelpOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [paletteWords, setPaletteWords] = useState('');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   const toggleCoach = () => setIsCoachOpen(prev => !prev);
-  const toggleWizard = () => setIsWizardOpen(prev => !prev);
+  const toggleWizard = () => {
+    setWizardTakesText(false);
+    setIsWizardOpen(prev => !prev);
+  };
+  const bringInText = () => {
+    setWizardTakesText(true);
+    setIsWizardOpen(true);
+  };
   const toggleWorldSim = () => setIsWorldSimOpen(prev => !prev);
   const toggleSidebar = () => setIsSidebarOpen(prev => !prev);
-  const toggleCommandPalette = () => setIsCommandPaletteOpen(prev => !prev);
+  const toggleCommandPalette = () => {
+    setPaletteWords('');
+    setIsCommandPaletteOpen(prev => !prev);
+  };
+  const searchEverything = useCallback((words: string) => {
+    setIsSidebarOpen(false);
+    setPaletteWords(words);
+    setIsCommandPaletteOpen(true);
+  }, []);
   const toggleShortcutsHelp = () => setIsShortcutsHelpOpen(prev => !prev);
   const toggleContinuityChecker = () => setIsContinuityCheckerOpen(prev => !prev);
 
@@ -71,16 +96,19 @@ export function useModalState(): ModalState {
   return {
     isCoachOpen,
     isWizardOpen,
+    wizardTakesText,
     isWorldSimOpen,
     isFirstCampaignWizardOpen,
     isExportModalOpen,
     isContinuityCheckerOpen,
     isShortcutsHelpOpen,
     isCommandPaletteOpen,
+    paletteWords,
     isSidebarOpen,
 
     setIsCoachOpen,
     setIsWizardOpen,
+    bringInText,
     setIsWorldSimOpen,
     setIsFirstCampaignWizardOpen,
     setIsExportModalOpen,
@@ -94,6 +122,7 @@ export function useModalState(): ModalState {
     toggleWorldSim,
     toggleSidebar,
     toggleCommandPalette,
+    searchEverything,
     toggleShortcutsHelp,
     toggleContinuityChecker,
 

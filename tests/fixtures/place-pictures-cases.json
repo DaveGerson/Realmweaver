@@ -1,0 +1,208 @@
+{
+  "cases": [
+    {
+      "name": "a view and two maps, in the place's order",
+      "pictures": [
+        {
+          "id": "p1",
+          "kind": "zone-map",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000001.webp",
+          "caption": " The ground floor "
+        },
+        {
+          "id": "p2",
+          "kind": "view",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000002.webp"
+        },
+        {
+          "id": "p3",
+          "kind": "region-map",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000003.webp",
+          "caption": ""
+        }
+      ],
+      "read": [
+        {
+          "id": "p1",
+          "kind": "zone-map",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000001.webp",
+          "caption": "The ground floor"
+        },
+        {
+          "id": "p2",
+          "kind": "view",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000002.webp"
+        },
+        {
+          "id": "p3",
+          "kind": "region-map",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000003.webp"
+        }
+      ]
+    },
+    {
+      "name": "a map with its pins, and one whose pins are none",
+      "pictures": [
+        {
+          "id": "p1",
+          "kind": "region-map",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000004.webp",
+          "pins": [
+            {
+              "id": "a",
+              "label": "Saltmarsh",
+              "x": 10,
+              "y": 20
+            },
+            null
+          ]
+        },
+        {
+          "id": "p2",
+          "kind": "view",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000002.webp",
+          "pins": [
+            {
+              "id": "b",
+              "label": "No spot"
+            }
+          ]
+        }
+      ],
+      "read": [
+        {
+          "id": "p1",
+          "kind": "region-map",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000004.webp",
+          "pins": [
+            {
+              "id": "a",
+              "label": "Saltmarsh",
+              "x": 10,
+              "y": 20,
+              "playersMaySee": false
+            }
+          ]
+        },
+        {
+          "id": "p2",
+          "kind": "view",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000002.webp"
+        }
+      ]
+    },
+    {
+      "name": "one id twice is the first row",
+      "pictures": [
+        {
+          "id": "p1",
+          "kind": "view",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000005.webp"
+        },
+        {
+          "id": "p1",
+          "kind": "zone-map",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000006.webp"
+        }
+      ],
+      "read": [
+        {
+          "id": "p1",
+          "kind": "view",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000005.webp"
+        }
+      ]
+    },
+    {
+      "name": "a kind from a later version, or none, is a view",
+      "pictures": [
+        {
+          "id": "p1",
+          "kind": "star-chart",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000005.webp"
+        },
+        {
+          "id": "p2",
+          "kind": 7,
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000006.webp",
+          "caption": 7
+        }
+      ],
+      "read": [
+        {
+          "id": "p1",
+          "kind": "view",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000005.webp"
+        },
+        {
+          "id": "p2",
+          "kind": "view",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000006.webp"
+        }
+      ]
+    },
+    {
+      "name": "no link to a picture in this app",
+      "pictures": [
+        {
+          "id": "p1",
+          "kind": "view",
+          "url": "https://example.org/keep.png"
+        },
+        {
+          "id": "p2",
+          "kind": "view",
+          "url": "data:text/html;base64,AAAA"
+        },
+        {
+          "id": "p3",
+          "kind": "view",
+          "url": "/api/world/../secret"
+        },
+        {
+          "id": "p4",
+          "kind": "view"
+        },
+        {
+          "id": "p5",
+          "kind": "view",
+          "url": [
+            "/api/pictures/0000000000000000000000000000000000000000000000000000000000000005.webp"
+          ]
+        }
+      ],
+      "read": []
+    },
+    {
+      "name": "rows that are not pictures",
+      "pictures": [
+        null,
+        "a.webp",
+        7,
+        [],
+        {},
+        {
+          "kind": "view",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000005.webp"
+        },
+        {
+          "id": " ",
+          "url": "/api/pictures/0000000000000000000000000000000000000000000000000000000000000005.webp"
+        }
+      ],
+      "read": []
+    },
+    {
+      "name": "not a list",
+      "pictures": {
+        "p1": "a.webp"
+      },
+      "read": []
+    },
+    {
+      "name": "none",
+      "pictures": null,
+      "read": []
+    }
+  ]
+}

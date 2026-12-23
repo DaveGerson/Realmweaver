@@ -1,5 +1,5 @@
 
-import type { NPC, Location, Faction, RollableTable, Item, Scene, Adventure, Article, PointOfInterest, PlayerCharacter, RealmChatResponse, ChatMessage, DraftEntity, ModelTier, LegacyRealmChatTier, Campaign, Note, SessionLog, StatBlock5e, TacticsBrief } from '../types/index';
+import type { NPC, Location, Faction, RollableTable, Item, Scene, Article, PointOfInterest, PlayerCharacter, RealmChatResponse, ChatMessage, DraftEntity, ModelTier, LegacyRealmChatTier, Campaign, Note, SessionLog, StatBlock5e, TacticsBrief } from '../types/index';
 import type { BatchAddData, AdventureForBatchAdd, SceneType, SceneStatus } from '../types/index';
 import type { WorldEvent } from './ai/worldSimulation';
 import type { AudioTranscriptionConfig, AudioTranscriptionSession } from './ai/audioTranscription';
@@ -9,7 +9,6 @@ import * as aiRealmWeaver from './ai/realmWeaver';
 // GM keeps a card, so it is not a `types/` entity; re-exported here so
 // components never reach into `services/ai/*` (CLAUDE.md).
 import type { SecretDraft, FillItemMechanicsInput, FillItemMechanicsResult } from './ai/realmWeaver';
-export type { SecretDraft, FillItemMechanicsResult } from './ai/realmWeaver';
 import * as aiStatBlocks from './ai/statBlocks';
 import type { StatBlockSubject } from './ai/statBlocks';
 import * as aiNotesCopilot from './ai/notesCopilot';
@@ -19,6 +18,10 @@ export type {
   CampaignNotesDigestResult,
   CampaignNotesDigestScope,
 } from './ai/notesCopilot';
+export type { SecretDraft, FillItemMechanicsInput, FillItemMechanicsResult } from './ai/realmWeaver';
+import * as aiZoneDrafts from './ai/zoneDrafts';
+import type { ZoneDraft } from './ai/zoneDrafts';
+export type { ZoneDraft } from './ai/zoneDrafts';
 import * as aiDmCoach from './ai/dmCoach';
 // P2 (Callback Machine): callers assemble the request shape, so the facade
 // re-exports it rather than making them reach into `services/ai/*`.
@@ -124,6 +127,22 @@ export const generateLocationAspects = (
         return mockService.generateLocationAspects(location, campaignContext, signal);
     }
     return aiRealmWeaver.generateLocationAspects(location, campaignContext, signal);
+};
+
+/**
+ * "Draft zones": up to six zones of a place, drafted from what its record already says. The GM types no prompt, and
+ * nothing is saved until they keep one.
+ */
+export const generateZoneDrafts = (
+  place: Location,
+  isMockMode: boolean = false,
+  campaignContext?: string,
+  signal?: AbortSignal,
+): Promise<ZoneDraft[]> => {
+  if (isMockMode) {
+    return mockService.generateZoneDrafts(place, campaignContext, signal);
+  }
+  return aiZoneDrafts.generateZoneDrafts(place, campaignContext, signal);
 };
 
 export const generateArticle = (prompt: string, isMockMode: boolean = false, campaignContext?: string, signal?: AbortSignal): Promise<Omit<Article, 'id' | 'parentArticleId' | 'subArticleIds'>> => {

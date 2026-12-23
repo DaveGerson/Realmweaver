@@ -42,6 +42,8 @@ interface ArticleDashboardProps {
   factions?: Faction[];
   onArticleCreated: (data: Omit<Article, 'id'>) => void;
   onSelectArticle: (id: string) => void;
+  /** Opens where books and articles are attached. */
+  onOpenSources?: () => void;
   isMockMode: boolean;
   isOfficialSetting?: boolean;
   campaignContext?: string;
@@ -56,7 +58,7 @@ export const ArticleDashboard: React.FC<ArticleDashboardProps> = ({ articles, np
 
   const { filteredEntities: filteredNormalized, searchTerm, setSearchTerm } = useEntitySearch(
     normalizedArticles,
-    ['name', 'content', 'category'],
+    ['name', 'aliases', 'content', 'category'],
   );
 
   // Re-associate back to originals by id for type safety

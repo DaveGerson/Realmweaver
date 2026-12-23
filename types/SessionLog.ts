@@ -65,8 +65,11 @@ export interface SessionLogEntry {
   type?: SessionLogEntryType;
   /** On a `discovery` entry: the title as the party learned it. `content` can be edited; this is the record. */
   partyLearnedTitle?: string;
-  /** On a `scene-transition` entry: what happened. Editing `content` cannot change who entered or left. */
-  stageEvent?: 'enter' | 'leave' | 'move' | 'other';
+  /**
+   * A scene transition's original action. Editing its prose cannot change who entered or left.
+   * `scene`: a prepared scene went live, tagged with the place the party was at in it.
+   */
+  stageEvent?: 'enter' | 'leave' | 'move' | 'scene' | 'other';
   tags?: string[];      // User-applied category tags like "Combat", "Decision", "Loot"
   isImportant?: boolean; // Starred/flagged entries
 }
@@ -115,6 +118,8 @@ export interface SessionLog {
   recap: string;
   notableEvents: string;
   looseEnds: string;
+  /** The promises the GM let go of when ending this session, in the words they stood in. They are closed, and never come back by themselves. */
+  looseEndsLetGo?: string[];
   playerRecap?: string;
 
   // Episode identity, written by an AI-run session. This app carries it and does not write it.

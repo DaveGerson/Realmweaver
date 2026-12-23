@@ -125,7 +125,10 @@ beforeEach(() => {
   ]);
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear(); // the wizard remembers Lazy prep here
+});
 
 // ── 0. one request per press ──────────────────────────────────────────────────
 

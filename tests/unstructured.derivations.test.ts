@@ -223,6 +223,45 @@ describe('countPcSpotlightInSession', () => {
     expect(counts.get('pc-will')).toBe(0);
     expect(counts.get('pc-unique')).toBe(1);
   });
+
+  it('gives nobody a moment for being named in how a fight stood', () => {
+    const campaign = makeCampaign({ playerCharacters: [pc('pc-1', 'Tamsin Vale'), pc('pc-2', 'Brannik')] });
+    const ended = { ...note('n1', 'How the fight stood: Tamsin Vale 4 of 13, Brannik down.'), type: 'combat' as const };
+    const counts = countPcSpotlightInSession(campaign, session({ id: 's1', structuredNotes: [ended, note('n2', 'Brannik begs.')] }));
+    expect([counts.get('pc-1'), counts.get('pc-2')]).toEqual([0, 1]);
+  });
+
+  describe('by the player\'s name', () => {
+    const haggled = 'Sam haggled the debt down by half.';
+    const counted = (pcs: PlayerCharacter[], ...lines: string[]) => Object.fromEntries(countPcSpotlightInSession(
+      makeCampaign({ playerCharacters: pcs }),
+      session({ id: 's1', structuredNotes: lines.map((line, at) => note(`n${at}`, line)) }),
+    ));
+
+    it('counts a line about the player for the character they play, whole name or first name', () => {
+      expect(counted([pc('tamsin', 'Tamsin Vale', 'Sam Okoro'), pc('brannik', 'Brannik', 'Ada')], haggled, 'Sam Okoro bows out.'))
+        .toEqual({ tamsin: 2, brannik: 0 });
+    });
+
+    it('gives a name a character bears to that character, never to a player who shares it', () => {
+      expect(counted([pc('tamsin', 'Tamsin Vale', 'Sam'), pc('sam', 'Sam Reed', 'Ada')], haggled)).toEqual({ tamsin: 0, sam: 1 });
+      expect(counted([pc('tamsin', 'Tamsin Vale', 'Sam Okoro'), pc('sam', 'Sam', 'Ada')], haggled)).toEqual({ tamsin: 0, sam: 1 });
+    });
+
+    it('does not guess which of a player\'s two characters it was', () => {
+      expect(counted([pc('tamsin', 'Tamsin Vale', 'Sam'), pc('brannik', 'Brannik', 'Sam')], haggled, 'Brannik swears.'))
+        .toEqual({ tamsin: 0, brannik: 1 });
+    });
+
+    it('counts a line once when it names both', () => {
+      expect(counted([pc('tamsin', 'Tamsin Vale', 'Sam')], 'Sam has Tamsin pick the lock; Tamsin Vale grins.')).toEqual({ tamsin: 1 });
+    });
+
+    it('counts for a character who has no name yet', () => {
+      expect(counted([pc('new', '', 'Sam')], haggled)).toEqual({ new: 1 });
+      expect(counted([pc('tamsin', 'Tamsin Vale', 'Sam'), pc('new', '', 'Sam')], haggled)).toEqual({ tamsin: 0, new: 0 });
+    });
+  });
 });
 
 describe('derivePcSpotlight', () => {

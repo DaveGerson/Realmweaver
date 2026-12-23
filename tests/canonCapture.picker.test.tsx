@@ -57,7 +57,7 @@ describe('CanonCapturePicker', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave).toHaveBeenCalledWith('location', 'The Rusty Anchor Inn');
+    expect(onSave).toHaveBeenCalledWith('location', 'The Rusty Anchor Inn', false);
   });
 
   it('disables Save and calls neither callback when the name is blank', () => {
@@ -90,7 +90,7 @@ describe('CanonCapturePicker', () => {
 
     const nameInput = screen.getByLabelText('Canon entity name');
     fireEvent.keyDown(nameInput, { key: 'Enter' });
-    expect(onSave).toHaveBeenCalledWith('item', 'Borin');
+    expect(onSave).toHaveBeenCalledWith('item', 'Borin', false);
 
     fireEvent.keyDown(nameInput, { key: 'Escape' });
     expect(onCancel).toHaveBeenCalledTimes(1);

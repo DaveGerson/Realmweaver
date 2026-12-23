@@ -14,6 +14,9 @@
 export const fieldLabelClasses =
   'block text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400';
 
+/** The caption beside or over a value that is read, or typed over in place: "HP" in the tracker, a fight's "At stake". */
+export const captionClasses = 'text-[11px] font-semibold uppercase tracking-wider text-slate-400';
+
 export const quietChipClasses =
   'inline-flex min-h-10 items-center rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-left text-xs leading-snug ' +
   'text-slate-300 transition-colors hover:border-amber-300/40 hover:text-amber-100 ' +

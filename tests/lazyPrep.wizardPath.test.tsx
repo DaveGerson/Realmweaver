@@ -190,7 +190,10 @@ beforeEach(() => {
     h.goLive.mockClear();
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear(); // the wizard remembers Lazy prep here
+});
 
 // ── 1. The toggle ─────────────────────────────────────────────────────────────
 

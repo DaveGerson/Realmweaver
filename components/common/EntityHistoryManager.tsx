@@ -7,6 +7,7 @@ import { inputBaseClasses } from './Textarea';
 import { fieldLabelClasses } from './fieldStyles';
 import { produce } from 'immer';
 import { newId } from '../../utils/newId';
+import { sessionDateWords } from '../../utils/sessionDates';
 
 interface EntityHistoryManagerProps {
     subjectId: string;
@@ -277,7 +278,7 @@ export const EntityHistoryManager: React.FC<EntityHistoryManagerProps> = ({ subj
                                 </div>
                             </div>
                             <p className="text-slate-300 mt-0.5 break-words">{event.summary}</p>
-                            {event.date && <p className="text-xs tabular-nums text-slate-500 mt-1">{new Date(event.date).toLocaleDateString()}</p>}
+              {event.date && <p className="text-xs tabular-nums text-slate-500 mt-1">{sessionDateWords(event.date) ?? event.date}</p>}
                         </div>
                     </div>
                 ))}

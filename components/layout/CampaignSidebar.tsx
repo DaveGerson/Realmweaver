@@ -1,6 +1,6 @@
 
 import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useId } from 'react';
-import type { Campaign, Article } from '../../types/index';
+import type { Campaign } from '../../types/index';
 import { Icons, SceneIcon } from '../common/Icons';
 import type { EditorView, GeneratorType } from '../../types/index';
 import type { RecentItem, CommandPaletteEntityType } from '../common/CommandPalette';
@@ -8,11 +8,12 @@ import { twMerge } from 'tailwind-merge';
 import { isFeatureVisible } from '../../utils/dmStyleUtils';
 import { CampaignCrest } from '../common/CampaignCrest';
 import { DmStylePanel } from '../common/DmStylePanel';
-import { ENTITY_TYPE_CONFIG } from '../../utils/entityUtils';
 import { SidebarSearch } from './sidebar/SidebarSearch';
 import { ArticleTreeItem } from './sidebar/ArticleTreeItem';
 import { PinnedEntities } from './sidebar/PinnedEntities';
 import { RecentItems } from './sidebar/RecentItems';
+import { findLiveSession } from '../../utils/preparedSessions';
+import { answersTo } from '../../utils/recordLabels';
 import { useUiStyle } from '../../utils/uiStyle';
 
 type SelectedIds = {
@@ -45,6 +46,8 @@ interface CampaignSidebarProps {
     onSetDmStyle?: (style: import('../../types/index').DmStyle) => void;
     onSetFeatureOverride?: (feature: string, visible: boolean) => void;
     onClearFeatureOverride?: (feature: string) => void;
+  /** Looks for these words in the whole document, for a GM whose words are in no name. */
+  onSearchAll?: (words: string) => void;
     expandAllSections?: boolean;
 }
 
@@ -93,6 +96,7 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
     onSetDmStyle,
     onSetFeatureOverride,
     onClearFeatureOverride,
+  onSearchAll,
     expandAllSections,
 }) => {
     const navId = useId();
@@ -146,10 +150,10 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
         }
     }, [expandAllSections]);
 
-    const matchesFilter = useCallback((name: string) => {
-        if (!debouncedFilter) return true;
-        return name.toLowerCase().includes(debouncedFilter);
-    }, [debouncedFilter]);
+  const matchesFilter = useCallback(
+    (name: string, aliases?: string[]) => answersTo({ name, aliases }, debouncedFilter),
+    [debouncedFilter],
+  );
 
     /** What is selected in a view's list, which opens that list while the view is active. */
     const selectedIn = (view: EditorView): string | null => {
@@ -239,7 +243,7 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
         icon: keyof typeof Icons,
         view: 'npcs' | 'locations' | 'factions' | 'items',
         generatorType: 'npc' | 'location' | 'faction' | 'item',
-        items: { id: string, name: string }[],
+    items: { id: string, name: string, aliases?: string[] }[],
         selectedId: string | null
     }[] = useMemo(() => [
         { label: "NPCs", addLabel: "New NPC", icon: 'NPCs', view: 'npcs', generatorType: 'npc', items: campaign.npcs, selectedId: selectedIds.npc },
@@ -329,14 +333,14 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
     );
     const filteredTopLevelArticles = useMemo(
         () => debouncedFilter
-            ? campaign.articles.filter(a => matchesFilter(a.title))
+      ? campaign.articles.filter(a => matchesFilter(a.title, a.aliases))
             : topLevelArticles,
         [debouncedFilter, campaign.articles, topLevelArticles, matchesFilter]
     );
     const filteredEntityGroups = useMemo(
         () => entityGroups.map(group => ({
             ...group,
-            items: group.items.filter(item => matchesFilter(item.name)),
+      items: group.items.filter(item => matchesFilter(item.name, item.aliases)),
         })),
         [entityGroups, matchesFilter]
     );
@@ -346,9 +350,7 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
     const hasStoryItems = !debouncedFilter || filteredPlots.length > 0 || filteredAdventures.length > 0;
     const hasWorldPlanningItems = !debouncedFilter || filteredTopLevelArticles.length > 0 || filteredEntityGroups.some(g => g.items.length > 0) || filteredNotes.length > 0;
 
-    const activeSession = campaign.activeSessionId
-        ? campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId)
-        : campaign.sessionLogs?.find(s => s.status === 'active');
+  const activeSession = findLiveSession(campaign);
 
     return (
         <aside
@@ -856,9 +858,15 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
                 )}
 
                 {debouncedFilter && !hasTableItems && !hasStoryItems && !hasWorldPlanningItems && (
-                    <p className="px-2.5 py-6 text-center text-sm italic text-slate-400">
-                        Nothing in this campaign matches “{debouncedFilter}”.
-                    </p>
+          <div className="pt-6">
+            <p className="px-2.5 pb-2 text-center text-sm italic text-slate-400">No names match “{debouncedFilter}”.</p>
+            {onSearchAll && (
+              <button type="button" onClick={() => onSearchAll(debouncedFilter)} className={twMerge(ITEM, itemIdle)}>
+                <Icons.Search className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+                <span className="min-w-0 break-words text-left">Search everything for “{debouncedFilter}”</span>
+              </button>
+            )}
+          </div>
                 )}
             </nav>
         </aside>

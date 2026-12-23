@@ -81,7 +81,7 @@ describe('the Stage says what happened in data, not only in words', () => {
     service.addNpcToStage(id);
     service.removeNpcFromStage(id);
     expect(campaign().sessionLogs[0].structuredNotes.filter(e => e.type === 'scene-transition').map(e => [e.stageEvent, e.taggedEntityIds])).toEqual([
-      ['move', [place]], ['enter', [id]], ['leave', [id]],
+      ['other', []], ['move', [place]], ['enter', [id]], ['leave', [id]],
     ]);
   });
 });

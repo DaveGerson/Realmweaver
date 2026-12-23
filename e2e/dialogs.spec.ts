@@ -8,7 +8,7 @@
  *   It uses DialogShell and shows JSON/Obsidian export options.
  * - EvocationWizard is opened from the header via onToggleWizard. The trigger
  *   button has aria-label matching "evocation" or is labeled "Evocation".
- *   It shows mode tabs: Simple, Detailed, Ingest, Chat.
+ *   It shows mode tabs: Simple, Detailed, Your text, Chat.
  * - WorldSimulationWizard is opened from the header via onToggleWorldSim.
  *   The trigger button has an aria-label containing "world simulation" or
  *   "simulate". It shows a setup step with time span selection.
@@ -60,14 +60,11 @@ test.describe('Dialogs and Wizards', () => {
       await expect(exportMenuItem).toBeVisible({ timeout: 3000 });
       await exportMenuItem.click();
 
-      // The ExportModal should open (rendered in DialogShell)
-      // Look for the JSON export button or the modal heading
-      await expect(
-        page.getByText(/export/i).first()
-      ).toBeVisible({ timeout: 5000 });
+      // The dialog loads when it is first opened, which takes longer on a busy machine.
+      await expect(page.getByRole('dialog', { name: 'Export Campaign' })).toBeVisible({ timeout: 15000 });
 
       // Verify JSON export button exists
-      const jsonBtn = page.getByRole('button', { name: /json/i });
+      const jsonBtn = page.getByRole('button', { name: /^JSON file/ });
       await expect(jsonBtn).toBeVisible({ timeout: 3000 });
 
       await page.screenshot({ path: 'e2e/screenshots/export-modal-open.png' });
@@ -93,7 +90,7 @@ test.describe('Dialogs and Wizards', () => {
       await clickHeaderTool(page, /evocation wizard/i, 'Evocation Wizard');
 
       // The wizard should open as a dialog with mode tabs
-      // Look for the four mode buttons: Simple, Detailed, Ingest, Chat
+      // Look for the four mode buttons: Simple, Detailed, Your text, Chat
       await expect(
         page.getByRole('button', { name: 'Simple', exact: true })
       ).toBeVisible({ timeout: 5000 });
@@ -103,7 +100,7 @@ test.describe('Dialogs and Wizards', () => {
       ).toBeVisible({ timeout: 3000 });
 
       await expect(
-        page.getByRole('button', { name: 'Ingest', exact: true })
+        page.getByRole('button', { name: 'Your text', exact: true })
       ).toBeVisible({ timeout: 3000 });
 
       await expect(

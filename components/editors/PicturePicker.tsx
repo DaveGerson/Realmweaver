@@ -3,6 +3,7 @@ import React, { useRef, useState } from 'react';
 import { Button } from '@/components/common/Button';
 import { CharacterPortraitAvatar } from '@/components/common/CharacterPortraitAvatar';
 import { Icons } from '@/components/common/Icons';
+import { campaignService } from '@/services/campaignService';
 import { portraitFromFile } from '@/utils/portraitUrl';
 
 interface PicturePickerProps {
@@ -20,8 +21,11 @@ export function PicturePicker({ name, noun, url, onChange }: PicturePickerProps)
 
   const choose = async (file: File) => {
     setError('');
+    const campaignId = campaignService.getState().activeCampaignId;
     try {
-      onChange(await portraitFromFile(file));
+      const picture = await portraitFromFile(file);
+      // Another table's copy of this campaign can hold a record with the same id.
+      if (campaignService.getState().activeCampaignId === campaignId) onChange(picture);
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'This picture could not be used.');
     }

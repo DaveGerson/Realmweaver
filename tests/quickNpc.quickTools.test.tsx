@@ -6,14 +6,13 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, screen, fireEvent, act } from '@testing-library/react';
-import type { Campaign, Scene, Adventure, NPC } from '../types/index';
+import type { Campaign, NPC } from '../types/index';
 import { holdEnter, pressEnter } from './helpers/enterKey';
 
 const h = vi.hoisted(() => ({
   generateNpc: vi.fn(),
   createNpc: vi.fn((_data: Record<string, unknown>) => 'npc-new-1'),
-  updateScene: vi.fn(),
-  addAutoEvent: vi.fn(() => true),
+  bringIntoScene: vi.fn(),
 }));
 
 vi.mock('@/services/aiService', () => ({
@@ -23,8 +22,7 @@ vi.mock('@/services/aiService', () => ({
 vi.mock('@/services/campaignService', () => ({
   campaignService: {
     createNpc: h.createNpc,
-    updateScene: h.updateScene,
-    addAutoEvent: h.addAutoEvent,
+    bringIntoScene: h.bringIntoScene,
   },
 }));
 
@@ -58,8 +56,6 @@ const SECOND_NPC_DRAFT: Omit<NPC, 'id' | 'factionId'> = {
   history: [],
 };
 
-const ACTIVE_SCENE = { id: 'scene-1', title: 'The Tollhouse', npcIds: ['npc-existing'] } as unknown as Scene;
-const ADVENTURE = { id: 'adv-1', title: 'Salt & Ruin' } as unknown as Adventure;
 const CAMPAIGN = { id: 'camp-1', title: 'Ashfall', setting: 'A dying empire' } as unknown as Campaign;
 
 function deferred<T>() {
@@ -72,18 +68,14 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function renderGenerator(onNpcSaved = vi.fn(), onNpcCreated = vi.fn()) {
+function renderGenerator(onNpcSaved = vi.fn()) {
   return {
     onNpcSaved,
-    onNpcCreated,
     ...render(
       <QuickNpcGenerator
         campaign={CAMPAIGN}
-        activeScene={ACTIVE_SCENE}
-        adventure={ADVENTURE}
         isMockMode
         onNpcSaved={onNpcSaved}
-        onNpcCreated={onNpcCreated}
       />,
     ),
   };
@@ -97,7 +89,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.generateNpc.mockReset();
   h.createNpc.mockReturnValue('npc-new-1');
-  h.addAutoEvent.mockReturnValue(true);
 });
 
 afterEach(() => {
@@ -194,7 +185,7 @@ describe('QuickNpcGenerator cancel and request lifecycle', () => {
     expect(generateButton().disabled).toBe(false);
   });
 
-  it('cancels Regenerate from a preview, ignores a late resolve, and stays reusable', async () => {
+  it('cancels Regenerate from a preview, keeps the draft, ignores a late resolve, and stays reusable', async () => {
     const first = deferred<Omit<NPC, 'id' | 'factionId'>>();
     const regen = deferred<Omit<NPC, 'id' | 'factionId'>>();
     const third = deferred<Omit<NPC, 'id' | 'factionId'>>();
@@ -216,9 +207,8 @@ describe('QuickNpcGenerator cancel and request lifecycle', () => {
 
     fireEvent.click(cancelButton());
     expect(regenSignal.aborted).toBe(true);
-    expect(promptInput().value).toBe('A wary ferryman');
     expect(generateButton().disabled).toBe(false);
-    expect(screen.queryByText('Maren Flint')).toBeNull();
+    expect(screen.getByText('Maren Flint')).toBeTruthy();
     expect(h.createNpc).not.toHaveBeenCalled();
 
     await act(async () => {

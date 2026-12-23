@@ -1,7 +1,7 @@
 import React, { useMemo, useSyncExternalStore } from 'react';
 import type { Campaign, ItemHolderKind } from '../../../types/index';
 import { campaignService } from '../../../services/campaignService';
-import { Icons } from '../../common/Icons';
+import { GmOnlyChip } from '../../common/GmOnlyChip';
 import { inputBaseClasses } from '../../common/Textarea';
 import { fieldLabelClasses } from '../../common/fieldStyles';
 
@@ -94,10 +94,7 @@ export const ItemHolderPicker: React.FC<ItemHolderPickerProps> = ({
     <div>
       <label htmlFor={id} className={`${fieldLabelClasses} mb-1.5 flex items-center gap-1.5`}>
         <span>Starting Holder / Location</span>
-        <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-slate-900/70 px-1.5 py-0.5 text-[10px] font-normal tracking-normal normal-case text-slate-400">
-          <Icons.Lock className="h-2.5 w-2.5" aria-hidden="true" />
-          GM only
-        </span>
+        <GmOnlyChip />
       </label>
       <select
         id={id}

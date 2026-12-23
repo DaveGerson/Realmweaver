@@ -75,3 +75,23 @@ test("a place's page: a way on is added where it is read", async ({ page }) => {
   await expectNoSidewaysScroll(page);
   await expectFingerTargets(place);
 });
+
+test("a place's picture is kept on this computer and is still there after a reload", async ({ page }) => {
+  const campaign = await openSaltmere(page, 'locations');
+  await visit(page, `locations/${campaign.locations.find((place) => place.name === 'The Old Lighthouse')!.id}`);
+  const pictures = page.getByRole('region', { name: 'Pictures and maps' });
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 400;
+    canvas.getContext('2d')!.fillRect(0, 0, 640, 400);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('input[type="file"][aria-label="Add a picture or map: picture file"]')
+    .setInputFiles({ name: 'map.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  const shown = pictures.locator('img').first();
+  await expect(shown).toHaveAttribute('src', /^\/api\/pictures\/[0-9a-f]{64}\.webp$/, { timeout: 15000 });
+  await page.waitForTimeout(2500); // the autosave waits 2s
+  await page.reload();
+  await expect(shown).toHaveJSProperty('naturalWidth', 640, { timeout: 15000 });
+});

@@ -9,6 +9,7 @@ import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
 import { campaignService } from '../../services/campaignService';
 import { useAiRequest } from '../../hooks/useAiRequest';
+import { keepAsNote } from './keepAsNote';
 import { requestErrorText } from './requestErrorText';
 import { twMerge } from 'tailwind-merge';
 import { DialogShell } from '../common/DialogShell';
@@ -129,8 +130,8 @@ function BeforeHeading({ campaign, update }: { campaign: Campaign; update: World
 // suggestedUpdates against the writable-field allowlist, re-validate here
 // at the write site so a model-chosen structural field (id, relationships,
 // factionId, ...) can never be written via Object.assign-based updaters.
-// Count only values that changed in the active campaign store. A proposal is
-// not persisted as an event, and a zero-edit proposal is not an applied event.
+// Count only values that changed in the active campaign store: a proposal
+// without an edit changes no text.
 function applyWorldEventsToCampaign(campaign: Campaign, events: WorldEvent[]): { fields: number; entities: number } {
   const attemptedFields = new Map<string, { entityType: string; entityId: string; field: string; originalValue: unknown }>();
 
@@ -199,6 +200,24 @@ function applyWorldEventsToCampaign(campaign: Campaign, events: WorldEvent[]): {
   return { fields, entities: changedEntities.size };
 }
 
+/** What happened while the party was away, as the text of one Campaign Note. */
+const awayNote = (events: WorldEvent[]): string =>
+  events.map(({ title, description }) => `${title}\n${description}`).join('\n\n');
+
+/** What applying saved: the text changes, and the title of the note that holds what happened (null if there is none). */
+interface SavedChanges {
+  fields: number;
+  entities: number;
+  noteTitle: string | null;
+}
+
+/** Writes the approved events into the campaign they were made for: their text changes, and one Campaign Note. */
+function saveApproved(campaign: Campaign, approved: WorldEvent[], timePassed: string): SavedChanges {
+  const { fields, entities } = applyWorldEventsToCampaign(campaign, approved);
+  const title = `While the party was away: ${timePassed.toLowerCase()}`;
+  return { fields, entities, noteTitle: keepAsNote(campaign.id, title, awayNote(approved)) ? title : null };
+}
+
 /** The request for what happens in `days`; its signal lets Cancel stop the model call. */
 function askForEvents(campaign: Campaign, days: number, isMockMode: boolean) {
   return (signal: AbortSignal) => generateWorldEvents(campaign, days, isMockMode, undefined, signal);
@@ -218,8 +237,7 @@ export const WorldSimulationWizard: React.FC<WorldSimulationWizardProps> = ({
   const error = requestErrorText(simRequest.error, 'An unknown error occurred.');
   // Count the actual field values changed in the store, not approved narrative
   // proposals whose updates may be invalid, missing or already current.
-  const [savedFieldCount, setSavedFieldCount] = useState(0);
-  const [savedEntityCount, setSavedEntityCount] = useState(0);
+  const [saved, setSaved] = useState<SavedChanges>({ fields: 0, entities: 0, noteTitle: null });
   // The approved proposals are handed to the parent once the
   // DM acknowledges the 'applied' confirmation via the Done button.
   const [approvedEvents, setApprovedEvents] = useState<WorldEvent[]>([]);
@@ -285,9 +303,7 @@ export const WorldSimulationWizard: React.FC<WorldSimulationWizardProps> = ({
 
   const handleApply = () => {
     const approved = events.filter(e => approvedIds.has(e.id));
-    const saved = applyWorldEventsToCampaign(campaign, approved);
-    setSavedFieldCount(saved.fields);
-    setSavedEntityCount(saved.entities);
+    setSaved(saveApproved(campaign, approved, selectedLabel));
     setApprovedEvents(approved);
     acknowledgedRef.current = false;
     // Show the 'applied' confirmation first — onApplyEvents (which the
@@ -354,7 +370,7 @@ export const WorldSimulationWizard: React.FC<WorldSimulationWizardProps> = ({
                   Explore how the world might change while the players are away. The AI proposes edits to campaign text based on your factions, NPCs, and unresolved plots.
                 </p>
                 <p className="mt-2 text-xs leading-relaxed text-slate-400">
-                  Applying saves approved text edits to campaign entries. It does not save these event narratives or advance a campaign clock.
+                  The changes you approve are saved, and what happened is kept as one Campaign Note. The campaign’s date does not move.
                 </p>
                 {campaign.factions.length === 0 && campaign.npcs.length === 0 && (
                   <p className="mt-3 rounded-xl border border-amber-300/25 bg-amber-400/[0.06] px-3.5 py-2.5 text-xs leading-relaxed text-amber-100/90">
@@ -421,7 +437,7 @@ export const WorldSimulationWizard: React.FC<WorldSimulationWizardProps> = ({
           {step === 'review' && (
             <div className="space-y-4">
               <p className="text-sm leading-relaxed text-slate-400">
-                Review each narrative proposal and its suggested text edits. Approving a proposal allows its valid edits to be saved; the narrative itself is not kept as a history.
+                Read each event and the changes it suggests. Only what you approve is saved.
               </p>
 
               {events.length === 0 && (
@@ -429,6 +445,8 @@ export const WorldSimulationWizard: React.FC<WorldSimulationWizardProps> = ({
                   The AI returned no proposals. Add goals for factions or NPCs, then generate proposals again.
                 </p>
               )}
+
+              <ApproveAll events={events} approved={approvedCount} onChange={setApprovedIds} />
 
               <div className="space-y-3">
                 {events.map(event => {
@@ -553,7 +571,7 @@ export const WorldSimulationWizard: React.FC<WorldSimulationWizardProps> = ({
           )}
 
           {/* Step: Applied */}
-          {step === 'applied' && <AppliedSummary fields={savedFieldCount} entities={savedEntityCount} />}
+          {step === 'applied' && <AppliedSummary {...saved} />}
         </DialogBody>
 
         {/* Footer */}
@@ -584,8 +602,8 @@ export const WorldSimulationWizard: React.FC<WorldSimulationWizardProps> = ({
                 Back
               </Button>
               <div className="flex items-center gap-3">
-                <span className="hidden text-xs tabular-nums text-slate-400 sm:inline">
-                  {approvedCount} of {events.length} proposals approved
+                <span className="text-xs tabular-nums text-slate-400">
+                  {approvedCount} of {events.length} approved
                 </span>
                 <Button
                   variant="primary"
@@ -610,7 +628,26 @@ export const WorldSimulationWizard: React.FC<WorldSimulationWizardProps> = ({
   );
 };
 
-function AppliedSummary({ fields, entities }: { fields: number; entities: number }) {
+/** One press to start from none, or to take everything after all. Each proposal keeps its own Approve and Reject. */
+function ApproveAll({ events, approved, onChange }: {
+  events: WorldEvent[];
+  approved: number;
+  onChange: (approvedIds: Set<string>) => void;
+}) {
+  if (events.length < 2) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <p className="min-w-0 flex-1 basis-64 text-sm leading-relaxed text-slate-300">
+        All {events.length} are approved to start with. Reject what you don’t want, or start from none.
+      </p>
+      <Button variant="ghost" size="sm" onClick={() => onChange(new Set(approved > 0 ? [] : events.map(event => event.id)))}>
+        {approved > 0 ? 'Reject all' : 'Approve all'}
+      </Button>
+    </div>
+  );
+}
+
+function AppliedSummary({ fields, entities, noteTitle }: SavedChanges) {
   return (
     <div className="flex flex-col items-center justify-center space-y-4 py-12 text-center">
       <span className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-400/10 ring-1 ring-inset ring-emerald-400/30" aria-hidden="true">
@@ -626,9 +663,11 @@ function AppliedSummary({ fields, entities }: { fields: number; entities: number
             : `${fields} text change${fields === 1 ? '' : 's'} saved across ${entities} campaign entr${entities === 1 ? 'y' : 'ies'}.`}
         </p>
       </div>
-      <p className="max-w-xs text-xs leading-relaxed text-slate-400">
-        Only approved text edits are saved. Event narratives are not stored, and the campaign clock has not advanced.
-      </p>
+      {noteTitle && (
+        <p className="max-w-xs text-sm leading-relaxed text-slate-300">
+          What happened is kept in Campaign Notes as “{noteTitle}”.
+        </p>
+      )}
     </div>
   );
 }

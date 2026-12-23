@@ -5,6 +5,7 @@ import { fillItemMechanicsFromRulesText, type FillItemMechanicsResult } from '..
 import { useAiRequest } from '../../../hooks/useAiRequest';
 import { Icons } from '../../common/Icons';
 import { Button } from '../../common/Button';
+import { FoldHeading } from '../../common/FoldHeading';
 import { CancelRequestButton } from '../../dialogs/CancelRequestButton';
 import {
   ABILITY_LABELS,
@@ -101,7 +102,27 @@ const MechanicsChips: React.FC<{ mechanics: ItemMechanics5e }> = ({ mechanics })
   );
 };
 
+interface RulesFold {
+  open: boolean;
+  hasRules: boolean;
+  onToggle: () => void;
+}
+
+/**
+ * Whether the rules are open: they are for an item that has some, and once some arrive. Clearing the last one leaves
+ * them open; another item starts afresh.
+ */
+function useRulesFold(itemId: string, hasRules: boolean): RulesFold {
+  const [fold, setFold] = useState({ itemId, hasRules, open: hasRules });
+  if (fold.itemId !== itemId) setFold({ itemId, hasRules, open: hasRules });
+  else if (fold.hasRules !== hasRules) setFold({ itemId, hasRules, open: fold.open || hasRules });
+  return { open: fold.open, hasRules, onToggle: () => setFold(was => ({ ...was, open: !was.open })) };
+}
+
 interface MechanicsHeaderProps {
+  fold: RulesFold;
+  /** The id of the fields it folds. */
+  controls: string;
   rarity: ItemRarity;
   attunement: boolean;
   attunementBy?: string;
@@ -112,6 +133,8 @@ interface MechanicsHeaderProps {
 }
 
 const MechanicsHeader: React.FC<MechanicsHeaderProps> = ({
+  fold: { open, hasRules, onToggle },
+  controls,
   rarity,
   attunement,
   attunementBy,
@@ -124,23 +147,35 @@ const MechanicsHeader: React.FC<MechanicsHeaderProps> = ({
   const badge = attunement ? (attunementBy ? `Attunement (${attunementBy})` : 'Attunement') : 'No attunement';
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex items-center gap-2">
-        <Icons.Combat className="h-4 w-4 text-amber-300" aria-hidden="true" />
-        <h3 className="font-serif text-sm font-semibold text-slate-100">5.5e Item Mechanics</h3>
+      <div className="min-w-0 flex-1 basis-64">
+        <FoldHeading
+          open={open}
+          onToggle={onToggle}
+          controls={controls}
+          aside={!hasRules && <span className="font-sans text-xs font-normal text-slate-400">Nothing set yet</span>}
+          className="gap-2 font-serif text-sm normal-case tracking-normal text-slate-100 hover:text-slate-50"
+        >
+          <Icons.Combat className="h-4 w-4 flex-shrink-0 text-amber-300" aria-hidden="true" />
+          5.5e Item Mechanics
+        </FoldHeading>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="rounded-full border border-white/10 bg-slate-900/70 px-2 py-0.5 capitalize text-slate-300">
-          {rarity}
-        </span>
-        <span
-          className={`rounded-full border px-2 py-0.5 ${
-            attunement
-              ? 'border-amber-400/30 bg-amber-400/[0.08] text-amber-200'
-              : 'border-white/10 bg-slate-900/70 text-slate-400'
-          }`}
-        >
-          {badge}
-        </span>
+        {open && (
+          <>
+            <span className="rounded-full border border-white/10 bg-slate-900/70 px-2 py-0.5 capitalize text-slate-300">
+              {rarity}
+            </span>
+            <span
+              className={`rounded-full border px-2 py-0.5 ${
+                attunement
+                  ? 'border-amber-400/30 bg-amber-400/[0.08] text-amber-200'
+                  : 'border-white/10 bg-slate-900/70 text-slate-400'
+              }`}
+            >
+              {badge}
+            </span>
+          </>
+        )}
         <div className="flex items-center gap-2">
           {/* Both keep their place, so the second click of a double-click never lands on the other one. */}
           <div className="w-16 flex-shrink-0">{isLoading && <CancelRequestButton onCancel={onCancel} focusAfter={fillRef} />}</div>
@@ -212,6 +247,7 @@ export const ItemMechanicsSection: React.FC<ItemMechanicsSectionProps> = ({
   const [abilityDrafts, setAbilityDrafts] = useState<StatBlockEntry5e[]>(
     () => parsedMechanics?.abilities ?? [],
   );
+  const fold = useRulesFold(item.id, parsedMechanics !== undefined);
   const prevItemIdRef = useRef(item.id);
   const prevSummaryRef = useRef(parsedMechanics?.summary ?? '');
 
@@ -290,6 +326,8 @@ export const ItemMechanicsSection: React.FC<ItemMechanicsSectionProps> = ({
       className="rounded-xl border border-white/[0.08] bg-slate-950/40 p-4 space-y-4"
     >
       <MechanicsHeader
+        fold={fold}
+        controls={fieldId('mechanics')}
         rarity={rarity}
         attunement={attunement}
         attunementBy={attunementBy}
@@ -302,37 +340,41 @@ export const ItemMechanicsSection: React.FC<ItemMechanicsSectionProps> = ({
       {fillError && <p className="text-xs text-red-300">{fillError}</p>}
       {parsedMechanics && <MechanicsChips mechanics={parsedMechanics} />}
 
-      <ItemMechanicsGrids
-        fieldId={fieldId}
-        parsedMechanics={parsedMechanics}
-        textDrafts={textDrafts}
-        onTextChange={handleTextChange}
-        onTextBlur={handleTextBlur}
-        onPatchMechanics={onPatchMechanics}
-        onFlushMechanics={onFlushMechanics}
-      />
+      {fold.open && (
+        <div id={fieldId('mechanics')} className="space-y-4">
+          <ItemMechanicsGrids
+            fieldId={fieldId}
+            parsedMechanics={parsedMechanics}
+            textDrafts={textDrafts}
+            onTextChange={handleTextChange}
+            onTextBlur={handleTextBlur}
+            onPatchMechanics={onPatchMechanics}
+            onFlushMechanics={onFlushMechanics}
+          />
 
-      <ItemSpellsAndAbilitiesFields
-        fieldId={fieldId}
-        grantedSpells={parsedMechanics?.grantedSpells}
-        spellDraft={spellDraft}
-        onSpellDraftChange={setSpellDraft}
-        onAddSpell={handleAddSpell}
-        onRemoveSpell={spell => {
-          const next = (parsedMechanics?.grantedSpells ?? []).filter(s => s !== spell);
-          onPatchMechanics({ grantedSpells: next.length > 0 ? next : undefined }, true);
-        }}
-        abilityDrafts={abilityDrafts}
-        onAddAbility={() => setAbilityDrafts(prev => [...prev, { name: '', text: '' }])}
-        onEditAbility={(index, key, value) =>
-          commitAbilities(abilityDrafts.map((entry, idx) => (idx === index ? { ...entry, [key]: value } : entry)))
-        }
-        onRemoveAbility={index => commitAbilities(abilityDrafts.filter((_, idx) => idx !== index), true)}
-        summaryDraft={textDrafts.summary}
-        onSummaryChange={handleTextChange('summary')}
-        onSummaryBlur={handleTextBlur('summary')}
-        onFlushMechanics={onFlushMechanics}
-      />
+          <ItemSpellsAndAbilitiesFields
+            fieldId={fieldId}
+            grantedSpells={parsedMechanics?.grantedSpells}
+            spellDraft={spellDraft}
+            onSpellDraftChange={setSpellDraft}
+            onAddSpell={handleAddSpell}
+            onRemoveSpell={spell => {
+              const next = (parsedMechanics?.grantedSpells ?? []).filter(s => s !== spell);
+              onPatchMechanics({ grantedSpells: next.length > 0 ? next : undefined }, true);
+            }}
+            abilityDrafts={abilityDrafts}
+            onAddAbility={() => setAbilityDrafts(prev => [...prev, { name: '', text: '' }])}
+            onEditAbility={(index, key, value) =>
+              commitAbilities(abilityDrafts.map((entry, idx) => (idx === index ? { ...entry, [key]: value } : entry)))
+            }
+            onRemoveAbility={index => commitAbilities(abilityDrafts.filter((_, idx) => idx !== index), true)}
+            summaryDraft={textDrafts.summary}
+            onSummaryChange={handleTextChange('summary')}
+            onSummaryBlur={handleTextBlur('summary')}
+            onFlushMechanics={onFlushMechanics}
+          />
+        </div>
+      )}
     </section>
   );
 };

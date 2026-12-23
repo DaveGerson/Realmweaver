@@ -226,7 +226,7 @@ function makeCampaign(over: Record<string, unknown> = {}): Campaign {
   } as unknown as Campaign;
 }
 
-function panelTree(over: { campaign?: Campaign; sessionLog?: SessionLog; activeScene?: Scene | null; isMockMode?: boolean; canRecordDiscovery?: boolean } = {}) {
+function panelTree(over: { campaign?: Campaign; sessionLog?: SessionLog; activeScene?: Scene | null; isMockMode?: boolean } = {}) {
   const campaign = over.campaign ?? makeCampaign();
   return (
     <ToastProvider>
@@ -235,14 +235,12 @@ function panelTree(over: { campaign?: Campaign; sessionLog?: SessionLog; activeS
           campaign={campaign}
           sessionLog={over.sessionLog ?? LIVE_SESSION}
           activeScene={over.activeScene === undefined ? LIVE_SCENE : over.activeScene}
-          adventure={ADVENTURE}
           activeSceneNpcs={[{ id: 'npc-here', name: 'Doryn' }]}
           plotSessionStatus={{}}
           isMockMode={over.isMockMode ?? true}
           mobileTab="tools"
           canShowCombatTracker
           canShowSecretsTracker
-          canRecordDiscovery={over.canRecordDiscovery}
           onOpenCoach={() => {}}
           onOpenCombat={() => {}}
           onCyclePlotStatus={() => {}}
@@ -312,7 +310,6 @@ describe('one button, nothing to type', () => {
             campaign={makeCampaign()}
             sessionLog={LIVE_SESSION}
             activeScene={LIVE_SCENE}
-            adventure={ADVENTURE}
             activeSceneNpcs={[]}
             plotSessionStatus={{}}
             isMockMode
@@ -478,14 +475,15 @@ describe('Use It logs the complication, once', () => {
     expect(await screen.findByText(/logged/i)).toBeTruthy();
   });
 
-  it('says nothing about logging when no session was live to take it', async () => {
+  it('says so when no session was live to take it', async () => {
     h.addAutoEvent.mockReturnValue(false);
     renderPanel();
     fireEvent.click(complicateButton());
     await screen.findByText(COMPLICATION);
 
     fireEvent.click(useItButton());
-    await waitFor(() => expect(h.addAutoEvent).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(/couldn't add this complication/i)).toBeTruthy();
+    expect(h.addAutoEvent).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/logged/i)).toBeNull();
     expect((useItButton() as HTMLButtonElement).disabled).toBe(false);
   });
@@ -642,7 +640,7 @@ describe('Another resamples and regenerates', () => {
 
 describe('Cancel gives up on a slow complication', () => {
   const cancelButton = () =>
-    within(screen.getByRole('status', { name: 'Complicate This' })).getByRole('button', { name: 'Cancel' });
+    within(screen.getByRole('group', { name: 'Complicate This' })).getByRole('button', { name: 'Cancel' });
 
   it('stops the call, drops a late answer and leaves the tool ready', async () => {
     const slow = deferred<string>();
@@ -759,6 +757,24 @@ describe('a failed generation says so and changes nothing', () => {
     expect(h.recordPartyLearned).not.toHaveBeenCalled();
   });
 
+  it('keeps the last complication when Another fails, or finds nothing left to spend', async () => {
+    const view = renderPanel();
+    fireEvent.click(complicateButton());
+    await screen.findByText(COMPLICATION);
+    h.generateCallbackComplication.mockRejectedValueOnce(new Error('504 gateway timeout'));
+    fireEvent.click(anotherButton());
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByText(COMPLICATION)).toBeTruthy();
+
+    const spent = makeCampaign({ npcs: [], plots: [], secrets: [], adventures: [], sessionLogs: [LIVE_SESSION], activeSceneId: undefined });
+    view.rerender(panelTree({ campaign: spent, activeScene: null }));
+    fireEvent.click(anotherButton());
+    expect(await screen.findByRole('status')).toBeTruthy();
+    expect(screen.getByText(COMPLICATION)).toBeTruthy();
+    fireEvent.click(useItButton());
+    expect(await screen.findByText(/logged/i)).toBeTruthy();
+  });
+
   it('leaves the button usable for a second try', async () => {
     h.generateCallbackComplication.mockRejectedValueOnce(new Error('504 gateway timeout'));
     renderPanel();
@@ -802,13 +818,3 @@ describe('GM-private, slate and amber', () => {
 });
 
 
-it('keeps game-copy learning actions unavailable in both Leads & Lore and a used callback', async () => {
-  renderPanel({ canRecordDiscovery: false });
-  fireEvent.click(complicateButton());
-  await screen.findByText(COMPLICATION);
-  fireEvent.click(useItButton());
-  expect(screen.queryByRole('button', { name: LEARNED })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /Leads & Lore/i }));
-  expect(screen.queryByRole('button', { name: LEARNED })).toBeNull();
-  expect(h.recordPartyLearned).not.toHaveBeenCalled();
-});

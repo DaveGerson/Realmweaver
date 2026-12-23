@@ -11,14 +11,17 @@ import { buildCampaignContext } from '@/services/contextBuilder';
 import { campaignService } from '@/services/campaignService';
 import { ContinuityThreadIcon } from '@/components/common/ContinuityThreadIcon';
 import { Icons, SceneIcon } from '@/components/common/Icons';
+import { ReplacedWords } from '@/components/common/ReplacedWords';
 import { inputBaseClasses, textareaBaseClasses } from '@/components/common/Textarea';
 import { LazyChecklist } from './LazyChecklist';
 import {
   EYEBROW_CLASSES,
   FIELD_LABEL_CLASSES,
+  FOCUS_RING,
   ROW_CLASSES,
   STEP_LEDE_CLASSES,
   STEP_TITLE_CLASSES,
+  STRONG_START_EXAMPLE,
   type DraftBeatItem,
 } from './PrepStepScenes';
 import { StrongStartStyles, type StrongStartStyle } from './StrongStartStyles';
@@ -30,12 +33,13 @@ export interface PrepStepReviewGoLiveProps {
   onChangeSessionTitle: (next: string) => void;
   lazyPrepOn: boolean;
   strongStart: string;
-  goLiveColdOpen: string | null;
-  onChangeGoLiveColdOpen: (next: string | null) => void;
+  goLiveColdOpen: string;
+  onChangeGoLiveColdOpen: (next: string) => void;
   canDraftColdOpen: boolean;
   coldOpenPhase: 'idle' | 'loading' | 'error';
   onSelectColdOpenStyle: (style: StrongStartStyle, dormantPiece?: DormantPiece) => void;
   onCancelDraft: () => void;
+  putMineBack: (() => void) | null;
   lazyBeats: ReadonlyArray<DraftBeatItem>;
   selectedAdventure: Adventure | null;
   selectedSceneIds: ReadonlySet<string>;
@@ -49,8 +53,55 @@ export interface PrepStepReviewGoLiveProps {
   prepNotes: string;
   onChangePrepNotes: (next: string) => void;
   onNavigateChecklistStep: (stepId: LazyChecklistStepId) => void;
+  /** Which running games will not see this prep (`RunningGameNotice`). */
+  runningGameNotice?: React.ReactNode;
 }
 
+interface CastTileProps {
+  icon: React.ReactNode;
+  label: string;
+  count: number;
+  countClass: string;
+  action: string;
+  onOpen: () => void;
+}
+
+/** How many people, or places, are expected tonight, and the way to change them. */
+function CastTile({ icon, label, count, countClass, action, onOpen }: CastTileProps) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={twMerge('min-w-0 px-4 py-3 text-left transition-colors hover:bg-white/[0.03] focus-visible:ring-inset', FOCUS_RING)}
+    >
+      <span className={EYEBROW_CLASSES}>{icon} {label}</span>
+      <span className={twMerge('mt-1 block text-2xl font-semibold tabular-nums', countClass)}>{count}</span>
+      <span className="mt-0.5 block text-xs text-slate-400">{action}</span>
+    </button>
+  );
+}
+
+function CarriedForward({ threads }: { threads: ReadonlyArray<ContinuityThread> }) {
+  if (threads.length === 0) return null;
+  return (
+    <div className="px-4 py-3">
+      <h4 className={twMerge(EYEBROW_CLASSES, 'mb-2')}>
+        <Icons.SessionLog className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" /> Carried Forward
+      </h4>
+      <ul className="space-y-1">
+        {threads.map((t) => (
+          <li key={t.id} className="flex items-start gap-2 text-sm text-slate-300">
+            <ContinuityThreadIcon kind={t.kind} />
+            <span className="min-w-0 break-words">{t.title}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-slate-500">Appended to your prep notes on Go Live.</p>
+    </div>
+  );
+}
+
+/** The wizard's last step: everything chosen, to check and to finish. */
 export const PrepStepReviewGoLive: React.FC<PrepStepReviewGoLiveProps> = ({
   campaign,
   sessionTitle,
@@ -64,6 +115,7 @@ export const PrepStepReviewGoLive: React.FC<PrepStepReviewGoLiveProps> = ({
   coldOpenPhase,
   onSelectColdOpenStyle,
   onCancelDraft,
+  putMineBack,
   lazyBeats,
   selectedAdventure,
   selectedSceneIds,
@@ -77,12 +129,15 @@ export const PrepStepReviewGoLive: React.FC<PrepStepReviewGoLiveProps> = ({
   prepNotes,
   onChangePrepNotes,
   onNavigateChecklistStep,
+  runningGameNotice,
 }) => (
   <div className="space-y-5">
     <div>
       <h3 className={STEP_TITLE_CLASSES}>Review &amp; Go Live</h3>
       <p className={STEP_LEDE_CLASSES}>Confirm your session setup, set a title, then start the session.</p>
     </div>
+
+    {runningGameNotice}
 
     <div>
       <label htmlFor="session-title-field" className={FIELD_LABEL_CLASSES}>Session Title</label>
@@ -99,7 +154,7 @@ export const PrepStepReviewGoLive: React.FC<PrepStepReviewGoLiveProps> = ({
     <LazyChecklist
       rows={deriveLazyChecklistRows({
         hasPlayerCharacters: (campaign.playerCharacters ?? []).length > 0,
-        strongStart: lazyPrepOn ? strongStart : (goLiveColdOpen ?? ''),
+        strongStart: lazyPrepOn ? strongStart : goLiveColdOpen,
         beatsCount: lazyPrepOn ? lazyBeats.length : 0,
         scenesSelectedCount: selectedSceneIds.size,
         unrevealedSecretsCount: tonightsLeadCount,
@@ -149,18 +204,22 @@ export const PrepStepReviewGoLive: React.FC<PrepStepReviewGoLiveProps> = ({
       )}
 
       <div className="grid grid-cols-2 divide-x divide-white/[0.06]">
-        <div className="px-4 py-3">
-          <h4 className={EYEBROW_CLASSES}>
-            <Icons.NPCs className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" /> NPCs
-          </h4>
-          <p className="mt-1 text-2xl font-semibold tabular-nums text-amber-200">{resolvedNpcCount}</p>
-        </div>
-        <div className="px-4 py-3">
-          <h4 className={EYEBROW_CLASSES}>
-            <Icons.Locations className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" /> Locations
-          </h4>
-          <p className="mt-1 text-2xl font-semibold tabular-nums text-emerald-200">{resolvedLocationCount}</p>
-        </div>
+        <CastTile
+          icon={<Icons.NPCs className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />}
+          label="NPCs"
+          count={resolvedNpcCount}
+          countClass="text-amber-200"
+          action="Choose who might turn up"
+          onOpen={() => onNavigateChecklistStep('entities')}
+        />
+        <CastTile
+          icon={<Icons.Locations className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />}
+          label="Locations"
+          count={resolvedLocationCount}
+          countClass="text-emerald-200"
+          action="Choose where it might go"
+          onOpen={() => onNavigateChecklistStep('entities')}
+        />
       </div>
 
       {selectedPlotIds.size > 0 && (
@@ -182,28 +241,13 @@ export const PrepStepReviewGoLive: React.FC<PrepStepReviewGoLiveProps> = ({
         </div>
       )}
 
-      {carriedThreads.length > 0 && (
-        <div className="px-4 py-3">
-          <h4 className={twMerge(EYEBROW_CLASSES, 'mb-2')}>
-            <Icons.SessionLog className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" /> Carried Forward
-          </h4>
-          <ul className="space-y-1">
-            {carriedThreads.map((t) => (
-              <li key={t.id} className="flex items-center gap-2 text-sm text-slate-300">
-                <ContinuityThreadIcon kind={t.kind} />
-                <span className="truncate">{t.title}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-xs text-slate-500">Appended to your prep notes on Go Live.</p>
-        </div>
-      )}
+      <CarriedForward threads={carriedThreads} />
     </div>
 
     {!lazyPrepOn && (
       <div className={twMerge(ROW_CLASSES, 'space-y-3 p-4')}>
         <h4 className={EYEBROW_CLASSES}>
-          <Icons.Sparkles className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" /> Cold open
+          <Icons.Sparkles className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" /> Strong start
         </h4>
         <StrongStartStyles
           campaign={campaign}
@@ -212,23 +256,23 @@ export const PrepStepReviewGoLive: React.FC<PrepStepReviewGoLiveProps> = ({
           onSelectStyle={onSelectColdOpenStyle}
           onCancel={onCancelDraft}
         />
-        {goLiveColdOpen !== null && (
-          <div>
-            <label htmlFor="cold-open-field" className={FIELD_LABEL_CLASSES}>
-              Read this to open the session
-            </label>
-            <textarea
-              id="cold-open-field"
-              value={goLiveColdOpen}
-              onChange={(e) => {
-                onCancelDraft();
-                onChangeGoLiveColdOpen(e.target.value);
-              }}
-              rows={4}
-              className={`${textareaBaseClasses} w-full px-3.5 py-2.5 font-serif text-[15px] leading-relaxed`}
-            />
-          </div>
-        )}
+        <div>
+          <label htmlFor="cold-open-field" className={FIELD_LABEL_CLASSES}>
+            Read this to open the session
+          </label>
+          <textarea
+            id="cold-open-field"
+            value={goLiveColdOpen}
+            onChange={(e) => {
+              onCancelDraft();
+              onChangeGoLiveColdOpen(e.target.value);
+            }}
+            rows={4}
+            placeholder={STRONG_START_EXAMPLE}
+            className={`${textareaBaseClasses} block w-full px-3.5 py-2.5 font-serif text-[15px] leading-relaxed`}
+          />
+          <ReplacedWords boxId="cold-open-field" putMineBack={putMineBack} />
+        </div>
       </div>
     )}
 
@@ -442,14 +486,12 @@ export interface PersistPrepDraftOutcome {
 }
 
 /**
- * plannedNpcIds
- * and plannedLocationIds below are the curated result of step 3 (extra +
- * auto-linked NPCs/locations minus anything the DM removed), persisted
- * onto the SessionLog. SessionRunner.tsx is the consumer: it prefers
- * these fields when present (arrays, possibly empty for a deliberate
- * all-removed curation) and falls back to the scene-derived sets only
- * when the fields are absent (`undefined`, for session logs created
- * before the fields existed) so older logs are unaffected.
+ * plannedNpcIds and plannedLocationIds below are the curated result of step 3
+ * (extra + auto-linked NPCs/locations minus anything the DM removed), persisted
+ * onto the SessionLog (finding #26). `utils/sessionRoster.ts` reads them for the
+ * Session Runner: each scene shows its own people and place minus the removals,
+ * and the extras are offered first on the Stage. An empty array is a deliberate
+ * all-removed curation; `undefined` (a log from before the fields) removes nobody.
  */
 export function persistPrepDraftInCampaign(params: {
   campaignId: string;
@@ -464,7 +506,7 @@ export function persistPrepDraftInCampaign(params: {
   activeLocationIds: ReadonlySet<string>;
   lazyPrepOn: boolean;
   strongStart: string;
-  goLiveColdOpen: string | null;
+  goLiveColdOpen: string;
   lazyBeats: ReadonlyArray<DraftBeatItem>;
   carriedThreads: ReadonlyArray<ContinuityThread>;
 }): PersistPrepDraftOutcome {
@@ -495,7 +537,7 @@ export function persistPrepDraftInCampaign(params: {
     // the other direction: it folds in via the SAME encoding when lazy
     // prep is off, and is dropped exactly as the strong start is dropped
     // when lazy prep is on — `composeStrongStartPrepNotes('', prepNotes)`
-    // is just `prepNotes.trim()`, so a `null`/blank draft here already
+    // is just `prepNotes.trim()`, so a blank box here already
     // ships no markers at all.
     // L3: checked loose ends ride along AFTER the DM's own notes (and after
     // any strong-start block, which must stay first — see strongStartFormat).
@@ -507,7 +549,7 @@ export function persistPrepDraftInCampaign(params: {
     });
     const finalPrepNotes = params.lazyPrepOn
       ? composeStrongStartPrepNotes(params.strongStart, notesWithCarried)
-      : composeStrongStartPrepNotes(params.goLiveColdOpen ?? '', notesWithCarried);
+      : composeStrongStartPrepNotes(params.goLiveColdOpen, notesWithCarried);
     // This form edits beat text, never completion. Keep the latest saved
     // ticks by ID when another view has changed them since Resume.
     const savedBeats = new Map((existing?.beats ?? []).map((beat) => [beat.id, beat]));

@@ -4,7 +4,8 @@
 
 import type { Campaign } from '@/types/Campaign';
 import { normalizePlotClock } from '@/utils/plotClock';
-import { readPartyKnowledge } from '@/utils/partyKnowledge';
+import { readSecrets } from '@/utils/secretAdapter';
+import { plotMark } from '@/utils/sessionPlots';
 
 export type IssueSeverity = 'error' | 'warning' | 'info';
 
@@ -19,11 +20,43 @@ export interface ContinuityIssue {
   suggestedFix?: string;  // Human-readable fix suggestion
 }
 
+/** The same for the same problem from one check to the next. A problem that changes is a new one. */
+export const issueKey = ({ ruleId, title, entityIds, description }: ContinuityIssue): string =>
+  JSON.stringify([ruleId, title, [...entityIds].sort(), description]);
+
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 type MakeId = (ruleId: string) => string;
 
 // ─── Rule 1: Broken References (error) ───────────────────────────────────────
+
+/** The id of every record a link may name. */
+function recordIds(campaign: Campaign): Set<string> {
+  const named = [
+    campaign.npcs, campaign.locations, campaign.factions, campaign.items, campaign.articles, campaign.adventures,
+    campaign.adventures.flatMap(a => a.scenes ?? []), campaign.plots, campaign.sessionLogs, campaign.playerCharacters,
+    campaign.notes, campaign.secrets,
+  ];
+  return new Set(named.flatMap(records => (records ?? []).map(record => record.id)));
+}
+
+/** Note.madeRecordIds → the records an import made from the kept text. */
+function checkMadeRecords(campaign: Campaign, makeId: MakeId): ContinuityIssue[] {
+  const known = recordIds(campaign);
+  return (campaign.notes ?? []).flatMap(note => {
+    const missing = (note.madeRecordIds ?? []).filter(id => !known.has(id)).length;
+    return missing === 0 ? [] : [{
+      id: makeId('broken-ref'),
+      severity: 'info' as const,
+      ruleId: 'broken-ref',
+      title: 'Note names a missing record',
+      description: `"${note.title}" lists ${missing} ${missing === 1 ? 'record' : 'records'} made from it that no longer ${missing === 1 ? 'exists' : 'exist'}.`,
+      entityIds: [note.id],
+      entityTypes: ['note'],
+      suggestedFix: 'Open the note and clear the missing records under "Made from this text".',
+    }];
+  });
+}
 
 function checkBrokenReferences(campaign: Campaign, makeId: MakeId): ContinuityIssue[] {
   const issues: ContinuityIssue[] = [];
@@ -31,8 +64,6 @@ function checkBrokenReferences(campaign: Campaign, makeId: MakeId): ContinuityIs
   const npcIds = new Set(campaign.npcs.map(n => n.id));
   const locationIds = new Set(campaign.locations.map(l => l.id));
   const factionIds = new Set(campaign.factions.map(f => f.id));
-  const itemIds = new Set(campaign.items.map(i => i.id));
-  const articleIds = new Set(campaign.articles.map(a => a.id));
 
   // NPC.factionId → Faction
   for (const npc of campaign.npcs) {
@@ -151,20 +182,7 @@ function checkBrokenReferences(campaign: Campaign, makeId: MakeId): ContinuityIs
   // adventures, plots, session logs, PCs, notes and secrets too), so every
   // entity collection must count as valid or a legitimate reference gets
   // flagged as broken.
-  const allEntityIds = new Set([
-    ...npcIds,
-    ...locationIds,
-    ...factionIds,
-    ...itemIds,
-    ...articleIds,
-    ...campaign.adventures.map(a => a.id),
-    ...campaign.adventures.flatMap(a => a.scenes.map(s => s.id)),
-    ...(campaign.plots ?? []).map(p => p.id),
-    ...(campaign.sessionLogs ?? []).map(l => l.id),
-    ...(campaign.playerCharacters ?? []).map(pc => pc.id),
-    ...(campaign.notes ?? []).map(n => n.id),
-    ...(campaign.secrets ?? []).map(s => s.id),
-  ]);
+  const allEntityIds = recordIds(campaign);
   for (const article of campaign.articles) {
     for (const refId of article.relatedEntityIds ?? []) {
       if (!allEntityIds.has(refId)) {
@@ -402,19 +420,8 @@ function checkDormantPlots(campaign: Campaign, makeId: MakeId): ContinuityIssue[
     .sort((a, b) => new Date(b.sessionDate).getTime() - new Date(a.sessionDate).getTime())
     .slice(0, 3);
 
-  // Build a set of plot IDs that were "advanced" in any of those sessions
-  const advancedPlotIds = new Set<string>();
-  for (const log of completedLogs) {
-    for (const plotId of log.relatedPlotIds ?? []) {
-      const status = log.plotProgressions?.[plotId];
-      if (status === 'advanced') {
-        advancedPlotIds.add(plotId);
-      }
-    }
-  }
-
   for (const plot of activePlots) {
-    if (!advancedPlotIds.has(plot.id)) {
+    if (!completedLogs.some(log => plotMark(log, plot.id) === 'advanced')) {
       issues.push({
         id: makeId('dormant-plot'),
         severity: 'warning',
@@ -568,7 +575,7 @@ function checkMysteryEdges(campaign: Campaign, makeId: MakeId): ContinuityIssue[
     }
   }
   const inboundCountOf = (id: string): number => inboundCounts.get(id) ?? 0;
-  const { learned } = readPartyKnowledge(campaign);
+  const learned = new Set(readSecrets(campaign).learned);
 
   for (const secret of secrets) {
     const unrevealed = !learned.has(secret.id);
@@ -703,6 +710,7 @@ export function checkContinuity(campaign: Campaign): ContinuityIssue[] {
 
   return [
     ...checkBrokenReferences(campaign, makeId),
+    ...checkMadeRecords(campaign, makeId),
     ...checkCircularLocationHierarchy(campaign, makeId),
     ...checkOrphanedEntities(campaign, makeId),
     ...checkEmptyFactions(campaign, makeId),

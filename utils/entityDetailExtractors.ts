@@ -1,8 +1,13 @@
 
 import { campaignService } from '@/services/campaignService';
-import type { NPC, Location, Faction, Item, Adventure, Article, Plot, SessionLog, PlayerCharacter, Scene } from '@/types/index';
+import type { Campaign, NPC, Location, Faction, Item, Adventure, Article, Plot, SessionLog, PlayerCharacter, Scene } from '@/types/index';
+import { itemsHeldBy, recordMentions } from '@/utils/backlinkUtils';
 import { proficiencyBonus } from '@/utils/build5e/derive';
 import { pcSummary } from '@/utils/build5e/pcSummary';
+import { UNTITLED_LEAD, whoKnowsLead } from '@/utils/leadTies';
+import { readSecrets } from '@/utils/secretAdapter';
+import { prepNotesPreview } from '@/utils/strongStartFormat';
+import { sessionDay } from './sessionDates';
 
 // ─── Re-exported type ────────────────────────────────────────────────────────
 // Defined here as the single source of truth; EntityQuickCard re-exports it.
@@ -16,7 +21,9 @@ export type QuickCardEntityType =
   | 'plot'
   | 'session-log'
   | 'player-character'
-  | 'scene';
+  | 'scene'
+  | 'note'
+  | 'secret';
 
 // ─── Shared detail row types ─────────────────────────────────────────────────
 
@@ -41,7 +48,22 @@ export function truncate(text: string, maxLen = 80): string {
   return text.length > maxLen ? text.slice(0, maxLen).trimEnd() + '…' : text;
 }
 
-// ── Compact detail extractors (collapsed mode, max 4 rows) ───────────────────
+/** A row naming the first three, then how many more; no row when there is nothing to name. */
+function namesRow(label: string, names: string[]): EntityDetail[] {
+  if (names.length === 0) return [];
+  const more = names.length > 3 ? ` and ${names.length - 3} more` : '';
+  return [{ label, value: `${names.slice(0, 3).join(', ')}${more}` }];
+}
+
+/** Where a person or place is mentioned, from the ties the campaign stores. */
+const mentionsRow = (campaign: Campaign | null, id: string, type: 'npc' | 'location') =>
+  campaign ? namesRow('Mentioned in', recordMentions(campaign, id, type).map(entry => entry.name)) : [];
+
+/** What a person carries, or what is kept at a place. */
+const heldRow = (label: string, campaign: Campaign | null, id: string) =>
+  campaign ? namesRow(label, itemsHeldBy(campaign, id).map(item => item.name)) : [];
+
+// ── Compact detail extractors (collapsed mode: up to 4 rows, then a person's or place's ties) ──
 
 export function getNpcDetails(npc: NPC, campaign: ReturnType<typeof campaignService.getActiveCampaign>): EntityDetail[] {
   const details: EntityDetail[] = [];
@@ -55,7 +77,7 @@ export function getNpcDetails(npc: NPC, campaign: ReturnType<typeof campaignServ
     if (faction) details.push({ label: 'Faction', value: faction.name });
   }
   if (npc.motivations) details.push({ label: 'Motivation', value: truncate(npc.motivations, 80) });
-  return details.slice(0, 4);
+  return [...details.slice(0, 4), ...mentionsRow(campaign, npc.id, 'npc'), ...heldRow('Carries', campaign, npc.id)];
 }
 
 export function getLocationDetails(loc: Location, campaign: ReturnType<typeof campaignService.getActiveCampaign>): EntityDetail[] {
@@ -74,7 +96,7 @@ export function getLocationDetails(loc: Location, campaign: ReturnType<typeof ca
     const faction = campaign.factions.find(f => f.id === loc.controllingFactionId);
     if (faction) details.push({ label: 'Controlled by', value: faction.name });
   }
-  return details.slice(0, 4);
+  return [...details.slice(0, 4), ...heldRow('Kept here', campaign, loc.id), ...mentionsRow(campaign, loc.id, 'location')];
 }
 
 export function getFactionDetails(faction: Faction, campaign: ReturnType<typeof campaignService.getActiveCampaign>): EntityDetail[] {
@@ -138,7 +160,7 @@ export function getPlotDetails(plot: Plot): EntityDetail[] {
 
 export function getSessionLogDetails(log: SessionLog): EntityDetail[] {
   const details: EntityDetail[] = [];
-  if (log.sessionDate) details.push({ label: 'Date', value: log.sessionDate });
+  if (log.sessionDate) details.push({ label: 'Date', value: sessionDay(log.sessionDate) ?? log.sessionDate });
   details.push({ label: 'Status', value: log.status });
   if (log.recap) {
     const firstLine = log.recap.split(/[.\n]/)[0].trim();
@@ -303,9 +325,9 @@ export function getSessionLogExpandedDetails(log: SessionLog): ExpandedDetail[] 
   const details: ExpandedDetail[] = [];
   details.push({ label: 'Title', value: log.title, fieldKey: 'title', editable: true, multiline: false });
   details.push({ label: 'Status', value: log.status, editable: false });
-  if (log.sessionDate) details.push({ label: 'Date', value: log.sessionDate, editable: false });
+  if (log.sessionDate) details.push({ label: 'Date', value: sessionDay(log.sessionDate) ?? log.sessionDate, editable: false });
   details.push({ label: 'Recap', value: log.recap ?? '', fieldKey: 'recap', editable: true, multiline: true });
-  if (log.prepNotes) details.push({ label: 'Prep Notes', value: log.prepNotes, editable: false });
+  if (log.prepNotes) details.push({ label: 'Prep Notes', value: prepNotesPreview(log.prepNotes), editable: false });
   if (log.notableEvents) details.push({ label: 'Notable Events', value: log.notableEvents, editable: false });
   if (log.looseEnds) details.push({ label: 'Loose Ends', value: log.looseEnds, editable: false });
   details.push({ label: 'Structured entries', value: String(log.structuredNotes.length), editable: false });
@@ -362,6 +384,34 @@ export function getSceneExpandedDetails(scene: Scene, campaign: ReturnType<typeo
   return details;
 }
 
+/** A lead as `readSecrets` reads it, and who knows it. */
+function readLead(id: string, campaign: OpenCampaign) {
+  const view = readSecrets(campaign);
+  const lead = view.items.find(item => item.id === id);
+  return lead ? { ...lead, known: whoKnowsLead(view, id) } : null;
+}
+
+function getSceneExpanded(id: string, campaign: OpenCampaign): ExpandedDetail[] | null {
+  const scene = campaign.adventures.flatMap(adventure => adventure.scenes).find(s => s.id === id);
+  return scene ? getSceneExpandedDetails(scene, campaign) : null;
+}
+
+function getLeadExpanded(id: string, campaign: OpenCampaign): ExpandedDetail[] | null {
+  const lead = readLead(id, campaign);
+  if (!lead) return null;
+  const notes = lead.notes ? [{ label: 'DM notes', value: lead.notes, editable: false }] : [];
+  return [
+    { label: 'Known', value: lead.known, editable: false },
+    { label: 'Lead', value: lead.content, editable: false },
+    ...notes,
+  ];
+}
+
+const EXPANDED: Partial<Record<QuickCardEntityType, (id: string, campaign: OpenCampaign) => ExpandedDetail[] | null>> = {
+  scene: getSceneExpanded,
+  secret: getLeadExpanded,
+};
+
 // ── Master expanded-detail dispatcher ────────────────────────────────────────
 
 export function getExpandedDetails(
@@ -407,19 +457,40 @@ export function getExpandedDetails(
       const pc = campaign.playerCharacters.find(p => p.id === entityId);
       return pc ? getPlayerCharacterExpandedDetails(pc) : null;
     }
-    case 'scene': {
-      for (const adv of campaign.adventures) {
-        const scene = adv.scenes.find(s => s.id === entityId);
-        if (scene) return getSceneExpandedDetails(scene, campaign);
-      }
-      return null;
-    }
     default:
-      return null;
+      return EXPANDED[entityType]?.(entityId, campaign) ?? null;
   }
 }
 
 // ── Compact entity lookup (used in collapsed mode) ────────────────────────────
+
+type OpenCampaign = NonNullable<ReturnType<typeof campaignService.getActiveCampaign>>;
+
+function lookupScene(id: string, campaign: OpenCampaign) {
+  const scene = campaign.adventures.flatMap(adventure => adventure.scenes).find(s => s.id === id);
+  return scene ? { name: scene.title, details: getSceneDetails(scene, campaign) } : null;
+}
+
+function lookupNote(id: string, campaign: OpenCampaign) {
+  const note = campaign.notes.find(n => n.id === id);
+  if (!note) return null;
+  const opening = note.content.split('\n').map(line => line.trim()).find(Boolean);
+  return { name: note.title, details: opening ? [{ label: 'Opening', value: truncate(opening, 80) }] : [] };
+}
+
+function lookupLead(id: string, campaign: OpenCampaign) {
+  const lead = readLead(id, campaign);
+  if (!lead) return null;
+  const words = lead.content ? [{ label: 'Lead', value: truncate(lead.content, 120) }] : [];
+  return { name: lead.title || UNTITLED_LEAD, details: [{ label: 'Known', value: lead.known }, ...words] };
+}
+
+/** The kinds whose card is read from the whole campaign. */
+const LOOKUPS: Partial<Record<QuickCardEntityType, (id: string, campaign: OpenCampaign) => { name: string; details: EntityDetail[] } | null>> = {
+  scene: lookupScene,
+  note: lookupNote,
+  secret: lookupLead,
+};
 
 export function lookupEntity(
   entityType: QuickCardEntityType,
@@ -474,14 +545,7 @@ export function lookupEntity(
       if (!pc) return null;
       return { name: pc.characterSocial.characterName, details: getPlayerCharacterDetails(pc) };
     }
-    case 'scene': {
-      for (const adv of campaign.adventures) {
-        const scene = adv.scenes.find(s => s.id === entityId);
-        if (scene) return { name: scene.title, details: getSceneDetails(scene, campaign) };
-      }
-      return null;
-    }
     default:
-      return null;
+      return LOOKUPS[entityType]?.(entityId, campaign) ?? null;
   }
 }

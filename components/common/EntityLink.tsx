@@ -45,6 +45,8 @@ const ENTITY_TEXT_CLASS: Record<QuickCardEntityType, string> = {
   'session-log': 'text-rose-400 hover:text-rose-300',
   'player-character': 'text-teal-400 hover:text-teal-300',
   scene: 'text-blue-400 hover:text-blue-300',
+  note: 'text-slate-200 hover:text-slate-100',
+  secret: 'text-fuchsia-400 hover:text-fuchsia-300',
 };
 
 // ─── Props ────────────────────────────────────────────────────────────────────
@@ -116,6 +118,7 @@ export const EntityLink: React.FC<EntityLinkProps> = ({
           entityId={entityId}
           triggerRect={card.triggerRect}
           anchorRef={card.triggerRef}
+          pressed={card.openedBy === 'click'}
           onNavigate={handleNavigate}
           onClose={closeCard}
           onPointerEnter={card.cardProps.onPointerEnter}

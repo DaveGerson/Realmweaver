@@ -115,10 +115,10 @@ describe('world generation with related records', () => {
     }));
     render(<EvocationWizard campaign={campaign()} onClose={vi.fn()} isMockMode={false}
       onAddToCampaign={data => service.batchAddToCampaign(data)} />, { wrapper: ConfirmDialogProvider });
-    if (mode === 'document') fireEvent.click(screen.getByRole('button', { name: /Ingest/i }));
-    fireEvent.change(screen.getByRole('textbox', { name: mode === 'theme' ? 'Theme' : 'Campaign notes to ingest' }),
+    if (mode === 'document') fireEvent.click(screen.getByRole('button', { name: 'Your text' }));
+    fireEvent.change(screen.getByRole('textbox', { name: mode === 'theme' ? 'Theme' : 'Your text' }),
       { target: { value: 'The Watch guards the border.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+    fireEvent.click(screen.getByRole('button', { name: mode === 'document' ? 'Read my text' : 'Generate' }));
     const add = await screen.findByRole('button', { name: /Add Selected to Campaign/ }, WAIT);
     expect(screen.getByText(/Check the faction for Ivo/)).toBeTruthy();
     const link = (name: RegExp) => screen.getByRole('checkbox', { name }) as HTMLInputElement;

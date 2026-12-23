@@ -194,12 +194,20 @@ export function isLocalRequest(req: {
   if (typeof origin !== 'string' || !origin || !ALLOWED_ORIGIN_RE.test(origin)) {
     return false;
   }
+  return hasLocalHost(headers);
+}
 
-  const hostHeader = headers.host;
-  if (typeof hostHeader !== 'string' || !hostHeader) {
-    return false;
-  }
-  return ALLOWED_HOST_RE.test(extractHostname(hostHeader));
+function hasLocalHost(headers: Record<string, string | string[] | undefined>): boolean {
+  const { host } = headers;
+  return typeof host === 'string' && host !== '' && ALLOWED_HOST_RE.test(extractHostname(host));
+}
+
+/**
+ * The check for a picture an `<img>` reads: a browser sends no Origin with one, so this asks only for the loopback
+ * peer and a localhost Host. Never use it for a route that changes or runs anything.
+ */
+export function isLocalRead(req: Parameters<typeof isLocalRequest>[0]): boolean {
+  return isLoopbackAddress(req.socket?.remoteAddress) && hasLocalHost(req.headers);
 }
 
 // ---------------------------------------------------------------------------

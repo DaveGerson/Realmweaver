@@ -1,6 +1,6 @@
 
 import type { BatchAddData, PlayerCharacter, AdventureForBatchAdd, Scene, NPC, Location } from '../../types/index';
-import { npcSchema, locationSchema, factionSchema, itemSchema, adventureWithScenesSchema, sceneLinkInstructions } from './realmWeaver';
+import { npcSchema, locationSchema, factionSchema, itemSchema, adventureWithScenesSchema, sceneSchema, sceneLinkInstructions } from './realmWeaver';
 import { generateWithSchema, generateChatCompletion } from './core';
 
 // --- Schemas ---
@@ -155,6 +155,39 @@ const campaignFillSchema = {
   },
 };
 
+// The shared scene fields ask for new writing. A document's own scenes and boxed text are kept instead.
+const documentSceneSchema = {
+  ...sceneSchema,
+  properties: {
+    ...sceneSchema.properties,
+    title: { type: 'string', description: 'The title the document gives this scene or area.' },
+    readAloudText: { type: 'string', description: "This scene's boxed or read-aloud text, copied word for word. Empty when the document sets out scenes but gives this one none. For loose notes, a short read-aloud text you write." },
+    gmNotes: { type: 'string', description: 'What the document tells the GM about this scene, in its own words: what is here, what may happen, and each clue with how it is found and what it points to.' },
+    skillChecks: { ...sceneSchema.properties.skillChecks, description: 'The checks the document calls for in this scene, with its own DCs. Use [] for none.' },
+  },
+};
+const documentSchema = {
+  ...campaignFillSchema,
+  properties: {
+    ...campaignFillSchema.properties,
+    adventures: {
+      type: 'array',
+      description: 'Each adventure the document contains.',
+      items: {
+        ...adventureWithScenesSchema,
+        properties: {
+          ...adventureWithScenesSchema.properties,
+          scenes: {
+            type: 'array',
+            description: 'Every scene or numbered area the document sets out, in its order.',
+            items: documentSceneSchema,
+          },
+        },
+      },
+    },
+  },
+};
+
 function records<T extends object>(value: T[]): T[] {
   return Array.isArray(value) ? value.filter(row => row && typeof row === 'object' && !Array.isArray(row)) : [];
 }
@@ -204,9 +237,9 @@ export const generateCampaignFill = async (prompt: string, options: { npcs: bool
 
 /** Extracts structured campaign entities from a pasted document. */
 export const parseDocumentForEntities = async (documentContent: string, campaignContext?: string, signal?: AbortSignal): Promise<BatchAddData> => {
-  const instructions = `You are an expert TTRPG assistant. Your task is to parse the following document and extract all recognizable TTRPG entities (NPCs, Locations, Factions, Items, Adventures). Structure the extracted information into a valid JSON object that conforms to the provided schema. Propose only relationships supported by the document. For adventures, synthesize a cohesive adventure structure from the notes, creating scenes from logical sections of the text. ${linkInstructions} ${sceneLinkInstructions}`;
+  const instructions = `You are an expert TTRPG assistant. Your task is to parse the following document and extract all recognizable TTRPG entities (NPCs, Locations, Factions, Items, Adventures). Structure the extracted information into a valid JSON object that conforms to the provided schema. Propose only relationships supported by the document. When the document sets out scenes or numbered areas, return every one, in order, under its own title. Copy boxed or read-aloud text word for word, and leave readAloudText empty for a scene that has none. Put each clue, how it is found and what it points to in that scene's gmNotes, in the document's own words. Only when the document is loose notes, shape them into scenes and write short read-aloud text. ${linkInstructions} ${sceneLinkInstructions}`;
     
-  const result = await generateWithSchema(documentContent, campaignFillSchema, instructions, {}, 'quality', campaignContext, signal);
+  const result = await generateWithSchema(documentContent, documentSchema, instructions, {}, 'quality', campaignContext, signal);
     
   return postProcessResult(result);
 }

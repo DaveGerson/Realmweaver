@@ -2,7 +2,8 @@
 import type { Campaign, RollableTable } from '../../types/index';
 import type { DormantPiece } from '../../utils/dormantMaterial';
 import { generateText, generateWithSchema } from './core';
-import { getPlayedSessionsInOrder, getLastCompletedSession } from '../../utils/storyDerivations';
+import { openEndLines } from '../../utils/sessionFacts';
+import { getPlayedSessionsInOrder, getLastRecappedSession } from '../../utils/storyDerivations';
 
 // --- Schemas ---
 
@@ -209,13 +210,22 @@ export interface CallbackComplicationRequest {
   useLiteModel?: boolean;
 }
 
-/** One `- Label (reason)` bullet per sampled piece, in the order the caller supplied them. */
+/** One sampled piece: its label, why it is dormant and what is so of it now, with the GM's own words indented under it. */
+function formatDormantPiece({ label, reason, life, isNew, gmWords }: DormantPiece): string {
+  const facts = [`- ${label} (${reason})`, life && `Recorded ${life}.`, isNew && 'New to the table: introduce them.'];
+  const words = gmWords ? `\n${gmWords.replace(/^/gm, '  ')}` : '';
+  return `${facts.filter(Boolean).join(' ')}${words}`;
+}
+
+/** The sampled pieces in the order the caller supplied them, and who may know what stands under them. */
 function formatDormantMaterialList(material: DormantPiece[]): string {
-  return material.map((piece) => `- ${piece.label} (${piece.reason})`).join('\n');
+  const list = material.map(formatDormantPiece).join('\n');
+  if (!material.some(piece => piece.gmWords)) return list;
+  return `${list}\n\nThe indented lines are the GM's own notes. They are GM-only: be true to them, and do not write as if the table already knows them.`;
 }
 
 const CALLBACK_COMPLICATION_INSTRUCTIONS =
-  'You are a master Dungeon Master, an expert at improvisation by reincorporation: the craft principle that the best twist is something the table has already established, not something invented from nothing. Write ONE complication for the current scene that reincorporates the supplied dormant material back into the story. Do not offer a menu of options — commit to a single complication the DM can read or paraphrase immediately (2-4 sentences). Do not break character.';
+  'You are a master Dungeon Master, an expert at improvisation by reincorporation: the craft principle that the best twist is something this campaign already holds, not something invented from nothing. Write ONE complication for the current scene that works the supplied dormant material into the story. Do not offer a menu of options — commit to a single complication the DM can read or paraphrase immediately (2-4 sentences). Do not break character.';
 
 /**
  * Builds the fully-synthesized prompt — there is no DM-typed text anywhere in
@@ -406,15 +416,14 @@ function gatherEngravedMoments(campaign: Campaign): string[] {
 
 /**
  * True when the campaign holds anything a cold open could be written from:
- * words in the last completed session's recap or loose ends, or at least one
+ * a last recap, a loose end still open, or at least one
  * engraved moment anywhere. Pure — re-exported through `aiService.ts` so the
  * Session Prep Wizard can decide whether to offer the action at all.
  */
 export const hasColdOpenMaterial = (campaign: Campaign): boolean => {
-  const lastCompleted = getLastCompletedSession(campaign);
-  const hasRecap = !!(lastCompleted?.recap ?? '').trim();
-  const hasLooseEnds = !!(lastCompleted?.looseEnds ?? '').trim();
-  return hasRecap || hasLooseEnds || gatherEngravedMoments(campaign).length > 0;
+  return Boolean(getLastRecappedSession(campaign)?.recap?.trim())
+    || openEndLines(campaign.sessionLogs ?? []).length > 0
+    || gatherEngravedMoments(campaign).length > 0;
 };
 
 export const generateColdOpen = async (request: ColdOpenRequest, signal?: AbortSignal): Promise<string> => {
@@ -426,9 +435,8 @@ export const generateColdOpen = async (request: ColdOpenRequest, signal?: AbortS
     );
   }
 
-  const lastCompleted = getLastCompletedSession(campaign);
-  const recapText = (lastCompleted?.recap ?? '').trim();
-  const looseEndsText = (lastCompleted?.looseEnds ?? '').trim();
+  const recapText = (getLastRecappedSession(campaign)?.recap ?? '').trim();
+  const looseEndsText = openEndLines(campaign.sessionLogs ?? []).join('\n');
   const moments = gatherEngravedMoments(campaign).slice(-MAX_COLD_OPEN_MOMENTS).reverse();
   const styleText = (campaign.styleProfile ?? '').trim();
 

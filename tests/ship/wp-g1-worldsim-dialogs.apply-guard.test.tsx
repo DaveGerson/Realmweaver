@@ -50,6 +50,8 @@ vi.mock('../../services/campaignService', () => ({
         updateLocation: h.updateLocation,
         updatePlot: h.updatePlot,
         updateAdventure: h.updateAdventure,
+    inDocument: (_id: string, write: () => unknown) => write(),
+    createNote: () => 'note-1',
     },
 }));
 

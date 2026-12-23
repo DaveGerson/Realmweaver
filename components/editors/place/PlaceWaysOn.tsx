@@ -8,6 +8,7 @@ import React from 'react';
 import type { Location, LocationConnection } from '@/types/index';
 import { TextButton } from '@/components/common/page';
 import { newId } from '@/utils/newId';
+import { roadsIn } from '@/utils/placeWays';
 import { RecordLine, composing } from '../record/RecordLine';
 import { TieLink, type Navigate } from '../record/RecordTies';
 import { INLINE_ACTION, SMALL_FIELD, midSentence } from '../record/recordStyles';
@@ -33,7 +34,7 @@ export const PlaceWaysOn: React.FC<PlaceWaysOnProps> = ({ draft, allLocations, o
     draft.form.id,
   );
   const others = allLocations.filter((other) => other.id !== place.id);
-  const reachedFrom = others.filter((other) => other.connections?.some((way) => way.targetLocationId === place.id));
+  const reachedFrom = roadsIn(place.id, [place, ...others]);
   const add = () => rows.add({ id: newId(), targetLocationId: '', description: '' });
 
   return (
@@ -104,18 +105,12 @@ export const PlaceWaysOn: React.FC<PlaceWaysOnProps> = ({ draft, allLocations, o
               </RecordLine>
             );
           })}
-          {reachedFrom.map((other) => {
-            const words = (other.connections ?? [])
-              .filter((way) => way.targetLocationId === place.id && way.description.trim())
-              .map((way) => way.description.trim())
-              .join('; ');
-            return (
-              <p key={other.id} className="rw-body pl-8 [overflow-wrap:anywhere]">
-                Reached from <TieLink type="location" id={other.id} name={other.name} onNavigate={onNavigate} />
-                {words ? `: ${words}` : '.'}
-              </p>
-            );
-          })}
+          {reachedFrom.map(({ place: other, words }) => (
+            <p key={other.id} className="rw-body pl-8 [overflow-wrap:anywhere]">
+              Reached from <TieLink type="location" id={other.id} name={other.name} onNavigate={onNavigate} />
+              {words.length > 0 ? `: ${words.join('; ')}` : '.'}
+            </p>
+          ))}
           <div className="pl-8">
             <TextButton size="inline" className={INLINE_ACTION} data-row-add onClick={add}>
               Add a way on

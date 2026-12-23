@@ -149,7 +149,10 @@ beforeEach(() => {
   );
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear(); // the wizard remembers Lazy prep here
+});
 
 // ── 1. "Drop into action" never hides ─────────────────────────────────────────
 
@@ -297,7 +300,7 @@ describe('"Reincorporate" names the ONE sampled piece', () => {
     await waitFor(() => expect(h.generateStrongStart).toHaveBeenCalledTimes(1));
     const [request] = h.generateStrongStart.mock.calls[0];
     expect(request.style).toBe('reincorporate');
-    expect(request.dormantPiece).toEqual({
+    expect(request.dormantPiece).toMatchObject({
       kind: 'plot',
       id: 'plot-dormant-1',
       label: 'The Cinder Crown',
@@ -379,7 +382,7 @@ describe('Go Live persists either new style the same way "Draft it from last ses
   it('folds an "action" draft into prepNotes with the strong-start encoding, from the Go Live step', async () => {
     openReview(emptyCampaign);
     fireEvent.click(actionChip());
-    await waitFor(() => expect(screen.getByRole('textbox', { name: COLD_OPEN_FIELD })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: COLD_OPEN_FIELD }).value).toBe('ACTION DRAFT'));
 
     fireEvent.click(screen.getByRole('button', { name: /^Go Live$/ }));
 

@@ -1,6 +1,7 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useCallback, useState } from 'react';
 import ReactDOM from 'react-dom';
+import { focusModalDialog, trapModalTab } from '@/components/common/DialogShell';
 import { Icons } from '@/components/common/Icons';
 import { inputBaseClasses } from '@/components/common/Textarea';
 import { campaignService } from '@/services/campaignService';
@@ -11,6 +12,7 @@ import {
 } from '@/utils/entityDetailExtractors';
 import type { QuickCardEntityType, EntityDetail, ExpandedDetail } from '@/utils/entityDetailExtractors';
 import { saveEntityField } from '@/utils/entityFieldSave';
+import { getModalLayerCount } from '@/utils/modalStack';
 import { calculatePopoverPosition } from '@/utils/popoverPosition';
 
 // Re-export so existing consumers importing QuickCardEntityType from here continue to work.
@@ -56,6 +58,7 @@ function makeQuickCardConfig(type: QuickCardEntityType): EntityTypeConfig {
     'session-log': 'Session',
     'player-character': 'Character',
     npc: 'NPC',
+    secret: 'Lead',
   };
   return {
     label: labelOverrides[type] ?? singularLabel,
@@ -77,6 +80,8 @@ const ENTITY_CONFIG: Record<QuickCardEntityType, EntityTypeConfig> = {
   'session-log':    makeQuickCardConfig('session-log'),
   'player-character': makeQuickCardConfig('player-character'),
   scene:            makeQuickCardConfig('scene'),
+  note:             makeQuickCardConfig('note'),
+  secret:           makeQuickCardConfig('secret'),
 };
 
 /** Gap kept between the popover and the trigger / the viewport edge. */
@@ -106,6 +111,8 @@ export interface EntityQuickCardProps {
    * the card closing on pointerdown and the click re-opening it.
    */
   anchorRef?: React.RefObject<HTMLElement | null>;
+  /** The link was pressed, not hovered: in a dialog the card then takes the focus. */
+  pressed?: boolean;
   /** Called when user clicks "View" or the card's navigate action */
   onNavigate: (entityType: QuickCardEntityType, entityId: string) => void;
   /** Called when the popover should close */
@@ -116,11 +123,51 @@ export interface EntityQuickCardProps {
   onPointerLeave?: (e: React.PointerEvent) => void;
 }
 
+/** The keyboard in an open card: where the focus goes as it opens and closes, and what Tab and Escape do. */
+function useCardKeyboard(
+  cardRef: React.RefObject<HTMLDivElement | null>,
+  { anchorRef, pressed, onClose }: Pick<EntityQuickCardProps, 'anchorRef' | 'pressed' | 'onClose'>,
+) {
+  // A link in a dialog opens its card over that dialog (z-[100]), below the banners.
+  const [dialogsBelow] = useState(getModalLayerCount);
+  const inDialog = dialogsBelow > 0;
+
+  /** Closes the card. When the focus is in it, its link has it back. */
+  const close = useCallback(() => {
+    if (cardRef.current?.contains(document.activeElement)) anchorRef?.current?.focus({ preventScroll: true });
+    onClose();
+  }, [cardRef, anchorRef, onClose]);
+
+  // A dialog keeps Tab to itself, so nothing else would reach a card pressed open in one. It keeps Tab the same way.
+  useLayoutEffect(() => {
+    if (inDialog && pressed && cardRef.current) focusModalDialog(cardRef.current);
+  }, [cardRef, inDialog, pressed]);
+  const keepTab = (e: React.KeyboardEvent) => {
+    if (inDialog && e.key === 'Tab') trapModalTab(e, cardRef.current);
+  };
+
+  // Escape closes the card and no more, wherever the focus is: caught before the field or the dialog it was pressed in
+  // hears it. A dialog opened over the card since has it first.
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || getModalLayerCount() > dialogsBelow) return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    };
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => document.removeEventListener('keydown', handleKeyDown, true);
+  }, [close, dialogsBelow]);
+
+  return { inDialog, close, keepTab };
+}
+
 export const EntityQuickCard: React.FC<EntityQuickCardProps> = React.memo(({
   entityType,
   entityId,
   triggerRect,
   anchorRef,
+  pressed,
   onNavigate,
   onClose,
   onPointerEnter,
@@ -128,6 +175,7 @@ export const EntityQuickCard: React.FC<EntityQuickCardProps> = React.memo(({
 }) => {
   const cardRef = useRef<HTMLDivElement>(null);
   const [isExpanded, setIsExpanded] = useState(false);
+  const { inDialog, close, keepTab } = useCardKeyboard(cardRef, { anchorRef, pressed, onClose });
   const config = ENTITY_CONFIG[entityType];
 
   const campaign = campaignService.getActiveCampaign();
@@ -161,28 +209,19 @@ export const EntityQuickCard: React.FC<EntityQuickCardProps> = React.memo(({
     setMeasuredTop(prev => (prev === next ? prev : next));
   });
 
-  // Close on Escape key
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
-
   // Close on outside click
   useEffect(() => {
     const handlePointerDown = (e: PointerEvent) => {
       const target = e.target as Node;
       if (anchorRef?.current && anchorRef.current.contains(target)) return;
       if (cardRef.current && !cardRef.current.contains(target)) {
-        onClose();
+        close();
       }
     };
     // Use capture so we intercept before the trigger's own pointer handler
     document.addEventListener('pointerdown', handlePointerDown, true);
     return () => document.removeEventListener('pointerdown', handlePointerDown, true);
-  }, [onClose, anchorRef]);
+  }, [close, anchorRef]);
 
   const handleCopyName = useCallback(() => {
     // In a non-secure context (plain http on the home network) `navigator.clipboard` is
@@ -192,13 +231,13 @@ export const EntityQuickCard: React.FC<EntityQuickCardProps> = React.memo(({
         // The browser may refuse the write (no focus, no permission); silently ignore
       });
     }
-    onClose();
-  }, [entityData, onClose]);
+    close();
+  }, [entityData, close]);
 
   const handleNavigate = useCallback(() => {
     onNavigate(entityType, entityId);
-    onClose();
-  }, [onNavigate, entityType, entityId, onClose]);
+    close();
+  }, [onNavigate, entityType, entityId, close]);
 
   const handleToggleExpand = useCallback(() => {
     setIsExpanded(prev => !prev);
@@ -207,10 +246,11 @@ export const EntityQuickCard: React.FC<EntityQuickCardProps> = React.memo(({
   if (isMobile) {
     return ReactDOM.createPortal(
       <div
-        className="fixed inset-0 z-[80] flex flex-col justify-end bg-slate-950/70 backdrop-blur-[2px]"
+        className={`fixed inset-0 ${inDialog ? 'z-[101]' : 'z-[80]'} flex flex-col justify-end bg-slate-950/70 backdrop-blur-[2px]`}
+        onKeyDown={keepTab}
         onPointerDown={(e) => {
           // Close when tapping the backdrop (not the card itself)
-          if (e.target === e.currentTarget) onClose();
+          if (e.target === e.currentTarget) close();
         }}
         role="dialog"
         aria-modal="true"
@@ -218,7 +258,8 @@ export const EntityQuickCard: React.FC<EntityQuickCardProps> = React.memo(({
       >
         <div
           ref={cardRef}
-          className={`flex w-full flex-col overflow-hidden rounded-t-2xl border border-b-0 border-white/10 border-t-2 ${config.edgeTopClass} bg-slate-900 shadow-float ${isExpanded ? 'max-h-[85vh]' : 'max-h-[70vh]'}`}
+          tabIndex={-1}
+          className={`flex w-full flex-col overflow-hidden rounded-t-2xl outline-none border border-b-0 border-white/10 border-t-2 ${config.edgeTopClass} bg-slate-900 shadow-float ${isExpanded ? 'max-h-[85vh]' : 'max-h-[70vh]'}`}
           style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
         >
           <QuickCardContent
@@ -228,7 +269,7 @@ export const EntityQuickCard: React.FC<EntityQuickCardProps> = React.memo(({
             entityId={entityId}
             onNavigate={handleNavigate}
             onCopyName={handleCopyName}
-            onClose={onClose}
+            onClose={close}
             isExpanded={isExpanded}
             onToggleExpand={handleToggleExpand}
           />
@@ -242,13 +283,15 @@ export const EntityQuickCard: React.FC<EntityQuickCardProps> = React.memo(({
   return ReactDOM.createPortal(
     <div
       ref={cardRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="false"
       aria-label={`Quick info: ${entityData?.name ?? 'Entity'}`}
-      className={`fixed z-50 flex max-h-[min(80vh,560px)] flex-col overflow-hidden rounded-xl border border-white/10 border-l-2 ${config.edgeLeftClass} bg-slate-900 shadow-float ${isExpanded ? 'w-96' : 'w-72'}`}
+      className={`fixed ${inDialog ? 'z-[101]' : 'z-50'} flex max-h-[min(80vh,560px)] flex-col overflow-hidden rounded-xl outline-none border border-white/10 border-l-2 ${config.edgeLeftClass} bg-slate-900 shadow-float ${isExpanded ? 'w-96' : 'w-72'}`}
       style={{ top: measuredTop ?? top, left }}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
+      onKeyDown={keepTab}
     >
       <QuickCardContent
         config={config}
@@ -257,7 +300,7 @@ export const EntityQuickCard: React.FC<EntityQuickCardProps> = React.memo(({
         entityId={entityId}
         onNavigate={handleNavigate}
         onCopyName={handleCopyName}
-        onClose={onClose}
+        onClose={close}
         isExpanded={isExpanded}
         onToggleExpand={handleToggleExpand}
       />

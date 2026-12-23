@@ -16,25 +16,24 @@
  *    with just name + description filled in, defaulted through the real
  *    `createDefaultNpc()` factory, and is per-line and idempotent (a second
  *    click on an already-promoted line does nothing).
- * 5. **A prepped scene gets the new NPC linked to it**, the way
- *    `QuickNpcGenerator` already does; with no active scene, promotion still
- *    creates the NPC but never calls `updateScene`.
- * 6. **`onNpcCreated` fires with the new id** when the prop is supplied.
- * 7. **A failed generation shows an error and renders no list.**
+ * 5. **The new NPC joins the scene** through `campaignService.bringIntoScene`,
+ *    as everyone made up at the table does. With a scene open nothing marks them as
+ *    met; with none they go on the Stage.
+ * 6. **A failed generation shows an error**, and keeps the crowd already on
+ *    screen if there is one.
  */
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import type { Campaign, Scene, Adventure } from '../types/index';
+import type { Campaign } from '../types/index';
 import { holdEnter, pressEnter } from './helpers/enterKey';
 
 const h = vi.hoisted(() => ({
   generateExtras: vi.fn(),
   buildCampaignContext: vi.fn((_options: Record<string, unknown>) => 'GENERATION-CONTEXT'),
   createNpc: vi.fn((_data: Record<string, unknown>) => 'npc-new-1'),
-  updateScene: vi.fn(),
-  addAutoEvent: vi.fn(() => true),
+  bringIntoScene: vi.fn(),
 }));
 
 vi.mock('@/services/aiService', () => ({
@@ -46,8 +45,7 @@ vi.mock('@/services/contextBuilder', () => ({ buildCampaignContext: h.buildCampa
 vi.mock('@/services/campaignService', () => ({
   campaignService: {
     createNpc: h.createNpc,
-    updateScene: h.updateScene,
-    addAutoEvent: h.addAutoEvent,
+    bringIntoScene: h.bringIntoScene,
   },
 }));
 
@@ -60,20 +58,12 @@ const EXTRAS = [
   { name: 'Sela Voss', detail: 'A scar through one eyebrow.' },
 ];
 
-const ACTIVE_SCENE = { id: 'scene-1', title: 'The Tollhouse', npcIds: ['npc-existing'] } as unknown as Scene;
-const ADVENTURE = { id: 'adv-1', title: 'Salt & Ruin' } as unknown as Adventure;
 const CAMPAIGN = { id: 'camp-1', title: 'Ashfall', setting: 'A dying empire' } as unknown as Campaign;
 
-function renderPanel(over: { activeScene?: Scene | null; adventure?: Adventure | null; onNpcCreated?: (id: string) => void } = {}) {
-  return render(
-    <ExtrasPanel
-      campaign={CAMPAIGN}
-      activeScene={over.activeScene === undefined ? ACTIVE_SCENE : over.activeScene}
-      adventure={over.adventure === undefined ? ADVENTURE : over.adventure}
-      isMockMode
-      onNpcCreated={over.onNpcCreated}
-    />
-  );
+const ON_A_SCENE = { ...CAMPAIGN, activeSceneId: 'quay', adventures: [{ id: 'adv', scenes: [{ id: 'quay' }] }] } as unknown as Campaign;
+
+function renderPanel(campaign = CAMPAIGN) {
+  return render(<ExtrasPanel campaign={campaign} isMockMode />);
 }
 
 const toggle = () => screen.getByRole('button', { name: /^extras$/i });
@@ -90,7 +80,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.buildCampaignContext.mockReturnValue('GENERATION-CONTEXT');
   h.createNpc.mockReturnValue('npc-new-1');
-  h.addAutoEvent.mockReturnValue(true);
   h.generateExtras.mockResolvedValue(EXTRAS);
 });
 
@@ -149,6 +138,23 @@ describe('generating asks the facade for a zero-prompt batch', () => {
     expect(await screen.findByText('504 gateway timeout')).toBeTruthy();
     expect(screen.queryByText('Bram Kettle')).toBeNull();
   });
+
+  it.each([
+    ['fails', () => Promise.reject(new Error('504 gateway timeout'))],
+    ['comes back empty', () => Promise.resolve([])],
+  ])('keeps the crowd, and who was promoted from it, when Generate more %s', async (_how, answer) => {
+    renderPanel();
+    fireEvent.click(toggle());
+    fireEvent.click(generateButton());
+    await screen.findByText('Bram Kettle');
+    fireEvent.click(screen.getByRole('button', { name: 'Promote to NPC: Bram Kettle' }));
+
+    h.generateExtras.mockImplementationOnce(answer);
+    fireEvent.click(generateButton());
+    await screen.findByRole('alert');
+    expect(screen.getByRole('button', { name: 'Added: Bram Kettle' })).toBeTruthy();
+    expect(screen.getByText('Sela Voss')).toBeTruthy();
+  });
 });
 
 // --- 3. copy-all, never reporting success early -------------------------------
@@ -199,9 +205,9 @@ describe('copy-all never reports success before the write resolves', () => {
   });
 });
 
-// --- 4, 5 & 6. Promote to NPC --------------------------------------------------
+// --- 4 & 5. Promote to NPC --------------------------------------------------
 
-describe('Promote to NPC creates a minimal NPC and links it', () => {
+describe('Promote to NPC creates a minimal NPC and brings them into the scene', () => {
   it('creates an NPC with just name + description, defaulted via createDefaultNpc()', async () => {
     renderPanel();
     fireEvent.click(toggle());
@@ -220,40 +226,19 @@ describe('Promote to NPC creates a minimal NPC and links it', () => {
     expect(created.history).toEqual([]);
   });
 
-  it('links the new NPC to the active scene, the way QuickNpcGenerator does', async () => {
-    renderPanel();
+  it.each([
+    ['not as met with a scene open', ON_A_SCENE, false],
+    ['on stage with none', CAMPAIGN, true],
+    ['on stage when the scene is gone', { ...ON_A_SCENE, adventures: [] }, true],
+  ])('brings the new NPC into play once, %s', async (_how, campaign, met) => {
+    renderPanel(campaign);
     fireEvent.click(toggle());
     fireEvent.click(generateButton());
     await screen.findByText('Bram Kettle');
 
     fireEvent.click(screen.getAllByRole('button', { name: /promote to npc/i })[0]);
 
-    expect(h.updateScene).toHaveBeenCalledWith('adv-1', 'scene-1', { npcIds: ['npc-existing', 'npc-new-1'] });
-  });
-
-  it('logs an npc-created event and calls onNpcCreated with the new id', async () => {
-    const onNpcCreated = vi.fn();
-    renderPanel({ onNpcCreated });
-    fireEvent.click(toggle());
-    fireEvent.click(generateButton());
-    await screen.findByText('Bram Kettle');
-
-    fireEvent.click(screen.getAllByRole('button', { name: /promote to npc/i })[0]);
-
-    expect(h.addAutoEvent).toHaveBeenCalledWith('npc-created', expect.stringContaining('Bram Kettle'));
-    expect(onNpcCreated).toHaveBeenCalledWith('npc-new-1');
-  });
-
-  it('never calls updateScene when there is no active scene', async () => {
-    renderPanel({ activeScene: null });
-    fireEvent.click(toggle());
-    fireEvent.click(generateButton());
-    await screen.findByText('Bram Kettle');
-
-    fireEvent.click(screen.getAllByRole('button', { name: /promote to npc/i })[0]);
-
-    expect(h.createNpc).toHaveBeenCalledTimes(1);
-    expect(h.updateScene).not.toHaveBeenCalled();
+    expect(h.bringIntoScene.mock.calls).toEqual([['npc-new-1', met]]);
   });
 
   it('is idempotent — a second click on an already-promoted line creates nothing more', async () => {
@@ -282,7 +267,7 @@ describe('Promote to NPC creates a minimal NPC and links it', () => {
   });
 });
 
-// --- 8. Cancel and late responses ---------------------------------------------
+// --- 7. Cancel and late responses ---------------------------------------------
 
 describe('cancelling a running request', () => {
   const MORE_EXTRAS = [

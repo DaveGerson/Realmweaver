@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { DOCUMENT_SEARCH_FIELDS, documentSearchText, type DocumentSearchKind } from '../../utils/documentSearch';
+import { DOCUMENT_SEARCH_FIELDS, documentSearchText, matchedLine, type DocumentSearchKind } from '../../utils/documentSearch';
 
 describe('canonical document search fields', () => {
   it('declares a field list for every palette entity kind', () => {
     const expected: DocumentSearchKind[] = [
-      'npc', 'location', 'faction', 'item', 'adventure', 'article', 'session-log', 'plot', 'player-character', 'scene', 'note',
+      'npc', 'location', 'faction', 'item', 'adventure', 'article', 'secret', 'session-log', 'plot', 'player-character', 'scene', 'zone', 'note',
     ];
     expect(Object.keys(DOCUMENT_SEARCH_FIELDS).sort()).toEqual(expected.sort());
     for (const kind of expected) expect(DOCUMENT_SEARCH_FIELDS[kind].length).toBeGreaterThan(0);
@@ -31,12 +31,17 @@ describe('canonical document search fields', () => {
         name: 'The old crane',
         investigationChecks: [{ id: 'check-id', description: 'check-description-token', outcome: 'check-outcome-token' }],
       }],
+      pictures: [{ id: 'picture-id', pins: [{ id: 'pin-id', label: 'smugglers-landing-token', playerLabel: 'sea-cave-token' }] }],
     };
     const locationText = documentSearchText('location', location);
     expect(locationText).toContain('salt-wind-token');
     expect(locationText).toContain('brass-key-token');
     expect(locationText).toContain('check-description-token');
     expect(locationText).toContain('check-outcome-token');
+    expect(locationText).toContain('smugglers-landing-token');
+    expect(locationText).toContain('sea-cave-token');
+    expect(matchedLine('location', location, 'landing')).toMatchObject({ label: 'Pin on a picture' });
+    expect(locationText).not.toContain('pin-id');
     expect(locationText).not.toContain('internal-id');
     expect(locationText).not.toContain('check-id');
 
@@ -87,5 +92,45 @@ describe('canonical document search fields', () => {
     expect(searchable.startsWith('Tide notes opening')).toBe(true);
     expect(searchable.endsWith('end-of-full-source')).toBe(true);
     expect(searchable).not.toContain('\n');
+  });
+});
+
+describe('the line that matched', () => {
+  const ilsa = {
+    name: 'Ilsa Marren', aliases: ['Gullmother'], description: 'Runs the ferry.',
+    secrets: `${'She keeps to the quay. '.repeat(8)}The week before the wreck she watered the lamp oil, and she told nobody but Oona.${' She waits.'.repeat(20)}`,
+  };
+
+  it('is the first field that holds the words, by its name on screen', () => {
+    expect(matchedLine('npc', ilsa, 'gullmother')).toMatchObject({ label: 'Also known as', text: 'Gullmother' });
+    expect(matchedLine('npc', { ...ilsa, description: 'Has watered eyes.' }, 'watered')?.label).toBe('Description');
+  });
+
+  it('is cut at word ends, with the match near its start so a narrow row still shows it', () => {
+    const line = matchedLine('npc', ilsa, ' WATERED the lamp ')!;
+    expect(line.label).toBe('Secrets');
+    expect(line.text.length).toBeLessThan(100);
+    expect(line.text.indexOf('watered the lamp')).toBeGreaterThan(0);
+    expect(line.text.indexOf('watered the lamp')).toBeLessThan(30);
+    const words = line.text.replace(/…/g, '').split(' ');
+    expect(words.every((word) => ilsa.secrets.split(' ').some((own) => own.startsWith(word) && own.replace(/[.,]$/, '') === word.replace(/[.,]$/, '')))).toBe(true);
+    expect(line.whole).toBe(ilsa.secrets);
+  });
+
+  it('keeps the whole of a long run of letters that was typed', () => {
+    const typed = 'long prose '.repeat(12).trim();
+    expect(matchedLine('article', { title: 'Tides', content: `Before. ${typed} After.` }, typed)?.text).toContain(typed);
+  });
+
+  it('is nothing when the words span two fields, or nothing was typed', () => {
+    expect(matchedLine('npc', ilsa, 'marren gullmother')).toBeUndefined();
+    expect(matchedLine('npc', ilsa, '  ')).toBeUndefined();
+  });
+
+  it('says when a log entry it comes from was taken back', () => {
+    const entry = (type: string) => ({ title: 'Session 4', structuredNotes: [{ type, content: 'Party learned: The oil was watered' }] });
+    const label = (type: string) => matchedLine('session-log', entry(type), 'watered')?.label;
+    expect(label('discovery')).toBe('Log entry');
+    expect(label('discovery-withdrawn')).toBe('Log entry, taken back');
   });
 });

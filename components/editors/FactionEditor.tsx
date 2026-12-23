@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import type { Faction, NPC, Location, Campaign } from '../../types/index';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
+import { placesControlledBy } from '@/utils/backlinkUtils';
 import { recordLabels } from '@/utils/recordLabels';
 import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
@@ -93,11 +94,14 @@ function FactionConnections({ faction, campaign, onNavigate, isPreview }:
   );
 }
 
-function FactionLink({ field, target, records, onChange, onNavigate }: {
-  field: 'leaderId' | 'headquartersLocationId';
+type FactionLinkField = 'leaderId' | 'headquartersLocationId';
+type SetFactionLink = (field: FactionLinkField, targetId: string | undefined) => void;
+
+function FactionLink({ field, target, records, onSet, onNavigate }: {
+  field: FactionLinkField;
   target?: string;
   records: (NPC | Location)[];
-  onChange: React.ChangeEventHandler<HTMLSelectElement>;
+  onSet: SetFactionLink;
   onNavigate: FactionEditorProps['onNavigate'];
 }) {
   const leader = field === 'leaderId';
@@ -106,7 +110,7 @@ function FactionLink({ field, target, records, onChange, onNavigate }: {
   return (
     <div>
       <label htmlFor={id} className={`${fieldLabelClasses} mb-1.5`}>{leader ? 'Leader' : 'Headquarters'}</label>
-      <select id={id} name={field} value={target || ''} onChange={onChange}
+      <select id={id} name={field} value={target || ''} onChange={e => onSet(field, e.target.value || undefined)}
         className={`${inputBaseClasses} w-full px-3 py-2`}>
         <option value="">{leader ? 'No known leader' : '-- None / Unknown --'}</option>
         {records.map(row => <option key={row.id} value={row.id}>{labels.get(row.id)}</option>)}
@@ -120,6 +124,48 @@ function FactionLink({ field, target, records, onChange, onNavigate }: {
             label={labels.get(target)} onNavigate={onNavigate} />
         </div>
       )}
+    </div>
+  );
+}
+
+const MAX_SEATS_OFFERED = 3;
+
+/**
+ * Where the faction is based. While that is empty, the places it already holds are offered. Holding a place and being
+ * based there are two facts: a press sets the second, and nothing else does.
+ */
+function FactionSeat({ faction, places, onSet, onNavigate }: {
+  faction: Faction;
+  places: Location[];
+  onSet: SetFactionLink;
+  onNavigate: FactionEditorProps['onNavigate'];
+}) {
+  const seatRef = useRef<HTMLDivElement>(null);
+  const ids = React.useId();
+  const labels = recordLabels(places);
+  const held = faction.headquartersLocationId ? [] : placesControlledBy(places, faction.id).slice(0, MAX_SEATS_OFFERED);
+  const choose = (placeId: string) => {
+    onSet('headquartersLocationId', placeId);
+    // The offer goes with the press, so the focus moves to the choice it made.
+    seatRef.current?.querySelector('select')?.focus();
+  };
+  return (
+    <div ref={seatRef}>
+      <FactionLink field="headquartersLocationId" target={faction.headquartersLocationId} records={places}
+        onSet={onSet} onNavigate={onNavigate} />
+      {held.map(place => (
+        <p key={place.id} className="mt-1.5 text-sm text-slate-300">
+          <span id={`${ids}-${place.id}`}>They hold {labels.get(place.id)}.</span>{' '}
+          <button
+            type="button"
+            onClick={() => choose(place.id)}
+            aria-describedby={`${ids}-${place.id}`}
+            className="rounded text-left font-medium text-amber-300 underline-offset-4 transition-colors hover:text-amber-200 hover:underline focus:outline-hidden focus-visible:ring-2 focus-visible:ring-amber-400/70 pointer-coarse:min-h-11"
+          >
+            Make it their headquarters.
+          </button>
+        </p>
+      ))}
     </div>
   );
 }
@@ -213,11 +259,9 @@ export const FactionEditor: React.FC<FactionEditorProps> = ({ faction, allNpcs, 
     }
   };
 
-  const handleLinkChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const { name, value } = e.target;
-    const targetId = value || undefined;
-    setFormData(prev => ({ ...prev, [name]: targetId }));
-    onUpdate(faction.id, { [name]: targetId });
+  const setLink: SetFactionLink = (field, targetId) => {
+    setFormData(prev => ({ ...prev, [field]: targetId }));
+    onUpdate(faction.id, { [field]: targetId });
   };
 
   const handleDelete = async () => {
@@ -398,6 +442,8 @@ export const FactionEditor: React.FC<FactionEditorProps> = ({ faction, allNpcs, 
                 )}
               </div>
 
+              <FactionSeat faction={formData} places={allLocations} onSet={setLink} onNavigate={onNavigate} />
+
               {/* Goals */}
               <div>
                 <div className="flex justify-between items-center mb-1.5">
@@ -449,9 +495,7 @@ export const FactionEditor: React.FC<FactionEditorProps> = ({ faction, allNpcs, 
           {activeTab === 'members' && (
             <div className="space-y-6">
               <FactionLink field="leaderId" target={formData.leaderId} records={allNpcs}
-                onChange={handleLinkChange} onNavigate={onNavigate} />
-              <FactionLink field="headquartersLocationId" target={formData.headquartersLocationId} records={allLocations}
-                onChange={handleLinkChange} onNavigate={onNavigate} />
+                onSet={setLink} onNavigate={onNavigate} />
 
               {/* Members list */}
               <div>

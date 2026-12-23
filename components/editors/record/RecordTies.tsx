@@ -9,8 +9,9 @@
  *     <RecordThreads campaign={campaign} recordId={npc.id} recordType="npc" onNavigate={go} />
  *   </RecordTies>
  *
- * What it shows comes only from facts the records hold: the plots that list this record, the
- * leads linked to it, the scenes it is in, and the records that mention it (`computeBacklinks`).
+ * What it shows comes only from what the records hold: the promises still open that name this
+ * record, the plots that list it, the leads linked to it, the scenes it is in, the maps that show
+ * it, the sessions it was met in, and the records, sessions and notes that mention it (`everythingNaming`, `recordMentions`).
  * Nothing here ranks them or decides which matter: every one is said, in the book's order.
  *
  * A lead the party has not learned is not named: it stands covered, with "Open it" for the GM
@@ -22,7 +23,8 @@ import { twMerge } from 'tailwind-merge';
 import type { Campaign } from '@/types/index';
 import type { QuickCardEntityType } from '@/components/common/EntityQuickCard';
 import { TextButton } from '@/components/common/page';
-import { computeBacklinks, type BacklinkEntry } from '@/utils/backlinkUtils';
+import { everythingNaming } from '@/components/common/textMentions';
+import { MENTIONED_IN, recordMentions, SHOWN_ON, type BacklinkEntry, type GroupedBacklinks } from '@/utils/backlinkUtils';
 import { leadsNaming } from '@/utils/leadTies';
 import { RecordLink, type Navigate } from './RecordLink';
 import { INLINE_ACTION, midSentence } from './recordStyles';
@@ -78,13 +80,17 @@ export function joinNodes(nodes: React.ReactNode[]): React.ReactNode {
  * covered the name is not in the page. Key it by the record and the lead, so it covers itself
  * for the next record.
  */
-export const CoveredLead: React.FC<{ title: string }> = ({ title }) => {
+export const CoveredLead: React.FC<{ id: string; title: string; onNavigate?: Navigate }> = ({ id, title, onNavigate }) => {
   const [open, setOpen] = useState(false);
   return (
     <>
       {open ? (
         <>
-          the lead <span className="bg-rw-plate box-decoration-clone px-1">{title}</span>, which the party has not learned
+          the lead{' '}
+          <span className="bg-rw-plate box-decoration-clone px-1">
+            <TieLink type="secret" id={id} name={title} onNavigate={onNavigate} />
+          </span>
+          , which the party has not learned
         </>
       ) : (
         <>
@@ -136,23 +142,51 @@ const Names: React.FC<{ entries: BacklinkEntry[]; onNavigate?: Navigate }> = ({ 
   );
 };
 
+/** One sentence that names records after its words; nothing when there are none. */
+const NamedIn: React.FC<{ tie: string; words: string; entries: BacklinkEntry[]; onNavigate?: Navigate }> = ({ tie, words, entries, onNavigate }) =>
+  entries.length > 0 ? <p data-tie={tie}>{words} <Names entries={entries} onNavigate={onNavigate} />.</p> : null;
+
 interface RecordThreadsProps {
   campaign: Campaign | undefined;
   recordId: string;
-  /** The record's kind, as `computeBacklinks` names it ('npc', 'location', 'faction'…). */
+  /** The record's kind, as `everythingNaming` takes it ('npc', 'location', 'faction'…). */
   recordType: string;
   onNavigate?: Navigate;
   /** The words for a scene this record is in: "Appears in" for a person, "The setting of" for a place. */
   sceneWords?: string;
 }
 
+/** Entries by the words that say how each is tied, in the order those words come up. */
+function byLabel(entries: BacklinkEntry[]): Array<[string, BacklinkEntry[]]> {
+  const byWay = new Map<string, BacklinkEntry[]>();
+  for (const entry of entries) {
+    byWay.set(entry.relationshipLabel, [...(byWay.get(entry.relationshipLabel) ?? []), entry]);
+  }
+  return [...byWay];
+}
+
+/** The words for a picture that shows the record, as `SHOWN_ON` says them. */
+const SHOWN = new Set(Object.values(SHOWN_ON));
+/** The sessions a record was in play in: "Met in", "Visited in", "In a fight in". */
+const inPlay = (entry: BacklinkEntry) => !entry.openLine && entry.relationshipLabel !== MENTIONED_IN;
+
+/** Where a record is mentioned: the ties other records store, then the sessions and notes whose words name it, each once. */
+function mentionsOf(campaign: Campaign, recordId: string, recordType: string, { 'session-log': sessions = [], note: notes = [] }: GroupedBacklinks): BacklinkEntry[] {
+  const inWords = [...sessions, ...notes].filter((entry) => entry.relationshipLabel === MENTIONED_IN);
+  const seen = new Set<string>();
+  return [...recordMentions(campaign, recordId, recordType), ...inWords].filter((entry) => {
+    const key = `${entry.entityType}:${entry.id}`;
+    return !seen.has(key) && seen.add(key);
+  });
+}
+
 /**
- * What the rest of the book says about a record, as sentences: the plots and leads that name
- * it, the scenes it is in, and where it is mentioned. Each is left out when there is nothing
- * to say.
+ * What the rest of the book says about a record, as sentences: the promises still open that name
+ * it, the plots and leads that do, the scenes it is in, the maps that show it, the sessions it was
+ * met in, and where it is mentioned. Each is left out when there is nothing to say.
  */
 export const RecordThreads: React.FC<RecordThreadsProps> = ({ campaign, recordId, recordType, onNavigate, sceneWords = 'Appears in' }) => {
-  const backlinks = useMemo(() => (campaign ? computeBacklinks(recordId, recordType, campaign) : {}), [campaign, recordId, recordType]);
+  const backlinks = useMemo<GroupedBacklinks>(() => (campaign ? everythingNaming(campaign, recordId, recordType) : {}), [campaign, recordId, recordType]);
   const leads = useMemo(() => leadsNaming(campaign, recordId, recordType), [campaign, recordId, recordType]);
 
   // A plot names the record when it lists it (`relatedEntityIds`) or its text mentions it. Read
@@ -164,12 +198,11 @@ export const RecordThreads: React.FC<RecordThreadsProps> = ({ campaign, recordId
         .map((plot) => ({ id: plot.id, name: plot.title, entityType: 'plot', relationshipLabel: 'Involved in' })),
     [campaign, recordId],
   );
-  const scenes = (backlinks.scene ?? []).filter((entry) => entry.relationshipLabel !== 'Mentioned in');
-  const mentions = [
-    ...(backlinks.article ?? []),
-    ...(backlinks.scene ?? []).filter((entry) => entry.relationshipLabel === 'Mentioned in'),
-    ...(['npc', 'location', 'faction'] as const).flatMap((type) => (backlinks[type] ?? []).filter((entry) => entry.relationshipLabel === 'Mentioned in')),
-  ].filter((entry, index, list) => list.findIndex((other) => other.id === entry.id && other.entityType === entry.entityType) === index);
+  const scenes = (backlinks.scene ?? []).filter((entry) => entry.relationshipLabel !== MENTIONED_IN);
+  const shown = (backlinks.location ?? []).filter((entry) => SHOWN.has(entry.relationshipLabel));
+  const sessions = backlinks['session-log'] ?? [];
+  const madeFrom = (backlinks.note ?? []).filter((entry) => entry.relationshipLabel !== MENTIONED_IN);
+  const mentions = useMemo(() => (campaign ? mentionsOf(campaign, recordId, recordType, backlinks) : []), [campaign, recordId, recordType, backlinks]);
 
   const threadNodes: React.ReactNode[] = [];
   if (plots.length > 0) {
@@ -185,33 +218,32 @@ export const RecordThreads: React.FC<RecordThreadsProps> = ({ campaign, recordId
     threadNodes.push(
       <>
         {learned.length === 1 ? 'the lead ' : 'the leads '}
-        {joinNodes(learned.map((lead) => <span key={lead.id}>{lead.title}</span>))}
+        {joinNodes(learned.map((lead) => <TieLink key={lead.id} type="secret" id={lead.id} name={lead.title} onNavigate={onNavigate} />))}
       </>,
     );
   }
   for (const lead of leads) {
-    if (!lead.learned) threadNodes.push(<CoveredLead key={`${recordType}-${recordId}-${lead.id}`} title={lead.title} />);
+    if (!lead.learned) threadNodes.push(<CoveredLead key={`${recordType}-${recordId}-${lead.id}`} id={lead.id} title={lead.title} onNavigate={onNavigate} />);
   }
 
   return (
     <>
+      {sessions.filter((entry) => entry.openLine).map((entry) => (
+        <p key={`${entry.id}-${entry.openLine}`} data-tie="open">
+          Still open from <TieLink type="session-log" id={entry.id} name={entry.name} onNavigate={onNavigate} />: {entry.openLine}
+        </p>
+      ))}
       {threadNodes.length > 0 && (
         <p data-tie="threads">
           {plots.length > 0 ? 'In ' : 'Named in '}
           {joinNodes(threadNodes)}.
         </p>
       )}
-      {scenes.length > 0 && (
-        <p data-tie="scenes">
-          {sceneWords} {scenes.length === 1 ? 'the scene ' : 'the scenes '}
-          <Names entries={scenes} onNavigate={onNavigate} />.
-        </p>
-      )}
-      {mentions.length > 0 && (
-        <p data-tie="mentions">
-          Mentioned in <Names entries={mentions} onNavigate={onNavigate} />.
-        </p>
-      )}
+      <NamedIn tie="scenes" words={`${sceneWords} the scene${scenes.length === 1 ? '' : 's'}`} entries={scenes} onNavigate={onNavigate} />
+      {byLabel(shown).map(([words, entries]) => <NamedIn key={words} tie="shown" words={words} entries={entries} onNavigate={onNavigate} />)}
+      {byLabel(sessions.filter(inPlay)).map(([way, entries]) => <NamedIn key={way} tie="sessions" words={way} entries={entries} onNavigate={onNavigate} />)}
+      <NamedIn tie="made-from" words={`Made from the note${madeFrom.length === 1 ? '' : 's'}`} entries={madeFrom} onNavigate={onNavigate} />
+      <NamedIn tie="mentions" words="Mentioned in" entries={mentions} onNavigate={onNavigate} />
     </>
   );
 };

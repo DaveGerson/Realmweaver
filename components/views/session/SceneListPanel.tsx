@@ -7,8 +7,12 @@ import { twMerge } from 'tailwind-merge';
 import { campaignService } from '@/services/campaignService';
 import { EntityLink } from '@/components/common/EntityLink';
 import { inputBaseClasses } from '@/components/common/Textarea';
+import { withUndo } from '@/components/common/useDraftUndo';
+import { useOptionalToast } from '@/hooks/useToast';
 import type { QuickCardEntityType } from '@/components/common/EntityQuickCard';
 import { LooseEndsPanel } from './LooseEndsPanel';
+import { PANEL_HEADING } from './panelStyles';
+import { StrongStartText } from './StrongStartText';
 // Strong start (docs/design/lazy-dm-lens.md §4 R1) is zero-new-schema: it is
 // written by the Session Prep Wizard as a leading delimited section of
 // `prepNotes`. Reuse the wizard's own encoder/decoder so the write side and
@@ -31,7 +35,6 @@ interface SceneListPanelProps {
     activeSceneId: string | null | undefined;
     campaign: Campaign;
     sessionLog: SessionLog;
-    previousSessionRecap: string | null;
     mobileTab: 'scenes' | 'active' | 'tools';
     onSelectScene: (sceneId: string) => void;
     onNavigate?: (entityType: QuickCardEntityType, entityId: string) => void;
@@ -59,9 +62,6 @@ const sceneStatusIcon = (scene: Scene, isActive: boolean) => {
     }
 };
 
-/** The rail's section headings: small letter-spaced caps, structural. */
-const RAIL_HEADING = 'text-[11px] font-semibold text-slate-400 uppercase tracking-[0.18em]';
-
 /** Controls that only show on hover with a mouse — but always on touch, and on keyboard focus. */
 const HOVER_REVEAL =
     'opacity-100 @min-[60rem]/runner:opacity-0 @min-[60rem]/runner:group-hover/scene:opacity-100 @min-[60rem]/runner:group-focus-within/scene:opacity-100 @min-[60rem]/runner:focus-visible:opacity-100';
@@ -71,7 +71,6 @@ export const SceneListPanel: React.FC<SceneListPanelProps> = ({
     activeSceneId,
     campaign,
     sessionLog,
-    previousSessionRecap,
     mobileTab,
     onSelectScene,
     onNavigate,
@@ -81,6 +80,12 @@ export const SceneListPanel: React.FC<SceneListPanelProps> = ({
     spotlightTonight,
 }) => {
     const [beatInput, setBeatInput] = useState('');
+  const toast = useOptionalToast();
+
+  const handleDeleteBeat = (beatId: string) => {
+    const putBack = campaignService.deleteBeat(beatId);
+    if (putBack) toast?.addToast('Beat deleted.', 'info', withUndo(putBack));
+  };
     const [shelfOpen, setShelfOpen] = useState(false);
 
     const handleAddBeat = useCallback(() => {
@@ -125,11 +130,10 @@ export const SceneListPanel: React.FC<SceneListPanelProps> = ({
                     <h2 className="text-[11px] font-semibold text-amber-300/90 uppercase tracking-[0.18em] mb-2 flex items-center gap-1.5">
                         <Icons.Zap className="w-3.5 h-3.5" aria-hidden="true" /> Strong Start
                     </h2>
-                    {/* The first thing the DM says, so it reads as prose on the page. */}
-                    <p className="surface-page rounded-lg px-3 py-2.5 font-serif text-[14px] leading-relaxed text-slate-100 whitespace-pre-wrap">{strongStart}</p>
+          <StrongStartText text={strongStart} />
                 </div>
             )}
-            <h2 className={twMerge(RAIL_HEADING, 'mb-1 px-1')}>Scenes</h2>
+      <h2 className={twMerge(PANEL_HEADING, 'mb-1 px-1')}>Scenes</h2>
             {onAddScene && plannedScenes.length > 0 && (
                 <p className="text-[11px] text-slate-500 mb-2 px-1">Play them in any order</p>
             )}
@@ -267,22 +271,9 @@ export const SceneListPanel: React.FC<SceneListPanelProps> = ({
                 </div>
             )}
 
-            {/* Previous Session Recap */}
-            {previousSessionRecap && (
-                <div className="mt-6 px-1">
-                    <h2 className={twMerge(RAIL_HEADING, 'mb-2')}>Last Session</h2>
-                    <p className="text-xs text-slate-300 leading-relaxed">
-                        {previousSessionRecap.substring(0, 300)}{previousSessionRecap.length > 300 ? '...' : ''}
-                    </p>
-                </div>
-            )}
-
-            {/* Loose ends carried forward (roadmap L3) */}
-            <LooseEndsPanel campaign={campaign} onNavigate={onNavigate} />
-
             {/* Beats Section */}
             <div className="mt-6">
-                <h2 className={twMerge(RAIL_HEADING, 'mb-2 px-1')}>Beats</h2>
+        <h2 className={twMerge(PANEL_HEADING, 'mb-2 px-1')}>Beats</h2>
                 <div className="space-y-0.5">
                     {(sessionLog.beats || []).map((beat: Beat) => (
                         <div
@@ -325,7 +316,7 @@ export const SceneListPanel: React.FC<SceneListPanelProps> = ({
                                 </button>
                             )}
                             <button
-                                onClick={() => campaignService.deleteBeat(beat.id)}
+                onClick={() => handleDeleteBeat(beat.id)}
                                 className={twMerge(
                                     "flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md transition-opacity text-slate-500 hover:text-red-300 hover:bg-red-500/10",
                                     "focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70",
@@ -366,10 +357,13 @@ export const SceneListPanel: React.FC<SceneListPanelProps> = ({
                 </div>
             </div>
 
+      {/* Loose ends carried forward (roadmap L3), under tonight's own beats */}
+      <LooseEndsPanel campaign={campaign} onNavigate={onNavigate} />
+
             {/* Spotlight tonight — who has had a moment, read off the running log */}
             {spotlightTonight && spotlightTonight.length > 0 && (
                 <div className="mt-6">
-                    <h2 className={twMerge(RAIL_HEADING, 'mb-2 px-1')}>Spotlight Tonight</h2>
+          <h2 className={twMerge(PANEL_HEADING, 'mb-2 px-1')}>Spotlight Tonight</h2>
                     <ul className="space-y-1.5" aria-label="Spotlight tonight">
                         {spotlightTonight.map(entry => (
                             <li key={entry.pcId} className="flex items-center justify-between gap-2 px-1 text-xs">

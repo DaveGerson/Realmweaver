@@ -1,6 +1,6 @@
 
 import React, { useRef, useState } from 'react';
-import type { Campaign, Scene, Adventure } from '@/types';
+import type { Campaign } from '@/types';
 import { Icons } from '@/components/common/Icons';
 import { Button } from '@/components/common/Button';
 import { twMerge } from 'tailwind-merge';
@@ -8,9 +8,11 @@ import { campaignService } from '@/services/campaignService';
 import { generateExtras, type ExtraNpc } from '@/services/aiService';
 import { buildCampaignContext } from '@/services/contextBuilder';
 import { createDefaultNpc } from '@/utils/entityUtils';
+import { resolveSceneById } from '@/utils/storyDerivations';
 import { useAiRequest } from '@/hooks/useAiRequest';
 import { CancelRequestButton } from '@/components/dialogs/CancelRequestButton';
 import { requestErrorText } from '@/components/dialogs/requestErrorText';
+import { TOOL_BUTTON, TOOL_OPEN } from './panelStyles';
 
 /**
  * §4.8 — Extras & spear-carriers (Sly Flourish step 6, scoped to the truly
@@ -19,20 +21,16 @@ import { requestErrorText } from '@/components/dialogs/requestErrorText';
  * click generates 4-6 throwaway name + one-line-detail pairs for a crowd
  * scene, shown as plain copy-ready text. Each line can optionally be
  * promoted to a real NPC — everything else defaulted via the existing
- * `createDefaultNpc()` factory (read-only import) — and, the way
- * `QuickNpcGenerator.tsx` already does, linked to the active scene when one
- * is prepped and reported to the host via `onNpcCreated` when supplied.
+ * `createDefaultNpc()` factory (read-only import) — who joins the scene the
+ * way everyone made up at the table does (`bringIntoScene`), and is not
+ * marked as met. With no scene open they go on the Stage.
  */
 
 const EXTRAS_COUNT = 5;
 
 export interface ExtrasPanelProps {
     campaign: Campaign;
-    activeScene: Scene | null;
-    adventure: Adventure | null;
     isMockMode: boolean;
-    /** Forwarded to the caller after each promotion, same contract as `QuickNpcGenerator`'s prop of the same name. */
-    onNpcCreated?: (npcId: string) => void;
 }
 
 interface GenerateRowProps {
@@ -54,7 +52,7 @@ function GenerateRow({ generating, again, onGenerate, onCancel }: GenerateRowPro
         size="sm"
         onClick={onGenerate}
         disabled={generating}
-        className="flex-1 h-10 md:h-9"
+        className="flex-1 h-10 @min-[60rem]/runner:h-9"
       >
         {generating ? (
           <Icons.Loader className="w-4 h-4 animate-spin mr-1.5" aria-hidden="true" />
@@ -64,13 +62,14 @@ function GenerateRow({ generating, again, onGenerate, onCancel }: GenerateRowPro
         {again ? 'Generate more' : 'Generate extras'}
       </Button>
       {generating && (
-        <CancelRequestButton onCancel={onCancel} focusAfter={generateRef} className="h-10 md:h-9 flex-shrink-0" />
+        <CancelRequestButton onCancel={onCancel} focusAfter={generateRef} className="h-10 @min-[60rem]/runner:h-9 flex-shrink-0" />
       )}
     </div>
   );
 }
 
-export const ExtrasPanel: React.FC<ExtrasPanelProps> = ({ campaign, activeScene, adventure, isMockMode, onNpcCreated }) => {
+/** A few background people for the scene, a name and a detail each. */
+export const ExtrasPanel: React.FC<ExtrasPanelProps> = ({ campaign, isMockMode }) => {
     const [expanded, setExpanded] = useState(false);
   const [emptyError, setEmptyError] = useState<string | null>(null);
   const { run, cancel, isLoading: generating, error: requestError } =
@@ -89,13 +88,9 @@ export const ExtrasPanel: React.FC<ExtrasPanelProps> = ({ campaign, activeScene,
     const outcome = await run((signal) =>
       generateExtras(EXTRAS_COUNT, campaignContext, false, isMockMode, signal),
     );
-    if (outcome.status === 'cancelled') return;
-    if (outcome.status === 'error') {
-      setExtras(null);
-      return;
-    }
+    // The last crowd stays until the next one is here.
+    if (outcome.status !== 'success') return;
     if (outcome.data.length === 0) {
-      setExtras(null);
       setEmptyError('Nothing came back — try again.');
     } else {
       setExtras(outcome.data);
@@ -123,17 +118,8 @@ export const ExtrasPanel: React.FC<ExtrasPanelProps> = ({ campaign, activeScene,
             name: extra.name,
             description: extra.detail,
         });
-
-        // Auto-link to the current scene if there is one — same as QuickNpcGenerator.
-        if (activeScene && adventure) {
-            campaignService.updateScene(adventure.id, activeScene.id, {
-                npcIds: [...activeScene.npcIds, newNpcId],
-            });
-        }
-
-        campaignService.addAutoEvent('npc-created', `NPC created: ${extra.name}`);
-        onNpcCreated?.(newNpcId);
-
+    // As with Quick NPC: a scene open has them without the party having met them. With none they go on the Stage.
+    campaignService.bringIntoScene(newNpcId, !resolveSceneById(campaign, campaign.activeSceneId));
         setPromoted((prev) => new Set(prev).add(index));
     };
 
@@ -144,7 +130,7 @@ export const ExtrasPanel: React.FC<ExtrasPanelProps> = ({ campaign, activeScene,
                 size="sm"
                 onClick={() => setExpanded((prev) => !prev)}
                 aria-expanded={expanded}
-                className={twMerge('w-full justify-start h-10 md:h-9', expanded && 'border-amber-300/40 bg-white/[0.1]')}
+        className={twMerge(TOOL_BUTTON, expanded && TOOL_OPEN)}
             >
                 <Icons.UserPlus className="w-4 h-4 mr-2 text-amber-300" aria-hidden="true" />
                 Extras

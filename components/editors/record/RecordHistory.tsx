@@ -17,6 +17,7 @@ import React from 'react';
 import type { Campaign, HistoryEntry } from '@/types/index';
 import { TextButton } from '@/components/common/page';
 import { newId } from '@/utils/newId';
+import { sessionDateWords } from '@/utils/sessionDates';
 import { RecordLine } from './RecordLine';
 import { INLINE_ACTION, SMALL_AREA, SMALL_FIELD } from './recordStyles';
 import type { RecordDraft } from './useRecordDraft';
@@ -32,18 +33,6 @@ interface RecordHistoryProps<T extends WithHistory> {
   lead: string;
   /** The faint question while nothing has happened yet. */
   prompt: string;
-}
-
-/**
- * A session's date as the reader's own calendar writes it ("9/20/2026"), or nothing when it
- * cannot be read. A plain date ("2026-09-20") is that day where the reader is, never the day
- * before (`new Date` would read it as midnight in Greenwich).
- */
-export function sessionDateWords(stored: string | undefined): string | null {
-  if (typeof stored !== 'string' || stored.trim() === '') return null;
-  const plain = /^(\d{4})-(\d{2})-(\d{2})$/.exec(stored.trim());
-  const date = plain ? new Date(Number(plain[1]), Number(plain[2]) - 1, Number(plain[3])) : new Date(stored);
-  return Number.isNaN(date.getTime()) ? null : date.toLocaleDateString();
 }
 
 /** The name of what an entry is from, found by its id wherever it lives; none for a plain note. */

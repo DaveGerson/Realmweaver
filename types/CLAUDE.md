@@ -9,7 +9,7 @@ two modules end up holding structurally-identical-but-separately-imported types.
 | `Campaign.ts` | `Campaign`, `SettingType` — the root aggregate; every entity array hangs off it. `tableRun?: TableRunMetadata` marks a copy made for another group (`campaignService.startTable`); it holds no ids. |
 | `CharacterCore.ts` | `CharacterCore`, `CharacterFork` — a hero's identity apart from one campaign's sheet. Used while copying a hero, never stored on `Campaign`. |
 | `NPC.ts` | `NPC` (incl. optional `voiceNotes?` — non-id-bearing, read as `?? ''`; `lifeStatus?`, where absent means nobody has said, never `alive`; `kind?: 'creature'`; `statBlock?`; `portraitUrl?`), `NPCLifeStatus`, `EntityRelationship`; re-exports `HistoryEntry` / `HistoryReferenceType` from `common`. |
-| `Location.ts` | `Location` (incl. optional `aspects?` — Lazy DM step 5's sensory one-liners, non-id-bearing, read as `?? []`, empty is `undefined` never `[]`; `zones?`; `lair?`, whose `of` is an **id-bearing** NPC link), `LocationConnection`, `PointOfInterest`, `PoiInteraction`, `LootItem`. |
+| `Location.ts` | `Location` (incl. optional `aspects?` — Lazy DM step 5's sensory one-liners, non-id-bearing, read as `?? []`, empty is `undefined` never `[]`; `zones?` (read by `utils/placeZones`); `pictures?` (`PlacePicture`, whose `pins[].target.id` is **id-bearing**; read by `utils/placePictures` and `utils/pins`); `lair?`, whose `of` is an **id-bearing** NPC link), `LocationConnection`, `PointOfInterest`, `PoiInteraction`, `LootItem`. |
 | `Faction.ts` | `Faction`. |
 | `Item.ts` | `Item` (incl. `holderId?` + `holderKind?` — who carries it or where it rests, **id-bearing**, set and cleared together; `hidden?`; `attunementBy?`; `mechanics?`), `ItemHolderKind`, `ItemMechanics5e`, `ItemRarity`, `ItemType`. |
 | `Adventure.ts` | `Adventure` — a container of `Scene[]`. |
@@ -18,12 +18,12 @@ two modules end up holding structurally-identical-but-separately-imported types.
 | `Positions.ts` | `Zone` — a place inside a fight, on `Location.zones?` and `Encounter.zones?`. |
 | `Article.ts` | `Article`, `ArticleCategory`. |
 | `Plot.ts` | `Plot`, `PlotStatus`, `PlotClock` — incl. the optional pressure fields `clock?` (`{ segments, filled }`, non-id-bearing; always read through `utils/plotClock.normalizePlotClock`) and `ifIgnored?` (the plot's own move when the party does nothing). |
-| `Note.ts` | `Note`. |
+| `Note.ts` | `Note`. `mentionedEntityIds?` and `madeRecordIds?` (the records an import made from its words) are **id-bearing**. |
 | `Secret.ts` | `Secret` — a prepared lead. It has **no reveal flag**: see `SessionLog.ts`. `linkedEntityRefs?` (`rec:<collection>/<id>`) qualifies `linkedEntityIds` and is **id-bearing**. Also the optional E1/E2 mystery-edge fields: `revealsSecretId?` (id-bearing clue→revelation FK — in the purge-sweep / both-remap-passes / backlink / broken-ref contract), `isVital?`, and `cluesNeeded?` (read as `cluesNeeded ?? 3`). |
 | `SessionLog.ts` | `SessionLog`, `SessionLogEntry`, `SessionLogEntryType` (incl. `'world-moved'` — a plot clock ticked — and `'discovery'` / `'discovery-alone'` / `'discovery-withdrawn'`, the record of what the party or one character learned, read through `utils/partyKnowledge`; `stageEvent?` says what a `scene-transition` entry did), `SessionStatus` (incl. `'outside-session'`: one log, not a session), `PlotSessionStatus`, `Beat`, `SessionStage` — the optional `SessionLog.stage?` is the live where/who/what of the table (unstructured play); its `locationId` / `npcIds` are **id-bearing** and in the purge-sweep / both-remap-passes contract, `npcIds` is backfilled by `normaliseRequiredArrays` when a stage is present. |
 | `PlayerCharacter.ts` | `PlayerCharacter` (incl. optional `playerFlags?: string[]` — Table Pulse, "what this player wants more of", non-id-bearing, top-level, read as `?? []`; survives `normalizePlayerCharacter`, `duplicateCampaign` and template import via the wholesale spread; `storyProfile?`, whose `ties[].localEntityId` is **id-bearing**; `mechanicalBuild?`; `nativeSheets?`; `characterCoreId?`, which groups versions of one character and is never remapped), `StoryProfile`, `StoryTie`, `CharacterSocial`, `CharacterStatistics`, `AbilityScores`, `Skills`, `ProficiencyLevel`, `ClassLevel`. |
 | `MechanicalBuild.ts`, `NativeSheet.ts`, `StatBlock5e.ts` | The 5.5e build, the other rulesets' sheets and the 5.5e stat block. Read them only through `utils/build5e/readBuild`, `utils/nativeSheet` and `utils/statBlock5e/readStatBlock`. |
-| `Encounter.ts` | `Encounter`, `Combatant` (`npcId?` is **id-bearing**; an `ally?` is left out of the difficulty rating), `CombatantType` — live combat state, distinct from a `'combat'` Scene's prep data. |
+| `Encounter.ts` | `Encounter`, `Combatant` (`npcId?` and `pcId?` are **id-bearing**; an `ally?` is left out of the difficulty rating), `CombatantType` — live combat state, distinct from a `'combat'` Scene's prep data. |
 | `SkillCheck.ts` | `SkillCheck`. |
 | `DiceRoll.ts` | `DiceRoll`. |
 | `RollableTable.ts` | `RollableTable`, `RollableTableEntry` — AI output only, never persisted on `Campaign`. |
@@ -50,7 +50,7 @@ be mapped to a `{ ...e, name: e.title }` copy at the call site. Do not "fix" thi
 
 ## `mentionedEntityIds`
 
-Optional `string[]` on exactly six types — `NPC`, `Location`, `Faction`, `Article`, `Plot`, `Scene`. Those are the only
+Optional `string[]` on exactly seven types — `NPC`, `Location`, `Faction`, `Article`, `Plot`, `Scene`, `Note`. Those are the only
 possible @-mention **sources**; everything else is a mention **target** only. `Item` deliberately has no such field
 (no editor mounts `MentionInput` for items). Adding the field to a new type means adding it to
 `utils/backlinkUtils.ts`'s `scanAllMentionSources` in the same change, or its mentions produce no backlinks.

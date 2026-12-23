@@ -1,10 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type React from 'react';
 import type { Campaign, SessionLog, SessionLogEntry } from '../../types/index';
 import { analyzeSessionNotes, generateSessionRecap } from '../../services/aiService';
 import { campaignService } from '../../services/campaignService';
 import { useAiRequest } from '../../hooks/useAiRequest';
 import { useToast } from '../../hooks/useToast';
+import { inPlaceOf, useDraftUndo } from '../common/useDraftUndo';
 import { newId } from '../../utils/newId';
 import { formatRecapNotes } from '../../utils/recapNotes';
 import { sessionPlotIds } from '../../utils/sessionPlots';
@@ -43,14 +44,11 @@ function entriesFromAnalysis(found: FoundEntries, tags: SessionLogDraftsOptions[
   });
 }
 
-/** The recap once its draft is in: words the GM typed meanwhile stay, with the draft below; an untouched recap is redrafted. */
-function withRecapDraft(before: string, current: string | undefined, draft: string): string {
-  if (!current?.trim() || current === before) return draft;
-  return `${current.trimEnd()}\n\n${draft}`;
-}
-
-/** What End Session sends for the recap, read from this log, with the Scratchpad always in the notes. */
-function recapRequest(campaign: Campaign, form: SessionLog) {
+/**
+ * What End Session sends for the GM's recap, read from this log, with the Scratchpad always in the notes. The player
+ * recap is not asked for: this button saves at once, and that text needs the GM's check first.
+ */
+function gmRecapRequest(campaign: Campaign, form: SessionLog) {
   const plotIds = sessionPlotIds(form, campaign.plots);
   return {
     notes: [form.runningNotes, formatRecapNotes(form.structuredNotes || [])].filter((part) => part?.trim()).join('\n\n') || 'No notes recorded.',
@@ -79,9 +77,16 @@ export function useSessionLogDrafts(options: SessionLogDraftsOptions) {
     cancelAnalysis();
   }, [log.id, cancelRecap, cancelAnalysis]);
 
+  // A file being read can outlast the page; its form is then older than the store.
+  const isPageOpenRef = useRef(true);
+  useEffect(() => {
+    isPageOpenRef.current = true;
+    return () => { isPageOpenRef.current = false; };
+  }, []);
+
   /** Files a draft in the log it was asked for, and in the form when that log is shown (answered). */
   function keep(docId: string, logId: string, changesTo: (current: SessionLog | undefined) => Partial<SessionLog>): boolean {
-    const shown = shownLogIdRef.current === logId;
+    const shown = isPageOpenRef.current && shownLogIdRef.current === logId;
     const changes = campaignService.inDocument(docId, () => {
       const stored = campaignService.getActiveCampaign()?.sessionLogs.find((candidate) => candidate.id === logId);
       const made = changesTo(shown ? formDataRef.current : stored);
@@ -92,18 +97,36 @@ export function useSessionLogDrafts(options: SessionLogDraftsOptions) {
     return shown;
   }
 
+  // Kept for this session, so the GM finds their recap again when they come back to it.
+  const { noteDraft, putMineBack } = useDraftUndo(
+    (change) => { keep(campaign.id, log.id, (current) => ({ recap: change(current?.recap ?? '') })); },
+    JSON.stringify([campaign.id, log.id]),
+  );
+
+  /** Files the recap's draft, in place of the recap it was asked for, or below what the GM wrote meanwhile. */
+  function keepRecapDraft(docId: string, logId: string, before: string, draft: string) {
+    let held = '';
+    let recap = '';
+    keep(docId, logId, (current) => {
+      held = current?.recap ?? '';
+      recap = inPlaceOf(before, held, draft);
+      return { recap };
+    });
+    if (recap === draft) noteDraft(held, draft);
+  }
+
   async function draftRecap() {
     const docId = campaign.id;
     const logId = log.id;
     const recapBefore = formDataRef.current.recap;
-    const { notes, plots } = recapRequest(campaign, formDataRef.current);
+    const { notes, plots } = gmRecapRequest(campaign, formDataRef.current);
     // This button saves at once, so it keeps only the GM's recap: the player recap needs the GM's check first.
     const outcome = await recap.run(async (signal) => {
       const reply = await generateSessionRecap(notes, plots, campaignContext, isMockMode, signal);
       if (!reply.recap?.trim()) throw new Error('The reply held no recap.');
       return reply.recap;
     });
-    if (outcome.status === 'success') keep(docId, logId, (current) => ({ recap: withRecapDraft(recapBefore, current?.recap, outcome.data) }));
+    if (outcome.status === 'success') keepRecapDraft(docId, logId, recapBefore, outcome.data);
     if (outcome.status === 'error') {
       console.error('Recap generation failed', outcome.error);
       addToast('Failed to generate recap. See console.', 'error');
@@ -131,7 +154,8 @@ export function useSessionLogDrafts(options: SessionLogDraftsOptions) {
   }
 
   return {
-    recap: { isLoading: recap.isLoading, start: draftRecap, cancel: cancelRecap },
+    keep,
+    recap: { isLoading: recap.isLoading, start: draftRecap, cancel: cancelRecap, putMineBack },
     analysis: { isLoading: analysis.isLoading, start: analyzeNotes, cancel: cancelAnalysis },
   };
 }

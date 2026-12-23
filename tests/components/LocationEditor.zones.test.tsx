@@ -19,7 +19,7 @@
  */
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Campaign, Location, NPC } from '../../types/index';
 import { setLayoutViewport, restoreViewport } from '@/tests/helpers/layoutViewport';
 import { TEST_TIMEOUT } from '../helpers/waits';
@@ -70,7 +70,7 @@ const typedLair: Location['lair'] = { of: 'npc-warden', regionalEffects: 'Fog th
 void typedZones;
 void typedLair;
 
-type Zone = { id: string; label: string; tags: string[]; adjacent: string[]; seen: boolean };
+type Zone = NonNullable<Location['zones']>[number];
 type Lair = { of?: string; regionalEffects?: string };
 type Place = Location & { zones?: Zone[]; lair?: Lair };
 
@@ -192,7 +192,217 @@ afterEach(() => {
   restoreViewport();
 });
 
-describe('LocationEditor: a place’s zones and lair', () => {
+describe('LocationEditor: which zones touch', () => {
+  const room = (adjacent: string[] = []): Zone => ({ id: 'records', label: 'Records room', tags: [], adjacent, seen: false });
+  const dock = (adjacent: string[] = []): Zone => ({ id: 'dock', label: 'Loading dock', tags: [], adjacent, seen: false });
+  const nextTo = (label: string) => screen.getByRole('checkbox', { name: new RegExp(`^next to ${label}`, 'i') }) as HTMLInputElement;
+  const words = (label: string) => nextTo(label).closest('label')?.textContent ?? '';
+
+  /** The place on screen, its zones as they would be saved, and how often a change was written. */
+  function openZones(zones: Zone[]) {
+    vi.useFakeTimers();
+    let saved = place('loc-warehouse', 'The Warehouse', { zones });
+    const persist = vi.fn<OnUpdate>((_id, changes) => {
+      saved = { ...saved, ...changes };
+    });
+    show(saved, persist);
+    return { persist, saved: () => { act(() => void vi.advanceTimersByTime(1000)); return saved.zones; } };
+  }
+
+  it('joins both zones with one tick, in one write', () => {
+    const { persist, saved } = openZones([room(), dock()]);
+    fireEvent.click(nextTo('Loading dock'));
+    expect(nextTo('Records room').checked).toBe(true);
+    expect(saved()).toEqual([room(['dock']), dock(['records'])]);
+    expect(persist).toHaveBeenCalledOnce();
+  });
+
+  it('takes one side away for a drop, says the other is one way, and joins them again without a double entry', () => {
+    const { saved } = openZones([room(['dock']), dock(['records'])]);
+    expect(document.body.textContent).not.toContain('(one way)');
+    fireEvent.click(nextTo('Records room'));
+    expect(nextTo('Loading dock').checked).toBe(true);
+    expect(words('Loading dock')).toContain('(one way)');
+    expect(words('Records room')).not.toContain('(one way)');
+    expect(saved()).toEqual([room(['dock']), dock()]);
+    fireEvent.click(nextTo('Records room'));
+    expect(saved()).toEqual([room(['dock']), dock(['records'])]);
+    fireEvent.click(nextTo('Records room'));
+    fireEvent.click(nextTo('Loading dock'));
+    expect(saved()).toEqual([room(), dock()]);
+  });
+
+  it('tells two zones of one name apart, as the DM and the search do, and writes no number', () => {
+    const { saved } = openZones([room(), { ...dock(), id: 'near', label: 'Ledge' }, { ...dock(), id: 'far', label: 'Ledge' }]);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Records room' })).getByRole('checkbox', { name: 'Next to Ledge (2)' }));
+    const far = screen.getByRole('group', { name: 'Ledge (2)' });
+    expect((within(far).getByRole('checkbox', { name: 'Next to Records room' }) as HTMLInputElement).checked).toBe(true);
+    expect(saved()?.map(({ id, label, adjacent }) => [id, label, adjacent])).toEqual([
+      ['records', 'Records room', ['far']], ['near', 'Ledge', []], ['far', 'Ledge', ['records']],
+    ]);
+  });
+
+  it('joins a zone that has no name yet', () => {
+    const { saved } = openZones([room(), { ...dock(), label: '' }]);
+    fireEvent.click(nextTo('an unnamed zone'));
+    expect((within(screen.getByRole('group', { name: 'Unnamed zone' })).getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
+    expect(saved()?.map(({ label, adjacent }) => [label, adjacent])).toEqual([['Records room', ['dock']], ['', ['records']]]);
+  });
+
+  it('opens a saved one-way pair as it is, and writes nothing', () => {
+    const { persist, saved } = openZones([room(['dock']), dock()]);
+    expect(words('Loading dock')).toContain('(one way)');
+    expect(nextTo('Records room').checked).toBe(false);
+    saved();
+    expect(persist).not.toHaveBeenCalled();
+  });
+});
+
+describe('LocationEditor: the GM’s words for a zone and its ways', () => {
+  const loft: Zone = { id: 'loft', label: 'The loft', tags: [], adjacent: ['hall'], seen: false };
+  const hall: Zone = { id: 'hall', label: 'The hall', tags: [], adjacent: ['loft'], seen: false };
+  const drop = { to: 'hall', words: 'a 15 ft drop' };
+  const at = (label: string) => within(screen.getByRole('group', { name: label }));
+  const ground = (label: string) => at(label).getByLabelText('Height, footing and cover') as HTMLTextAreaElement;
+  const way = (from: string, to: string) => at(from).getByLabelText(`To ${to}`) as HTMLInputElement;
+
+  function openZones(zones: Zone[]) {
+    vi.useFakeTimers();
+    let saved = place('loc-barn', 'The Barn', { zones });
+    const persist = vi.fn<OnUpdate>((_id, changes) => {
+      saved = { ...saved, ...changes };
+    });
+    show(saved, persist);
+    return { persist, saved: () => { act(() => void vi.advanceTimersByTime(1000)); return saved.zones; } };
+  }
+
+  it('keeps a drop on the side it was typed, reads it at the other end, and lets that end say its own', () => {
+    const { saved } = openZones([loft, hall]);
+    type(ground('The loft'), 'Up 15 ft, slick, half cover behind the crates');
+    type(way('The loft', 'The hall'), 'a 15 ft drop');
+    expect(at('The hall').getByText('From The loft: a 15 ft drop')).toBeTruthy();
+    expect(way('The hall', 'The loft').value).toBe('');
+    expect(saved()).toEqual([{ ...loft, ground: 'Up 15 ft, slick, half cover behind the crates', ways: [drop] }, hall]);
+
+    type(way('The hall', 'The loft'), 'a 15 ft climb');
+    expect(at('The hall').queryByText(/^From The loft/)).toBeNull();
+    expect(saved()).toEqual([
+      { ...loft, ground: 'Up 15 ft, slick, half cover behind the crates', ways: [drop] },
+      { ...hall, ways: [{ to: 'loft', words: 'a 15 ft climb' }] },
+    ]);
+  });
+
+  it('shows the foot of a one-way drop the words typed at its top', () => {
+    openZones([{ ...loft, ways: [drop] }, { ...hall, adjacent: [] }]);
+    expect(at('The hall').getByText('From The loft (one way): a 15 ft drop')).toBeTruthy();
+    expect(at('The hall').queryByLabelText('To The loft')).toBeNull();
+  });
+
+  it('leaves no key behind when the words are cleared', () => {
+    const { saved } = openZones([{ ...loft, ground: 'Slick', ways: [drop] }, hall]);
+    type(ground('The loft'), '');
+    type(way('The loft', 'The hall'), '');
+    expect(saved()).toEqual([loft, hall]);
+    expect(Object.keys(saved()?.[0] ?? {}).sort()).toEqual(Object.keys(loft).sort());
+  });
+
+  it('takes the words away with the way, and brings them back when it is ticked again', () => {
+    const { saved } = openZones([{ ...loft, ways: [drop] }, hall]);
+    const tick = () => at('The loft').getByRole('checkbox', { name: /next to the hall/i });
+    fireEvent.click(tick());
+    expect(saved()?.[0]).toEqual({ ...loft, adjacent: [] });
+    fireEvent.click(tick());
+    expect(saved()?.[0]).toEqual({ ...loft, ways: [drop] });
+  });
+
+  it('brings the words of both ends back when the two zones are joined again from the other side', () => {
+    const climb = { to: 'loft', words: 'a 15 ft climb' };
+    const { saved } = openZones([{ ...loft, ways: [drop] }, { ...hall, ways: [climb] }]);
+    const tick = (from: string, to: RegExp) => fireEvent.click(at(from).getByRole('checkbox', { name: to }));
+    tick('The loft', /next to the hall/i);
+    tick('The hall', /next to the loft/i);
+    expect(saved()).toEqual([{ ...loft, adjacent: [] }, { ...hall, adjacent: [] }]);
+    tick('The hall', /next to the loft/i);
+    expect(saved()).toEqual([{ ...loft, ways: [drop] }, { ...hall, ways: [climb] }]);
+
+    type(way('The loft', 'The hall'), '');
+    tick('The loft', /next to the hall/i);
+    tick('The loft', /next to the hall/i);
+    expect(saved(), 'words the GM cleared came back').toEqual([loft, { ...hall, ways: [climb] }]);
+  });
+
+  it('removes the words for the ways to a zone that is removed', () => {
+    const { saved } = openZones([{ ...loft, ways: [drop] }, hall]);
+    fireEvent.click(at('The hall').getByRole('button', { name: /remove zone/i }));
+    expect(saved()).toEqual([{ ...loft, adjacent: [] }]);
+  });
+
+  it('opens a zone an import gave no tags, ways or words, and one whose ways are not a list', () => {
+    const bare = { id: 'loft', label: 'The loft' } as Zone;
+    const odd = { ...hall, adjacent: ['loft'], ways: 'a climb' } as unknown as Zone;
+    const { persist, saved } = openZones([bare, odd]);
+    expect(ground('The loft').value).toBe('');
+    expect(way('The hall', 'The loft').value).toBe('');
+    saved();
+    expect(persist).not.toHaveBeenCalled();
+    type(way('The hall', 'The loft'), 'a 15 ft climb');
+    expect(saved()?.[1]).toEqual({ ...hall, ways: [{ to: 'loft', words: 'a 15 ft climb' }] });
+  });
+
+  it('says how many zones and tags a fight keeps, only for a place that has more', () => {
+    const many = Array.from({ length: 13 }, (_, n): Zone => ({ id: `z${n}`, label: `Zone ${n + 1}`, tags: [], adjacent: [], seen: false }));
+    openZones(many.slice(0, 12));
+    expect(screen.queryByText(/a fight here keeps/i)).toBeNull();
+    cleanup();
+    const { saved } = openZones([{ ...many[0], tags: Array.from({ length: 9 }, (_, n) => `tag ${n}`) }, ...many.slice(1)]);
+    expect(screen.getByText('A fight here keeps the first 12 zones.')).toBeTruthy();
+    expect(at('Zone 1').getByText('A fight here keeps the first 8 tags.')).toBeTruthy();
+    expect(saved()).toHaveLength(13);
+  });
+});
+
+describe('LocationEditor: a place’s zones and lair (card 11, M1)', () => {
+  it('edits the same stored battlefield on the illustrated page and the classic tab', () => {
+    vi.useFakeTimers();
+    setLayoutViewport('illustrated');
+    let saved = sluice();
+    const persist = vi.fn<OnUpdate>((id, changes) => {
+      expect(id).toBe(saved.id);
+      expect(documents.open.at(-1)).toBe(DOC);
+      saved = { ...saved, ...changes };
+    });
+    const view = render(editorFor(saved, persist));
+    const toggle = screen.getByRole('button', { name: 'Edit battlefield' });
+    fireEvent.click(toggle);
+    expect(boxes(/^zone label$/i).map(box => box.value)).toEqual(ZONES.map(zone => zone.label));
+    expect((screen.getByLabelText('Lair of') as HTMLSelectElement).value).toBe('npc-warden');
+    type(boxes(/^zone label$/i)[1], 'the flooded steps');
+    fireEvent.change(screen.getByLabelText('Lair of'), { target: { value: 'npc-osric' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close battlefield' }));
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('textbox', { name: 'Zone label' })).toBeNull();
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(saved.zones).toEqual([ZONES[0], { ...ZONES[1], label: 'the flooded steps' }, ZONES[2]]);
+    expect(saved.lair).toEqual({ ...sluice().lair, of: 'npc-osric' });
+    view.unmount();
+
+    setLayoutViewport('classic');
+    show(saved, persist);
+    expect(boxes(/^zone label$/i)[1].value).toBe('the flooded steps');
+    expect((screen.getByLabelText('Lair of') as HTMLSelectElement).value).toBe('npc-osric');
+  });
+
+  it('opens an older illustrated place without creating a battlefield or exposing another place’s editor', () => {
+    setLayoutViewport('illustrated');
+    const { onUpdate } = writes();
+    const view = render(editorFor(mill(), onUpdate));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit battlefield' }));
+    expect(screen.getByText('No zones defined for this place.')).toBeTruthy();
+    expect(onUpdate).not.toHaveBeenCalled();
+    view.rerender(editorFor(ferry(), onUpdate));
+    expect(screen.getByRole('button', { name: 'Edit battlefield' }).getAttribute('aria-expanded')).toBe('false');
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
 
   it('shows a place’s zones, their tags and whose lair it is', () => {
     const { onUpdate } = writes();

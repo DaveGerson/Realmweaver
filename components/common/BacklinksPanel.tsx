@@ -3,13 +3,13 @@
  * BacklinksPanel — shows all entities that reference the current entity.
  *
  * Reads the active campaign from the store (reactive via useSyncExternalStore),
- * calls computeBacklinks, and renders grouped results with EntityLink entries.
+ * calls everythingNaming, and renders grouped results with EntityLink entries.
  * Each group is capped at 5 entries and has a "Show all" expander.
  */
 
 import React, { useMemo, useState, useSyncExternalStore } from 'react';
 import { campaignService } from '@/services/campaignService';
-import { computeBacklinks } from '@/utils/backlinkUtils';
+import { everythingNaming } from '@/components/common/textMentions';
 import { leadsNaming, type LeadTie } from '@/utils/leadTies';
 import { Button } from '@/components/common/Button';
 import { EntityLink } from '@/components/common/EntityLink';
@@ -79,6 +79,11 @@ const GROUP_CONFIG: Record<string, GroupConfig> = {
     colorClass: 'text-rose-400',
     label: 'Session Logs',
   },
+  note: {
+    icon: Icons.Notes,
+    colorClass: 'text-slate-300',
+    label: 'Notes',
+  },
 };
 
 const DEFAULT_GROUP_CONFIG: GroupConfig = {
@@ -119,7 +124,7 @@ const BacklinkGroup: React.FC<BacklinkGroupProps> = ({ entityType, entries, onNa
       {/* Entries */}
       <ul className="space-y-1 pl-5">
         {visible.map((entry) => (
-          // computeBacklinks emits one entry per relationship kind, so the same
+          // everythingNaming emits one entry per relationship kind, so the same
           // source entity can legitimately appear twice in a group — the label is
           // part of the identity, or the keys collide.
           <li key={`${entry.entityType}-${entry.id}-${entry.relationshipLabel}`} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
@@ -154,33 +159,48 @@ const BacklinkGroup: React.FC<BacklinkGroupProps> = ({ entityType, entries, onNa
   );
 };
 
+interface LeadsGroupProps<T extends LeadTie> {
+  leads: T[];
+  onNavigate?: BacklinksPanelProps['onNavigate'];
+  /** Under a heading of its owner's: the rows alone. */
+  bare?: boolean;
+  /** What else to say of a lead, after whether the party knows it. Covered with its title. */
+  beside?: (lead: T) => React.ReactNode;
+}
+
 /**
- * The leads linked to this record. One the party has not learned keeps its title covered until the GM asks. Key it by the record, so the next record starts covered.
+ * The leads linked to a record. One the party has not learned keeps its title covered until the GM asks, as on the
+ * illustrated page. Key it by the record, so the next record starts covered.
  */
-const LeadsGroup: React.FC<{ leads: LeadTie[] }> = ({ leads }) => {
+export const LeadsGroup = <T extends LeadTie>({ leads, onNavigate, bare = false, beside }: LeadsGroupProps<T>) => {
   const [open, setOpen] = useState(false);
   const covered = leads.filter((lead) => !lead.learned).length;
   const shown = open ? leads : leads.filter((lead) => lead.learned);
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-fuchsia-300">
-        <Icons.Lock className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
-        <span>Leads</span>
-        <span className="ml-auto text-slate-500 font-normal normal-case tracking-normal">{leads.length}</span>
-      </div>
+      {!bare && (
+        <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-fuchsia-300">
+          <Icons.Lock className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
+          <span>Leads</span>
+          <span className="ml-auto text-slate-500 font-normal normal-case tracking-normal">{leads.length}</span>
+        </div>
+      )}
       {shown.length > 0 && (
-        <ul className="space-y-1 pl-5">
+        <ul className={bare ? 'space-y-1' : 'space-y-1 pl-5'}>
           {shown.map((lead) => (
             <li key={lead.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
-              <span className="text-slate-300">{lead.title}</span>
+              {onNavigate
+                ? <EntityLink entityType="secret" entityId={lead.id} label={lead.title} onNavigate={onNavigate} />
+                : <span className="text-slate-300">{lead.title}</span>}
               <span className="text-slate-500 text-xs">{lead.learned ? '(the party knows)' : '(not learned yet)'}</span>
+              {beside?.(lead)}
             </li>
           ))}
         </ul>
       )}
       {covered > 0 && (
-        <Button variant="ghost" size="sm" className="ml-3" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
+        <Button variant="ghost" size="sm" className={bare ? undefined : 'ml-3'} aria-expanded={open} onClick={() => setOpen((was) => !was)}>
           {open ? 'Cover them again' : `Show ${covered} the party has not learned`}
         </Button>
       )}
@@ -209,7 +229,7 @@ export const BacklinksPanel: React.FC<BacklinksPanelProps> = ({
   // Annotating the binding restores proper typing for `backlinks`.
   const backlinks: GroupedBacklinks = useMemo((): GroupedBacklinks => {
     if (!campaign) return {};
-    return computeBacklinks(entityId, entityType, campaign);
+    return everythingNaming(campaign, entityId, entityType);
   }, [entityId, entityType, campaign]);
 
   const leads = useMemo(() => leadsNaming(campaign ?? undefined, entityId, entityType), [campaign, entityId, entityType]);
@@ -261,7 +281,7 @@ export const BacklinksPanel: React.FC<BacklinksPanelProps> = ({
                   onNavigate={onNavigate}
                 />
               ))}
-              {leads.length > 0 && <LeadsGroup key={`${entityType}-${entityId}`} leads={leads} />}
+              {leads.length > 0 && <LeadsGroup key={`${entityType}-${entityId}`} leads={leads} onNavigate={onNavigate} />}
             </div>
           )}
         </div>

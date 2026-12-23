@@ -4,6 +4,8 @@
 
 import React, { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import type { Campaign } from '../../types/index';
+import type { DormantPiece } from '../../utils/dormantMaterial';
+import type { LazyChecklistStepId } from '../../utils/lazyChecklist';
 import { leadsForTonight, type LeadsForTonight } from '../../utils/storyDerivations';
 import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
@@ -13,6 +15,7 @@ import { DialogPanel, DialogHeader, DialogBody, DialogFooter } from '../common/D
 import { StepIndicator } from '../common/StepIndicator';
 import { computeContinuityThreads } from '@/utils/continuityThreads';
 import { newId } from '@/utils/newId';
+import { useDraftUndo } from '../common/useDraftUndo';
 import {
     PrepStepAdventure,
     PrepStepBeats,
@@ -24,6 +27,7 @@ import {
     type DraftBeatItem,
     type DraftHydration,
 } from './prep/PrepStepScenes';
+import { rememberLazyPrepChoice } from './prep/lazyPrepChoice';
 import { PrepStepCast, deriveSessionCast } from './prep/PrepStepCast';
 import {
     LEADS_FOR_TONIGHT_LEDE,
@@ -37,6 +41,7 @@ import {
     persistPrepDraftInCampaign,
     useColdOpenDraft,
 } from './prep/PrepStepReviewGoLive';
+import type { StrongStartStyle } from './prep/StrongStartStyles';
 import { useUnsavedPrep, type PrepWork } from './prep/useUnsavedPrep';
 
 export { LEADS_FOR_TONIGHT_LEDE, LEADS_FOR_TONIGHT_EMPTY, LEADS_FOR_ANY_SCENE };
@@ -62,6 +67,19 @@ const STEP_LABELS: Record<WizardStep, string> = {
     secretsCheck: 'Leads for tonight',
     review: 'Go Live',
 };
+
+/**
+ * The steps in order. People and places join any flow that lacks them once the GM has asked for them, just before
+ * the last step.
+ */
+function stepOrder(lazyPrepOn: boolean, hasAdventure: boolean, castStepOpen: boolean): WizardStep[] {
+  if (!lazyPrepOn && hasAdventure) return STEP_ORDER;
+  const steps: WizardStep[] = lazyPrepOn ? LAZY_STEP_ORDER : ['adventure', 'plots', 'review'];
+  return castStepOpen ? [...steps.slice(0, -1), 'entities', 'review'] : steps;
+}
+
+/** A session with people or places of the GM's own opens with the step that shows them. */
+const hasOwnCast = (prep: Pick<DraftHydration, 'extraNpcIds' | 'extraLocationIds'>) => prep.extraNpcIds.size > 0 || prep.extraLocationIds.size > 0;
 
 /** A session's status in the store now, or undefined when it is gone. */
 const storedStatus = (campaignId: string, sessionId: string) => campaignService.inDocument(campaignId, () =>
@@ -106,7 +124,8 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
     // Set only by hydration from a planned session (never by Save draft), so
     // the first step can say which session is being resumed.
     const [resumedTitle, setResumedTitle] = useState<string | null>(initialHydration.resumedTitle);
-    const [draftSavedNotice, setDraftSavedNotice] = useState(false);
+  // What the form held at the last Save draft: “Draft saved” shows only while it still holds that.
+  const [savedForm, setSavedForm] = useState<unknown[] | null>(null);
     const [draftSaveError, setDraftSaveError] = useState<string | null>(null);
 
     // ── Step tracking ─────────────────────────────────────────────────────────
@@ -136,6 +155,11 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
     // sits alongside the adventure choice on step 1. It COMPOSES with the
     // adventure selection rather than replacing it; see computeStepOrder below.
     const [lazyPrepOn, setLazyPrepOn] = useState(initialHydration.lazyPrepOn);
+  const toggleLazyPrep = () => {
+    const next = !lazyPrepOn;
+    setLazyPrepOn(next);
+    rememberLazyPrepChoice(next);
+  };
 
     // ── Step 2: Scene selection ───────────────────────────────────────────────
     const selectedAdventure = useMemo(
@@ -169,16 +193,7 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
     const [extraLocationIds, setExtraLocationIds] = useState<Set<string>>(() => new Set(initialHydration.extraLocationIds));
     const [removedLocationIds, setRemovedLocationIds] = useState<Set<string>>(() => new Set(initialHydration.removedLocationIds));
 
-    const {
-        sceneLinkedNpcIds,
-        sceneLinkedLocationIds,
-        activeNpcIds,
-        activeLocationIds,
-        resolvedNpcs,
-        resolvedLocations,
-        resolvedNpcCount,
-        resolvedLocationCount,
-    } = useMemo(
+  const cast = useMemo(
         () => deriveSessionCast({
             campaign,
             selectedAdventure,
@@ -190,6 +205,14 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
         }),
         [campaign, selectedAdventure, selectedSceneIds, extraNpcIds, removedNpcIds, extraLocationIds, removedLocationIds]
     );
+  const { activeNpcIds, activeLocationIds, resolvedNpcs, resolvedLocations, resolvedNpcCount, resolvedLocationCount } = cast;
+
+  // Whether the GM has asked for the people and places step in a flow that lacks it.
+  const [castStepOpen, setCastStepOpen] = useState(() => hasOwnCast(initialHydration));
+  const goToReviewLink = (step: LazyChecklistStepId) => {
+    if (step === 'entities') setCastStepOpen(true);
+    setCurrentStep(step);
+  };
 
     const toggleNpc = (id: string, wasAutoLinked: boolean) => {
         if (wasAutoLinked) setRemovedNpcIds(prev => toggleSetItem(prev, id));
@@ -208,7 +231,7 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
 
     // ── Lazy path: Strong Start & P4 cold open ────────────────────────────────
     const [strongStart, setStrongStart] = useState(initialHydration.strongStart);
-    const [goLiveColdOpen, setGoLiveColdOpen] = useState<string | null>(initialHydration.goLiveColdOpen);
+  const [goLiveColdOpen, setGoLiveColdOpen] = useState(initialHydration.goLiveColdOpen);
     const {
         canDraftColdOpen,
         coldOpenPhase,
@@ -225,6 +248,16 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
         resolvedNpcs,
         resolvedLocations,
     });
+  // Putting the GM's words back changes the box, so it ends a draft in flight as typing there does.
+  const strongStartUndo = useDraftUndo((change) => { handleCancelDraft(); setStrongStart(change); });
+  const coldOpenUndo = useDraftUndo((change) => { handleCancelDraft(); setGoLiveColdOpen(change); });
+  const withdrawStrongStart = strongStartUndo.withdraw;
+  const withdrawColdOpen = coldOpenUndo.withdraw;
+  const draftOpening = (before: string, change: (draft: string) => void, { noteDraft }: typeof coldOpenUndo) =>
+    (style: StrongStartStyle, dormantPiece?: DormantPiece) => handleDraftStrongStart(style, (draft) => {
+      change(draft);
+      noteDraft(before, draft);
+    }, dormantPiece);
 
     // ── Lazy path: Beats ──────────────────────────────────────────────────────
     // Local title-only list; turned into real Beat[] (unique ids, isCompleted:
@@ -266,7 +299,7 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
   // The leads the party has not learned (`leadsForTonight`): those tied to tonight's roster —
   // the same activeNpcIds/activeLocationIds the standard path persists as
   // plannedNpcIds/plannedLocationIds — then the unlinked ones "For any scene"
-  //. With an empty roster (a freeform lazy session, or an adventure whose
+  // With an empty roster (a freeform lazy session, or an adventure whose
   // scenes carry no cast) every lead not learned is listed once.
   const tonightsLeads = useMemo<LeadsForTonight>(
     () => leadsForTonight(campaign, { npcIds: activeNpcIds, locationIds: activeLocationIds }),
@@ -306,6 +339,8 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
     selectedAdventureId, selectedSceneIds, extraNpcIds, removedNpcIds, extraLocationIds, removedLocationIds,
     selectedPlotIds, carriedThreadIds, strongStart, goLiveColdOpen, lazyBeats, sessionTitle, prepNotes,
   };
+  const form = [...Object.values(work), lazyPrepOn, beatDraft, clueDraft];
+  const isDraftSaved = savedForm?.every((part, index) => part === form[index]);
   const { markLoaded, switchScenes, markPersisted, discardThen } = useUnsavedPrep(initialHydration, work, [beatDraft, clueDraft], {
     onClose, adventures: campaign.adventures,
     isStored: () => !draftIdRef.current || storedStatus(campaign.id, draftIdRef.current) !== undefined,
@@ -318,7 +353,9 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
         hasGoneLiveRef.current = false;
         createdHereRef.current = false;
         resetColdOpenError();
-        setDraftSavedNotice(false);
+    withdrawStrongStart();
+    withdrawColdOpen();
+    setSavedForm(null);
         setDraftSaveError(null);
         draftIdRef.current = next.draftId;
         setResumedDraftId(next.draftId);
@@ -332,6 +369,7 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
         setRemovedNpcIds(new Set(next.removedNpcIds));
         setExtraLocationIds(new Set(next.extraLocationIds));
         setRemovedLocationIds(new Set(next.removedLocationIds));
+    setCastStepOpen(hasOwnCast(next));
         setSelectedPlotIds(new Set(next.selectedPlotIds));
         setStrongStart(next.strongStart);
         setGoLiveColdOpen(next.goLiveColdOpen);
@@ -340,7 +378,7 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
         setSessionTitle(next.sessionTitle);
         setPrepNotes(next.prepNotes);
     markLoaded(next);
-  }, [resetColdOpenError, markLoaded]);
+  }, [resetColdOpenError, withdrawStrongStart, withdrawColdOpen, markLoaded]);
 
     // Re-hydrate, and abort any draft in flight, if the active campaign or the
     // requested planned session changes while the wizard stays mounted.
@@ -362,7 +400,7 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
     // session's saved choices. Its notes are untouched — Save draft and Go Live
     // send only what the wizard sets (persistDraftSession below).
   // It replaces what is on the form, so unsaved prep is asked about first.
-  const resumeDraft = (id: string) => void discardThen('Resuming another session replaces it.', () => {
+  const resumeDraft = (id: string) => void discardThen('Opening another planned session replaces it.', () => {
     const draft = findResumableDraft(campaign, id);
     if (!draft || lastIdentityRef.current.campaignId !== campaign.id) return;
     handleCancelDraft();
@@ -376,18 +414,10 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
     );
 
     // ── Navigation ────────────────────────────────────────────────────────────
-    const computeStepOrder = useCallback((): WizardStep[] => {
-        // Lazy prep is a modifier, not a fork: it composes with the adventure
-        // choice, so the shortened order applies whether or not one is picked.
-        if (lazyPrepOn) {
-            return LAZY_STEP_ORDER;
-        }
-        // If no adventure selected, skip scenes and entities steps
-        if (!selectedAdventureId) {
-            return ['adventure', 'plots', 'review'];
-        }
-        return STEP_ORDER;
-    }, [lazyPrepOn, selectedAdventureId]);
+  const computeStepOrder = useCallback(
+    () => stepOrder(lazyPrepOn, selectedAdventureId !== null, castStepOpen),
+    [lazyPrepOn, selectedAdventureId, castStepOpen],
+  );
 
     const goNext = useCallback(() => {
         const steps = computeStepOrder();
@@ -414,14 +444,9 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
     const canGoPrev = displayIndex > 0;
 
     // ── Go Live ───────────────────────────────────────────────────────────────
-    // plannedNpcIds
-    // and plannedLocationIds below are the curated result of step 3 (extra +
-    // auto-linked NPCs/locations minus anything the DM removed), persisted
-    // onto the SessionLog. SessionRunner.tsx is the consumer: it prefers
-    // these fields when present (arrays, possibly empty for a deliberate
-    // all-removed curation) and falls back to the scene-derived sets only
-    // when the fields are absent (`undefined`, for session logs created
-    // before the fields existed) so older logs are unaffected.
+  // plannedNpcIds and plannedLocationIds are the curated result of step 3
+  // (extra + auto-linked NPCs/locations minus anything the DM removed);
+  // `utils/sessionRoster.ts` says how the Session Runner reads them.
     // Guards against a double-click minting two session logs — Go Live is a
     // one-way door (it also calls campaignService.goLive), so firing it twice
     // must never create a second session.
@@ -432,7 +457,7 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
     const createdHereRef = useRef(false);
 
   const persistDraftSession = (): string | null => {
-        setDraftSavedNotice(false);
+    setSavedForm(null);
         setDraftSaveError(null);
         const outcome = persistPrepDraftInCampaign({
             campaignId: campaign.id,
@@ -468,7 +493,7 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
         if (hasGoneLiveRef.current) return;
         const sessionId = persistDraftSession();
         if (!sessionId) return;
-        setDraftSavedNotice(true);
+    setSavedForm(form);
         onSaveDraft?.(sessionId);
   };
 
@@ -518,7 +543,7 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
                             onCarryAllThreads={() => setCarriedThreadIds(new Set(continuityThreads.map(t => t.id)))}
                             onCarryNoThreads={() => setCarriedThreadIds(new Set())}
                             lazyPrepOn={lazyPrepOn}
-                            onToggleLazyPrep={() => setLazyPrepOn(v => !v)}
+              onToggleLazyPrep={toggleLazyPrep}
                             selectedAdventureId={selectedAdventureId}
                             onSelectAdventure={handleSelectAdventure}
                         />
@@ -531,7 +556,8 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
                             onChangeStrongStart={setStrongStart}
                             canDraftColdOpen={canDraftColdOpen}
                             coldOpenPhase={coldOpenPhase}
-                            onSelectStyle={(style, dormantPiece) => handleDraftStrongStart(style, setStrongStart, dormantPiece)}
+              onSelectStyle={draftOpening(strongStart, setStrongStart, strongStartUndo)}
+              putMineBack={strongStartUndo.putMineBack}
                             onCancelDraft={handleCancelDraft}
                         />
                     )}
@@ -570,14 +596,10 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
                     {currentStep === 'entities' && (
                         <PrepStepCast
                             campaign={campaign}
-                            sceneLinkedNpcIds={sceneLinkedNpcIds}
-                            sceneLinkedLocationIds={sceneLinkedLocationIds}
-                            activeNpcIds={activeNpcIds}
-                            activeLocationIds={activeLocationIds}
+              cast={cast}
                             extraNpcIds={extraNpcIds}
                             extraLocationIds={extraLocationIds}
-                            resolvedNpcs={resolvedNpcs}
-                            resolvedLocations={resolvedLocations}
+              hasScenes={selectedSceneIds.size > 0}
                             onToggleNpc={toggleNpc}
                             onToggleLocation={toggleLocation}
                         />
@@ -603,7 +625,8 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
                             onChangeGoLiveColdOpen={setGoLiveColdOpen}
                             canDraftColdOpen={canDraftColdOpen}
                             coldOpenPhase={coldOpenPhase}
-                            onSelectColdOpenStyle={(style, dormantPiece) => handleDraftStrongStart(style, setGoLiveColdOpen, dormantPiece)}
+              onSelectColdOpenStyle={draftOpening(goLiveColdOpen, setGoLiveColdOpen, coldOpenUndo)}
+              putMineBack={coldOpenUndo.putMineBack}
                             onCancelDraft={handleCancelDraft}
                             lazyBeats={lazyBeats}
                             selectedAdventure={selectedAdventure}
@@ -617,7 +640,7 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
                             carriedThreads={carriedThreads}
                             prepNotes={prepNotes}
                             onChangePrepNotes={setPrepNotes}
-                            onNavigateChecklistStep={stepId => setCurrentStep(stepId)}
+                            onNavigateChecklistStep={goToReviewLink}
                         />
                     )}
 
@@ -641,7 +664,7 @@ export const SessionPrepWizard: React.FC<SessionPrepWizardProps> = ({
                         )}
                     </div>
                     <div className="flex flex-wrap items-center justify-end gap-2">
-                        {draftSavedNotice && (
+            {isDraftSaved && (
                             <span role="status" className="text-xs text-emerald-300">
                                 Draft saved
                             </span>
