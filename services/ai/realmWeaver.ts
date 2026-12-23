@@ -1,6 +1,7 @@
 
-import type { NPC, Location, Faction, Item, Scene, SkillCheck, AdventureForBatchAdd, Article, PointOfInterest } from '../../types/index';
+import type { NPC, Location, Faction, Item, ItemMechanics5e, ItemType, Scene, SkillCheck, AdventureForBatchAdd, Article, PointOfInterest } from '../../types/index';
 import { generateWithSchema } from './core';
+import { readItemMechanics } from '../../utils/mechanicsReaders';
 
 // --- Schemas for consistent JSON output ---
 export const npcSchema = {
@@ -49,13 +50,69 @@ export const factionSchema = {
     required: ['name', 'description', 'goals', 'alignment', 'resources', 'influence'],
 };
 
+const itemMechanicsSchema = {
+    type: 'object',
+    properties: {
+        format: { type: 'string', enum: ['rw.item-5e/1'] },
+        acBonus: { type: 'number', description: "Armor Class bonus granted by this item." },
+        attackBonus: { type: 'number', description: "Weapon or melee/ranged attack roll bonus." },
+        damageDice: { type: 'string', description: "Extra or base damage dice expression, e.g. '1d6' or '2d6'." },
+        damageType: { type: 'string', description: "Damage type for damageDice, e.g. 'fire' or 'radiant'." },
+        damageBonus: { type: 'number', description: "Flat bonus added to damage rolls." },
+        saveBonus: { type: 'number', description: "Bonus added to saving throws." },
+        setsAbility: {
+            type: 'object',
+            description: "Ability scores replaced/set to a fixed value while worn or attuned.",
+            properties: {
+                str: { type: 'integer' },
+                dex: { type: 'integer' },
+                con: { type: 'integer' },
+                int: { type: 'integer' },
+                wis: { type: 'integer' },
+                cha: { type: 'integer' },
+            },
+        },
+        chargesMax: { type: 'integer', description: "Maximum number of charges." },
+        recharge: { type: 'string', enum: ['dawn', 'dusk', 'short_rest', 'long_rest', 'none'], description: "When charges recharge." },
+        rechargeAmount: { type: 'string', description: "Dice or count regained per recharge, e.g. '1d6+1' or 'all'." },
+        spellDc: { type: 'integer', description: "Fixed spell save DC used by spells or abilities from this item." },
+        spellAttack: { type: 'integer', description: "Fixed spell attack bonus used by this item." },
+        grantedSpells: {
+            type: 'array',
+            items: { type: 'string' },
+            description: "Canonical 5.5e spell names castable through this item.",
+        },
+        abilities: {
+            type: 'array',
+            description: "Special activated or passive item abilities beyond single spells.",
+            items: {
+                type: 'object',
+                properties: {
+                    name: { type: 'string' },
+                    text: { type: 'string' },
+                },
+                required: ['name', 'text'],
+            },
+        },
+        actionType: { type: 'string', enum: ['action', 'bonus_action', 'reaction', 'passive'] },
+        summary: { type: 'string', description: "Short one-line summary of the item's key mechanics." },
+    },
+};
+
 export const itemSchema = {
     type: 'object',
     properties: {
         name: { type: 'string', description: "The name of the item." },
         description: { type: 'string', description: "A detailed description of the item's appearance and history." },
         rarity: { type: 'string', enum: ['common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact'], description: "The rarity of the item." },
+        itemType: { type: 'string', enum: ['weapon', 'armor', 'potion', 'scroll', 'wondrous', 'tool', 'other'], description: "The item category." },
+        attunement: { type: 'boolean', description: "Whether the item requires attunement." },
+        attunementBy: { type: 'string', description: "Attunement restriction if any, e.g. 'by a spellcaster' or 'by a paladin'." },
+        weight: { type: 'string', description: "Optional weight string, e.g. '3 lb'." },
+        value: { type: 'string', description: "Optional value string, e.g. '1,500 gp'." },
         properties: { type: 'string', description: "The item's mechanical properties, abilities, and rules for use in a TTRPG." },
+        hidden: { type: 'string', description: "Optional GM-only secret nature (curse, true identity, latent power); omit if none." },
+        mechanics: itemMechanicsSchema,
     },
     required: ['name', 'description', 'rarity', 'properties'],
 };
@@ -70,6 +127,9 @@ export const skillCheckSchema = {
     required: ['skill', 'dc', 'description'],
 };
 
+/** Shared role semantics for scene, adventure, chat and batch generation. */
+export const sceneLinkInstructions = 'For each scene, connect the preparation to the campaign. Use the supplied local IDs, or exact full names for records without IDs (including records you create together). Put only NPCs actually present in npcIds and the single place of the action in locationId. Use mentionedEntityIds for relevant offstage people, other places, factions, items and story threads. Leave unknown links empty. Never invent IDs or print them in prose.';
+
 export const sceneSchema = {
     type: 'object',
     properties: {
@@ -82,9 +142,12 @@ export const sceneSchema = {
             description: "A list of 1-3 specific skill checks players might make in this scene.",
             items: skillCheckSchema,
         },
+        npcIds: { type: 'array', items: { type: 'string' }, description: 'IDs of NPCs present in this scene, or exact names if created together. Use [] for none.' },
+        locationId: { type: 'string', description: 'ID of the place where this scene happens, or its exact name if created together. Omit if unknown.' },
+        mentionedEntityIds: { type: 'array', items: { type: 'string' }, description: 'IDs or exact names of other relevant records referenced by this scene, including offstage people and plot threads. Use [] for none.' },
         rewards: { type: 'string', description: "A description of any treasure, items, gold, or experience points awarded in this scene." },
     },
-    required: ['title', 'type', 'readAloudText', 'gmNotes', 'skillChecks', 'rewards'],
+    required: ['title', 'type', 'readAloudText', 'gmNotes', 'skillChecks', 'rewards', 'npcIds', 'mentionedEntityIds'],
 };
 
 export const adventureWithScenesSchema = {
@@ -236,15 +299,40 @@ const factionConfig: EntityGenerationConfig = {
 - **influence:** Where and how they exert power.`,
 };
 
+const cleanOptionalField = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+};
+
 const itemConfig: EntityGenerationConfig = {
   entityType: 'item',
   entityLabel: 'magic item',
   personaVariant: 'assistant',
   schema: itemSchema,
   fieldInstructions: `- **name:** The name of the item.
-- **description:** An evocative description of the item's appearance and history, suitable for reading to players.
+- **description:** A concrete description of the item's appearance and history, suitable for reading to players.
 - **rarity:** The item's rarity level.
-- **properties:** Mechanically precise details of the item's abilities, attunement requirements, and usage rules. Ensure clarity for game mechanics.`,
+- **itemType:** The category (weapon, armor, potion, scroll, wondrous, tool, or other).
+- **attunement / attunementBy:** Set attunement true when attunement is required, and specify attunementBy when restricted (e.g. 'by a spellcaster').
+- **properties:** Mechanically precise details of the item's abilities, attunement requirements, and usage rules. Ensure clarity for game mechanics.
+- **hidden:** Optional GM-only secret nature (curse, true identity, or latent danger) omitted if the item has no hidden twist.
+- **mechanics:** Structured 5.5e mechanics (\`rw.item-5e/1\`) matching \`properties\`: chargesMax, recharge, rechargeAmount, bonuses, setsAbility, spellDc, spellAttack, grantedSpells, abilities, actionType, and a short summary.`,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  postProcess: (data: any) => {
+    const attunementBy = cleanOptionalField(data.attunementBy);
+    const attunement = Boolean(data.attunement || attunementBy);
+    const mechanics = readItemMechanics(data.mechanics);
+    return {
+      ...data,
+      attunement,
+      ...(attunement && attunementBy ? { attunementBy } : { attunementBy: undefined }),
+      weight: cleanOptionalField(data.weight),
+      value: cleanOptionalField(data.value),
+      hidden: cleanOptionalField(data.hidden),
+      mechanics,
+    };
+  },
 };
 
 const sceneConfig: EntityGenerationConfig = {
@@ -257,11 +345,12 @@ const sceneConfig: EntityGenerationConfig = {
 - **readAloudText:** High-quality, evocative text to be read aloud to players to set the scene.
 - **gmNotes:** A comprehensive overview for the GM. This MUST include the scene's primary goal, setup details, potential complications, and information on any monsters or antagonists present (including their tactics).
 - **skillChecks:** Explicitly defined skill checks with a skill, a DC, and a clear description of what success and failure mean.
-- **rewards:** Any treasure, items, information, or other rewards players might gain.`,
+- **rewards:** Any treasure, items, information, or other rewards players might gain.
+- ${sceneLinkInstructions}`,
   postProcess: (data) => {
-    if (data.skillChecks && Array.isArray(data.skillChecks)) {
-      data.skillChecks = addSkillCheckIds(data.skillChecks);
-    }
+    data.skillChecks = Array.isArray(data.skillChecks) ? addSkillCheckIds(data.skillChecks) : [];
+    data.npcIds = Array.isArray(data.npcIds) ? data.npcIds : [];
+    data.status = 'planned';
     return data;
   },
 };
@@ -275,7 +364,8 @@ const adventureConfig: EntityGenerationConfig = {
 - **level:** The suggested character level.
 - **hook:** A "read-aloud" plot hook to engage the players immediately.
 - **theme:** Keywords describing the adventure's mood and genre.
-- **scenes:** Generate 2-3 interconnected scenes. Each scene must be fully fleshed out as per the scene generation guidelines: include high-quality read-aloud text, comprehensive GM notes (goals, setup, antagonists), clear skill checks, and defined rewards.`,
+- **scenes:** Generate 2-3 interconnected scenes. Each scene must be fully fleshed out as per the scene generation guidelines: include high-quality read-aloud text, comprehensive GM notes (goals, setup, antagonists), clear skill checks, and defined rewards.
+- ${sceneLinkInstructions}`,
   postProcess: (data) => {
     if (data.scenes && Array.isArray(data.scenes)) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -366,7 +456,7 @@ export const generateFaction = async (prompt: string, campaignContext?: string, 
 export const generateItem = async (prompt: string, campaignContext?: string, signal?: AbortSignal): Promise<Omit<Item, 'id'>> =>
   generateEntity(itemConfig, prompt, campaignContext, signal);
 
-export const generateScene = async (prompt: string, campaignContext?: string, signal?: AbortSignal): Promise<Omit<Scene, 'id' | 'locationId' | 'npcIds'>> =>
+export const generateScene = async (prompt: string, campaignContext?: string, signal?: AbortSignal): Promise<Omit<Scene, 'id'>> =>
   generateEntity(sceneConfig, prompt, campaignContext, signal);
 
 export const generateAdventure = async (prompt: string, campaignContext?: string, signal?: AbortSignal): Promise<AdventureForBatchAdd> =>
@@ -520,4 +610,73 @@ function normalizeSecretDrafts(raw: unknown): SecretDraft[] {
 export const generateSecretBatch = async (prompt: string, campaignContext?: string, signal?: AbortSignal): Promise<SecretDraft[]> => {
   const raw = await generateWithSchema(prompt, secretBatchSchema, SECRET_BATCH_INSTRUCTIONS, {}, 'standard', campaignContext, signal);
   return normalizeSecretDrafts(raw);
+};
+
+// --- Custom magic items: fill mechanics from rules text ---------
+
+export interface FillItemMechanicsInput {
+  id?: string;
+  name?: string;
+  itemType?: ItemType;
+  rarity?: Item['rarity'];
+  properties: string;
+}
+
+export interface FillItemMechanicsResult {
+  attunement?: boolean;
+  attunementBy?: string;
+  mechanics?: ItemMechanics5e;
+}
+
+const fillItemMechanicsSchema = {
+  type: 'object',
+  properties: {
+    attunement: { type: 'boolean', description: 'True when the rules text says attunement is required.' },
+    attunementBy: { type: 'string', description: "Attunement restriction phrase if stated, e.g. 'by a spellcaster'." },
+    mechanics: itemMechanicsSchema,
+  },
+};
+
+const FILL_ITEM_MECHANICS_INSTRUCTIONS = `You are The Prep Architect, extracting structured D&D 5.5e item mechanics from a GM's free-text rules description. Read the item details carefully and populate only fields explicitly supported by the rules text — never invent unstated bonuses, charges, or spells.
+
+- **attunement / attunementBy:** Whether attunement is required and who can attune (e.g. 'by a spellcaster').
+- **mechanics:** Structured \`rw.item-5e/1\` fields: \`acBonus\`, \`attackBonus\`, \`damageDice\`, \`damageType\`, \`damageBonus\`, \`saveBonus\`, \`setsAbility\`, \`chargesMax\`, \`recharge\`, \`rechargeAmount\`, \`spellDc\`, \`spellAttack\`, \`grantedSpells\`, \`abilities\`, \`actionType\`, and a short one-line \`summary\`.`;
+
+function buildFillItemMechanicsPrompt(item: FillItemMechanicsInput): string {
+  return [
+    item.name ? `Item Name: ${item.name}` : '',
+    item.rarity ? `Rarity: ${item.rarity}` : '',
+    item.itemType ? `Type: ${item.itemType}` : '',
+    `Rules Text:\n${item.properties}`,
+  ].filter(Boolean).join('\n');
+}
+
+function normalizeFilledItemMechanics(raw: unknown): FillItemMechanicsResult {
+  const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const attunementBy = cleanOptionalField(record.attunementBy);
+  const attunement =
+    typeof record.attunement === 'boolean' ? record.attunement : attunementBy ? true : undefined;
+  const mechanics = readItemMechanics(record.mechanics);
+  const result: FillItemMechanicsResult = {};
+  if (attunement !== undefined) result.attunement = attunement;
+  if (attunementBy !== undefined) result.attunementBy = attunementBy;
+  if (mechanics !== undefined) result.mechanics = mechanics;
+  return result;
+}
+
+export const fillItemMechanicsFromRulesText = async (
+  item: FillItemMechanicsInput,
+  campaignContext?: string,
+  signal?: AbortSignal,
+): Promise<FillItemMechanicsResult> => {
+  const raw = await generateWithSchema(
+    buildFillItemMechanicsPrompt(item),
+    fillItemMechanicsSchema,
+    FILL_ITEM_MECHANICS_INSTRUCTIONS,
+    {},
+    'lite',
+    campaignContext,
+    signal,
+  );
+  return normalizeFilledItemMechanics(raw);
 };

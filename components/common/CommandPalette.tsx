@@ -1,9 +1,12 @@
 
-import React, { useState, useEffect, useRef, useMemo, useCallback, useId } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useId } from 'react';
 import { Icons } from '@/components/common/Icons';
 import { DialogShell } from '@/components/common/DialogShell';
 import type { NPC, Location, Faction, Item, Adventure, Article, SessionLog, Plot, PlayerCharacter, Note } from '@/types/index';
 import { ENTITY_TYPE_CONFIG } from '@/utils/entityUtils';
+import { pcSummary } from '@/utils/build5e/pcSummary';
+import { documentSearchText, type DocumentSearchKind } from '@/utils/documentSearch';
+import { leaveHeld } from '@/utils/leaveGuard';
 
 // Scene result type for palette (scenes are derived from adventures, not passed as a separate prop)
 interface SceneResult {
@@ -43,12 +46,17 @@ interface EntityResult {
   id: string;
   name: string;
   subtitle?: string;
+  searchText: string;
 }
 
 interface ActionResult {
   id: string;
   label: string;
   description?: string;
+  /** Glyph for the row; defaults to "+" (the create actions). */
+  icon?: keyof typeof Icons;
+  /** The document page it opens, spelled as in the address. */
+  view?: string;
   onSelect: () => void;
 }
 
@@ -168,30 +176,38 @@ function getEntityName(type: CommandPaletteEntityType, entity: NPC | Location | 
   return (entity as any).name || '';
 }
 
+/** A one-line preview: whitespace collapsed, cut at a word boundary, with an ellipsis. */
+function snippet(text: string | undefined, max = 90): string | undefined {
+  if (!text) return undefined;
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (!flat) return undefined;
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(0, max);
+  const lastSpace = cut.lastIndexOf(' ');
+  const trimmed = (lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).replace(/[\s,.;:—-]+$/, '');
+  return `${trimmed}…`;
+}
+
 function getEntitySubtitle(type: CommandPaletteEntityType, entity: NPC | Location | Faction | Item | Adventure | Article | SessionLog | Plot | PlayerCharacter | Note): string | undefined {
   switch (type) {
-    case 'npc': return (entity as NPC).description?.slice(0, 80) || undefined;
-    case 'location': return (entity as Location).description?.slice(0, 80) || undefined;
-    case 'faction': return (entity as Faction).description?.slice(0, 80) || undefined;
-    case 'item': return (entity as Item).description?.slice(0, 80) || undefined;
-    case 'adventure': return (entity as Adventure).hook?.slice(0, 80) || undefined;
-    case 'article': return (entity as Article).content?.slice(0, 80) || undefined;
-    case 'session-log': return (entity as SessionLog).recap?.slice(0, 80) || undefined;
-    case 'plot': return (entity as Plot).description?.slice(0, 80) || undefined;
-    case 'note': return (entity as Note).content?.slice(0, 80) || undefined;
+    case 'npc': return snippet((entity as NPC).description);
+    case 'location': return snippet((entity as Location).description);
+    case 'faction': return snippet((entity as Faction).description);
+    case 'item': return snippet((entity as Item).description);
+    case 'adventure': return snippet((entity as Adventure).hook);
+    case 'article': return snippet((entity as Article).content);
+    case 'session-log': return snippet((entity as SessionLog).recap);
+    case 'plot': return snippet((entity as Plot).description);
+    case 'note': return snippet((entity as Note).content);
     case 'player-character': {
       const pc = entity as PlayerCharacter;
+      const summary = pcSummary(pc);
+      if (summary) return summary.classLine || undefined;
       const cls = pc.characterStatistics?.classes;
       return cls ? `${cls.charClass}${cls.subclass ? ` (${cls.subclass})` : ''} Lvl ${cls.level}` : undefined;
     }
     default: return undefined;
   }
-}
-
-function getEntitySearchText(type: CommandPaletteEntityType, entity: NPC | Location | Faction | Item | Adventure | Article | SessionLog | Plot | PlayerCharacter | Note): string {
-  const name = getEntityName(type, entity);
-  const subtitle = getEntitySubtitle(type, entity) || '';
-  return `${name} ${subtitle}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -202,6 +218,52 @@ function getEntitySearchText(type: CommandPaletteEntityType, entity: NPC | Locat
 function resultOptionId(listboxId: string, result: PaletteResult): string {
   const key = result.kind === 'entity' ? `${result.data.type}-${result.data.id}` : `action-${result.data.id}`;
   return `${listboxId}-opt-${key}`;
+}
+
+function layoutOffsetInside(el: HTMLElement, container: HTMLElement): number | null {
+  let itemTop = 0;
+  let node: Element | null = el;
+  while (node instanceof HTMLElement && node !== container) {
+    itemTop += node.offsetTop;
+    node = node.offsetParent;
+  }
+  return node === container ? itemTop : null;
+}
+
+function scrollByLayoutOffset(el: HTMLElement, container: HTMLElement, itemTop: number): void {
+  const itemBottom = itemTop + el.offsetHeight;
+  const viewTop = container.scrollTop;
+  const viewBottom = viewTop + container.clientHeight;
+  if (itemTop < viewTop) {
+    container.scrollTop = itemTop;
+  } else if (itemBottom > viewBottom) {
+    container.scrollTop = itemBottom - container.clientHeight;
+  }
+}
+
+function scrollByBoundingRect(el: HTMLElement, container: HTMLElement): void {
+  const itemRect = el.getBoundingClientRect();
+  const viewportTop = container.getBoundingClientRect().top + container.clientTop;
+  const viewportBottom = viewportTop + container.clientHeight;
+  if (itemRect.top < viewportTop) {
+    container.scrollTop += itemRect.top - viewportTop;
+  } else if (itemRect.bottom > viewportBottom) {
+    container.scrollTop += itemRect.bottom - viewportBottom;
+  }
+}
+
+function scrollActiveOptionIntoView(el: HTMLElement): void {
+  const container = el.closest<HTMLElement>('[role="listbox"]');
+  if (!container) return;
+
+  const itemTop = layoutOffsetInside(el, container);
+  if (itemTop !== null) {
+    // Primary path: layout offset inside container is invariant to CSS transform: scale(...) animations.
+    scrollByLayoutOffset(el, container, itemTop);
+  } else if (container.clientHeight > 0) {
+    // Fallback when offsetParent does not reach container (e.g. jsdom without layout).
+    scrollByBoundingRect(el, container);
+  }
 }
 
 interface ResultItemProps {
@@ -215,14 +277,15 @@ interface ResultItemProps {
 const ResultItem: React.FC<ResultItemProps> = ({ result, isActive, optionId, onSelect, onMouseEnter }) => {
   const ref = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (isActive && ref.current) {
-      ref.current.scrollIntoView?.({ block: 'nearest' });
+      scrollActiveOptionIntoView(ref.current);
     }
   }, [isActive]);
 
   if (result.kind === 'action') {
     const { data } = result;
+    const ActionIcon = Icons[data.icon ?? 'Plus'];
     return (
       <button
         ref={ref}
@@ -230,13 +293,13 @@ const ResultItem: React.FC<ResultItemProps> = ({ result, isActive, optionId, onS
         role="option"
         aria-selected={isActive}
         className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors min-h-[44px] ${
-          isActive ? 'bg-amber-600/20 text-slate-100' : 'text-slate-300 hover:bg-slate-700/50'
+          isActive ? 'bg-amber-400/[0.11] text-slate-50 shadow-[inset_2px_0_0_var(--color-amber-400)]' : 'text-slate-300 hover:bg-white/[0.04]'
         }`}
         onClick={() => onSelect(result)}
         onMouseEnter={onMouseEnter}
         type="button"
       >
-        <Icons.Plus className="w-4 h-4 text-amber-400 flex-shrink-0" />
+        <ActionIcon className="w-4 h-4 text-amber-300 flex-shrink-0" />
         <div className="flex-1 min-w-0">
           <div className="text-sm font-medium truncate">{data.label}</div>
           {data.description && (
@@ -259,7 +322,7 @@ const ResultItem: React.FC<ResultItemProps> = ({ result, isActive, optionId, onS
       role="option"
       aria-selected={isActive}
       className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors min-h-[44px] ${
-        isActive ? 'bg-amber-600/20 text-slate-100' : 'text-slate-300 hover:bg-slate-700/50'
+        isActive ? 'bg-amber-400/[0.11] text-slate-50 shadow-[inset_2px_0_0_var(--color-amber-400)]' : 'text-slate-300 hover:bg-white/[0.04]'
       }`}
       onClick={() => onSelect(result)}
       onMouseEnter={onMouseEnter}
@@ -293,7 +356,7 @@ const ResultGroup: React.FC<ResultGroupProps> = ({ label, results, activeIndex, 
   if (results.length === 0) return null;
   return (
     <div role="group" aria-label={label}>
-      <div aria-hidden="true" className="px-4 py-1.5 text-xs font-semibold text-slate-500 uppercase tracking-wider bg-slate-900/50">
+      <div aria-hidden="true" className="px-4 pt-3 pb-1.5 text-[10.5px] font-semibold text-slate-500 uppercase tracking-[0.18em]">
         {label}
       </div>
       {results.map((result, localIdx) => {
@@ -317,11 +380,49 @@ const OverflowRow: React.FC<{ count: number }> = ({ count }) => (
   <div
     role="presentation"
     data-testid="command-palette-overflow"
-    className="px-4 py-2 text-xs text-slate-500 italic border-t border-slate-800"
+    className="px-4 py-2 text-xs text-slate-500 italic border-t border-white/[0.06]"
   >
     {count} more — refine your search
   </div>
 );
+
+const COACH_ACTION = 'open-coach';
+
+/** Whether a result leaves the page alone: the DM Coach opens over it, and the page already showing stays. */
+function staysHere(result: PaletteResult): boolean {
+  if (result.kind !== 'action') return false;
+  const { id, view } = result.data;
+  return id === COACH_ACTION || (view !== undefined && window.location.pathname.endsWith(`/${view}`));
+}
+
+/** Opens a result. A screen with unsaved work under the palette asks first; the palette makes way for the question. */
+function useAskFirst(open: (result: PaletteResult) => void, onClose: () => void) {
+  return useCallback((result: PaletteResult) => {
+    if (!staysHere(result) && leaveHeld(() => open(result))) onClose();
+    else open(result);
+  }, [open, onClose]);
+}
+
+const KEY_CLASS = 'inline-flex items-center px-1.5 py-0.5 rounded-md border border-white/10 bg-white/[0.04] text-slate-400 text-[10px] font-mono';
+
+function KeyHints() {
+  return (
+    <div className="flex items-center gap-4 px-4 py-2.5 border-t border-white/[0.06] bg-slate-950/40 flex-shrink-0">
+      <span className="flex items-center gap-1 text-xs text-slate-500">
+        <kbd className={KEY_CLASS}>↑↓</kbd>
+        navigate
+      </span>
+      <span className="flex items-center gap-1 text-xs text-slate-500">
+        <kbd className={KEY_CLASS}>↵</kbd>
+        select
+      </span>
+      <span className="flex items-center gap-1 text-xs text-slate-500 ml-auto">
+        <kbd className={KEY_CLASS}>ESC</kbd>
+        close
+      </span>
+    </div>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Main Component
@@ -375,16 +476,22 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   }, [isOpen]);
 
   // Build action shortcuts (always available, shown when no query)
-  const actions: ActionResult[] = useMemo(() => [
-    { id: 'create-npc', label: 'Create NPC', description: 'Add a new character', onSelect: () => { onNavigateTo('npcs'); onClose(); } },
-    { id: 'create-location', label: 'Create Location', description: 'Add a new location', onSelect: () => { onNavigateTo('locations'); onClose(); } },
-    { id: 'create-faction', label: 'Create Faction', description: 'Add a new faction', onSelect: () => { onNavigateTo('factions'); onClose(); } },
-    { id: 'create-item', label: 'Create Item', description: 'Add a new item', onSelect: () => { onNavigateTo('items'); onClose(); } },
-    { id: 'create-adventure', label: 'Create Adventure', description: 'Add a new adventure', onSelect: () => { onNavigateTo('adventures'); onClose(); } },
-    { id: 'open-coach', label: 'Open DM Coach', description: 'AI-powered in-session assistance', onSelect: () => { onOpenCoach(); onClose(); } },
-    { id: 'view-relationships', label: 'World Graph', description: 'View entity relationship graph', onSelect: () => { onNavigateTo('relationships'); onClose(); } },
-    { id: 'view-combat', label: 'Combat Tracker', description: 'Open the combat tracker', onSelect: () => { onNavigateTo('combat'); onClose(); } },
-  ], [onNavigateTo, onOpenCoach, onClose]);
+  const actions: ActionResult[] = useMemo(() => {
+    const go = (view: string, action: Omit<ActionResult, 'view' | 'onSelect'>): ActionResult => (
+      { ...action, view, onSelect: () => { onNavigateTo(view); onClose(); } }
+    );
+    return [
+      go('tonight', { id: 'tonights-table', label: "Tonight's Table", description: 'Prep, recap and loose ends for the next session', icon: 'Tonight' }),
+      go('npcs', { id: 'browse-npcs', label: 'Browse NPCs', description: 'Find or create characters' }),
+      go('locations', { id: 'browse-locations', label: 'Browse locations', description: 'Find or create places' }),
+      go('factions', { id: 'browse-factions', label: 'Browse factions', description: 'Find or create groups' }),
+      go('items', { id: 'browse-items', label: 'Browse items', description: 'Find or create items' }),
+      go('adventures', { id: 'browse-adventures', label: 'Browse adventures', description: 'Find or create stories' }),
+      { id: COACH_ACTION, label: 'Open DM Coach', description: 'AI-powered in-session assistance', icon: 'Coach', onSelect: () => { onOpenCoach(); onClose(); } },
+      go('relationships', { id: 'view-relationships', label: 'World Graph', description: 'View entity relationship graph', icon: 'WorldGraph' }),
+      go('combat', { id: 'view-combat', label: 'Combat Tracker', description: 'Open the combat tracker', icon: 'Combat' }),
+    ];
+  }, [onNavigateTo, onOpenCoach, onClose]);
 
   // Build all searchable entities
   const allEntities: EntityResult[] = useMemo(() => {
@@ -397,6 +504,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           id: entity.id,
           name: getEntityName(type, entity),
           subtitle: getEntitySubtitle(type, entity),
+          searchText: documentSearchText(type as DocumentSearchKind, entity),
         });
       }
     };
@@ -420,6 +528,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           id: scene.id,
           name: scene.title,
           subtitle: `${adv.title} — ${scene.type}`,
+          searchText: `${adv.title} ${documentSearchText('scene', scene)}`,
         });
       }
     }
@@ -443,7 +552,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           if (!found) return null;
           return {
             kind: 'entity',
-            data: { type: r.type, id: r.id, name: found.name, subtitle: found.subtitle },
+            data: { type: r.type, id: r.id, name: found.name, subtitle: found.subtitle, searchText: found.searchText },
           };
         })
         .filter((r): r is PaletteResult => r !== null); // drop deleted entities
@@ -454,8 +563,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
     // With query: search entities + actions
     const filteredEntities: EntityResult[] = allEntities.filter(e => {
-      const searchText = `${e.name} ${e.subtitle || ''}`;
-      return fuzzyMatch(searchText, trimmed);
+      return fuzzyMatch(e.searchText, trimmed);
     });
 
     // Global cap (N4): keep the DOM bounded however broad the query is.
@@ -481,7 +589,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     setActiveIndex(prev => Math.min(prev, Math.max(0, flatResults.length - 1)));
   }, [flatResults.length]);
 
-  const handleSelect = useCallback((result: PaletteResult) => {
+  const openResult = useCallback((result: PaletteResult) => {
     if (result.kind === 'action') {
       result.data.onSelect();
     } else {
@@ -502,6 +610,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       onClose();
     }
   }, [onSelectNpc, onSelectLocation, onSelectFaction, onSelectItem, onSelectAdventure, onSelectArticle, onSelectSessionLog, onSelectPlot, onSelectPlayerCharacter, onSelectScene, onSelectNote, onClose]);
+  const handleSelect = useAskFirst(openResult, onClose);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     switch (e.key) {
@@ -584,16 +693,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       ariaLabel="Command palette"
-      className="w-full max-w-xl mx-4"
+      className="w-full max-w-xl mx-4 self-start mt-[12vh]"
     >
       {/* Panel */}
       <div
-        className="w-full bg-slate-900 border border-slate-700 rounded-xl shadow-2xl overflow-hidden flex flex-col"
+        className="w-full bg-slate-900/95 backdrop-blur-xl border border-white/10 rounded-2xl shadow-float overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200"
         style={{ maxHeight: '75vh' }}
       >
         {/* Search input row */}
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-700 flex-shrink-0">
-          <Icons.Search className="w-5 h-5 text-slate-400 flex-shrink-0" />
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-white/[0.07] flex-shrink-0">
+          <Icons.Search className="w-5 h-5 text-amber-300/80 flex-shrink-0" />
           <input
             ref={inputRef}
             type="text"
@@ -606,15 +715,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             value={query}
             onChange={e => { setQuery(e.target.value); setActiveIndex(0); }}
             onKeyDown={handleKeyDown}
-            placeholder="Search entities, type to filter..."
-            className="flex-1 bg-transparent text-slate-100 placeholder-slate-500 text-base outline-none min-w-0"
+            aria-label={"Search this campaign"}
+            placeholder={"Search this campaign..."}
+            className="flex-1 bg-transparent text-slate-100 placeholder-slate-500 text-base outline-hidden min-w-0"
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="off"
             spellCheck={false}
           />
           <div className="flex items-center gap-1.5 flex-shrink-0">
-            <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded border border-slate-600 text-slate-400 text-xs font-mono">
+            <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-md border border-white/10 bg-white/[0.04] text-slate-400 text-[10px] font-mono">
               ESC
             </kbd>
             <button
@@ -636,7 +746,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         </div>
 
         {/* Results */}
-        <div id={listboxId} role="listbox" aria-label="Command palette results" className="overflow-y-auto flex-1">
+        <div id={listboxId} role="listbox" aria-label="Command palette results" className="relative overflow-y-auto flex-1">
           {isEmpty && (
             <div role="presentation" className="px-4 py-8 text-center text-slate-500 text-sm">
               {hasQuery ? `No results for "${query}"` : 'No recent items. Start typing to search.'}
@@ -674,22 +784,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         </div>
 
         {/* Footer hint */}
-        {!isEmpty && (
-          <div className="flex items-center gap-4 px-4 py-2 border-t border-slate-800 flex-shrink-0">
-            <span className="flex items-center gap-1 text-xs text-slate-500">
-              <kbd className="inline-flex items-center px-1 py-0.5 rounded border border-slate-700 text-slate-400 text-xs font-mono">↑↓</kbd>
-              navigate
-            </span>
-            <span className="flex items-center gap-1 text-xs text-slate-500">
-              <kbd className="inline-flex items-center px-1 py-0.5 rounded border border-slate-700 text-slate-400 text-xs font-mono">↵</kbd>
-              select
-            </span>
-            <span className="flex items-center gap-1 text-xs text-slate-500 ml-auto">
-              <kbd className="inline-flex items-center px-1 py-0.5 rounded border border-slate-700 text-slate-400 text-xs font-mono">ESC</kbd>
-              close
-            </span>
-          </div>
-        )}
+        {!isEmpty && <KeyHints />}
       </div>
     </DialogShell>
   );

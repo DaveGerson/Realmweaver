@@ -8,7 +8,7 @@
  * `storyProfile.ties[].localEntityId`).
  */
 import type {
-  Article, EncounterPlan, Faction, Item, ItemHolderKind, ItemMechanics5e, Location, MechanicalBuild, NPC, NPCLifeStatus, PlayerCharacter, Scene, SessionLog, StoryProfile, Zone,
+  Article, EncounterPlan, Faction, Item, ItemHolderKind, ItemMechanics5e, Location, MechanicalBuild, NPC, NPCLifeStatus, PlayerCharacter, Scene, SessionLog, StoryProfile, TableRunMetadata, Zone,
 } from '../types/index';
 
 type Raw = Record<string, unknown>;
@@ -56,6 +56,17 @@ function encounterPlan(value: unknown): EncounterPlan | undefined {
 
 const LIFE_STATUSES: readonly NPCLifeStatus[] = ['alive', 'dead', 'undead', 'missing'];
 const HOLDER_KINDS: readonly ItemHolderKind[] = ['playerCharacter', 'npc', 'location'];
+
+/** A campaign's table details, or `undefined` when they are not the shape the readers expect. */
+export function tableRunField(value: unknown): TableRunMetadata | undefined {
+  if (!isObject(value)) return undefined;
+  const { scheduleLabel, divergedFromModule, divergenceNote, ...rest } = value;
+  return {
+    ...rest,
+    mode: value.mode === 'ai-dm' ? 'ai-dm' : 'human',
+    ...present({ scheduleLabel: text(scheduleLabel), divergedFromModule: divergedFromModule === true || undefined, divergenceNote: text(divergenceNote) }),
+  };
+}
 
 export const npcFields = (raw: Raw): Partial<NPC> => ({
   aliases: names(raw.aliases),

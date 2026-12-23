@@ -120,6 +120,41 @@ describe('#84 sortByInitiative', () => {
     expect(next.round).toBe(3);
   });
 
+  it('gives the first turn to the top of the order when the fight has not moved yet (round 1, index 0)', () => {
+    const encounter = encounterOf(1, 0, [
+      makeCombatant('Fourteen', 14),
+      makeCombatant('Seventeen', 17),
+      makeCombatant('Nine', 9),
+    ]);
+    const next = helper('sortByInitiative')(encounter);
+    expect(next.combatants.map(c => c.id)).toEqual(['Seventeen', 'Fourteen', 'Nine']);
+    expect(next.turnIndex).toBe(0);
+    expect(next.combatants[next.turnIndex]?.id).toBe('Seventeen');
+    expect(next.round).toBe(1);
+  });
+
+  it('keeps the active combatant by identity once the turn has moved within round 1', () => {
+    const encounter = encounterOf(1, 1, [
+      makeCombatant('Fourteen', 14),
+      makeCombatant('Seventeen', 17),
+      makeCombatant('Nine', 9),
+    ]);
+    const next = helper('sortByInitiative')(encounter);
+    expect(next.combatants[next.turnIndex]?.id).toBe('Seventeen');
+    expect(next.round).toBe(1);
+  });
+
+  it('keeps the active combatant by identity at index 0 after round 1 has passed', () => {
+    const encounter = encounterOf(2, 0, [
+      makeCombatant('Fourteen', 14),
+      makeCombatant('Seventeen', 17),
+      makeCombatant('Nine', 9),
+    ]);
+    const next = helper('sortByInitiative')(encounter);
+    expect(next.combatants[next.turnIndex]?.id).toBe('Fourteen');
+    expect(next.round).toBe(2);
+  });
+
   it('is a no-op on an empty encounter', () => {
     const next = helper('sortByInitiative')(encounterOf(1, 0, []));
     expect(next.combatants).toEqual([]);

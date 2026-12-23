@@ -17,11 +17,11 @@
  */
 
 import React from 'react';
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, cleanup, screen, fireEvent } from '@testing-library/react';
 import type { Campaign } from '../../types/index';
 
-const h = vi.hoisted(() => ({ events: [] as any[], updateNpc: vi.fn() }));
+const h = vi.hoisted(() => ({ events: [] as any[], currentCampaign: null as any, updateNpc: vi.fn(), updateFaction: vi.fn() }));
 
 vi.mock('../../services/aiService', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../services/aiService')>();
@@ -33,30 +33,58 @@ vi.mock('../../services/aiService', async (importOriginal) => {
 
 vi.mock('../../services/campaignService', () => ({
     campaignService: {
-        updateNpc: h.updateNpc, updateFaction: vi.fn(), updateLocation: vi.fn(),
+        getActiveCampaign: () => h.currentCampaign,
+        updateNpc: h.updateNpc, updateFaction: h.updateFaction, updateLocation: vi.fn(),
         updatePlot: vi.fn(), updateAdventure: vi.fn(),
     },
 }));
 
 import { WorldSimulationWizard } from '../../components/dialogs/WorldSimulationWizard';
+import { TEST_TIMEOUT } from '../helpers/waits';
+
+// Each test renders the World Simulation wizard: on a loaded machine one passed CI's default 5 s a
+// test (5.5 s at load ~20).
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 const campaign = {
     id: 'c1', title: 'Ashfall', settingType: 'custom', setting: 'A dying empire',
-    articles: [], adventures: [],
+    articles: [], adventures: [], factions: [{ id: 'fac-1', name: 'Iron Circle', goals: 'Control trade.' } as any],
     npcs: [{ id: 'npc-1', name: 'The Gray Warden', motivations: 'Protect the pass.', relationships: [], history: [] } as any],
-    locations: [], factions: [], items: [], sessionLogs: [], playerCharacters: [], plots: [], notes: [],
+    locations: [], items: [], sessionLogs: [], playerCharacters: [], plots: [], notes: [],
 } as unknown as Campaign;
 
 afterEach(() => {
     h.events = [];
+    h.currentCampaign = null;
     h.updateNpc.mockClear();
+    h.updateFaction.mockClear();
     cleanup();
+});
+
+beforeEach(() => {
+    h.currentCampaign = {
+        ...campaign,
+        npcs: campaign.npcs.map((entity) => ({ ...entity })),
+        factions: campaign.factions.map((entity) => ({ ...entity })),
+    };
+    h.updateNpc.mockImplementation((id, patch) => {
+        h.currentCampaign = {
+            ...h.currentCampaign,
+            npcs: h.currentCampaign.npcs.map((row: any) => row.id === id ? { ...row, ...patch } : row),
+        };
+    });
+    h.updateFaction.mockImplementation((id, patch) => {
+        h.currentCampaign = {
+            ...h.currentCampaign,
+            factions: h.currentCampaign.factions.map((row: any) => row.id === id ? { ...row, ...patch } : row),
+        };
+    });
 });
 
 /** Mirrors App.tsx: the parent closes (unmounts) the wizard on onApplyEvents. */
 const AppLikeHost: React.FC<{ onApply: (e: any[]) => void }> = ({ onApply }) => {
     const [open, setOpen] = React.useState(true);
-    if (!open) return <div data-testid="closed" />;
+    if (!open) return <button type="button" onClick={() => setOpen(true)}>Open simulation again</button>;
     return (
         <WorldSimulationWizard
             campaign={campaign}
@@ -84,13 +112,15 @@ describe('WorldSimulationWizard confirms a destructive apply before closing', ()
         render(<AppLikeHost onApply={onApply} />);
 
         fireEvent.click(screen.getByRole('button', { name: /Simulate World/i }));
+        expect(await screen.findByText(/Review each narrative proposal and its suggested text edits/)).toBeTruthy();
         fireEvent.click(await screen.findByRole('button', { name: /^Apply/i }));
 
         // The mutation happened...
         expect(h.updateNpc).toHaveBeenCalled();
         // ...and the DM is told so, rather than the modal vanishing silently.
-        expect(screen.getByText(/World Updated/i)).toBeTruthy();
-        expect(screen.getByText(/1 event applied to your campaign\./i)).toBeTruthy();
+        expect(screen.getByText(/Campaign text updated/i)).toBeTruthy();
+        expect(screen.getByText('1 text change saved across 1 campaign entry.')).toBeTruthy();
+        expect(screen.getByText(/Event narratives are not stored, and the campaign clock has not advanced\./i)).toBeTruthy();
         expect(onApply).not.toHaveBeenCalled();
         expect(screen.queryByTestId('closed')).toBeNull();
 
@@ -98,7 +128,10 @@ describe('WorldSimulationWizard confirms a destructive apply before closing', ()
         fireEvent.click(screen.getByRole('button', { name: /^Done$/i }));
         expect(onApply).toHaveBeenCalledTimes(1);
         expect(onApply.mock.calls[0][0]).toHaveLength(1);
-        expect(screen.getByTestId('closed')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Open simulation again' })).toBeTruthy();
+        expect(h.currentCampaign.npcs[0].motivations).toBe('Protect the pass, and hunt the informant.');
+        fireEvent.click(screen.getByRole('button', { name: 'Open simulation again' }));
+        expect(await screen.findByText(/Applying saves approved text edits/)).toBeTruthy();
     });
 
     it('still notifies the parent if the applied confirmation is dismissed via the header close button instead of Done (finding #24a)', async () => {
@@ -118,7 +151,7 @@ describe('WorldSimulationWizard confirms a destructive apply before closing', ()
 
         fireEvent.click(screen.getByRole('button', { name: /Simulate World/i }));
         fireEvent.click(await screen.findByRole('button', { name: /^Apply/i }));
-        expect(screen.getByText(/World Updated/i)).toBeTruthy();
+        expect(screen.getByText(/Campaign text updated/i)).toBeTruthy();
         expect(onApply).not.toHaveBeenCalled();
 
         // Dismiss via the header X instead of clicking "Done" — the DM's
@@ -127,7 +160,7 @@ describe('WorldSimulationWizard confirms a destructive apply before closing', ()
 
         expect(onApply).toHaveBeenCalledTimes(1);
         expect(onApply.mock.calls[0][0]).toHaveLength(1);
-        expect(screen.getByTestId('closed')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Open simulation again' })).toBeTruthy();
     });
 
     it('reports the number of entity fields actually written, not just the approved event count (finding #24b)', async () => {
@@ -137,10 +170,13 @@ describe('WorldSimulationWizard confirms a destructive apply before closing', ()
             description: 'Wagons roll east under new banners.',
             affectedEntityIds: ['npc-1'],
             affectedEntityTypes: ['npc'],
-            // Every suggested update here names a structural field, so the
-            // allowlist drops all of them — the event is still applied
-            // (approved), but zero fields are actually written.
-            suggestedUpdates: [{ entityId: 'npc-1', entityType: 'npc', field: 'id', currentValue: 'npc-1', proposedValue: 'renamed' }],
+            // Same-value, missing-entity and invalid-field updates do not
+            // write or inflate the result.
+            suggestedUpdates: [
+                { entityId: 'npc-1', entityType: 'npc', field: 'motivations', currentValue: 'Protect the pass.', proposedValue: 'Protect the pass.' },
+                { entityId: 'npc-ghost', entityType: 'npc', field: 'description', currentValue: '', proposedValue: 'A ghost.' },
+                { entityId: 'npc-1', entityType: 'npc', field: 'id', currentValue: 'npc-1', proposedValue: 'renamed' },
+            ],
             severity: 'major',
             category: 'faction',
         }];
@@ -152,7 +188,35 @@ describe('WorldSimulationWizard confirms a destructive apply before closing', ()
         fireEvent.click(await screen.findByRole('button', { name: /^Apply/i }));
 
         expect(h.updateNpc).not.toHaveBeenCalled();
-        expect(screen.getByText(/1 event applied to your campaign\./i)).toBeTruthy();
-        expect(screen.getByText(/No entity fields were changed\./i)).toBeTruthy();
+        expect(screen.getByText('No text changes applied')).toBeTruthy();
+        expect(screen.getByText(/No campaign text changed\./i)).toBeTruthy();
+        expect(screen.queryByText(/event(s)? applied to your campaign/i)).toBeNull();
+    });
+
+    it('counts actual field changes across the campaign entries they changed', async () => {
+        h.events = [{
+            id: 'evt-1',
+            title: 'The Circle Moves',
+            description: 'Wagons roll east under new banners.',
+            affectedEntityIds: ['npc-1', 'fac-1'],
+            affectedEntityTypes: ['npc', 'faction'],
+            suggestedUpdates: [
+                { entityId: 'npc-1', entityType: 'npc', field: 'motivations', currentValue: 'Protect the pass.', proposedValue: 'Hunt the informant.' },
+                { entityId: 'npc-1', entityType: 'npc', field: 'motivations', currentValue: 'Protect the pass.', proposedValue: 'Find the informant.' },
+                { entityId: 'npc-1', entityType: 'npc', field: 'description', currentValue: '', proposedValue: 'A hunted veteran.' },
+                { entityId: 'fac-1', entityType: 'faction', field: 'goals', currentValue: 'Control trade.', proposedValue: 'Control trade and the eastern road.' },
+            ],
+            severity: 'major',
+            category: 'faction',
+        }];
+
+        render(<AppLikeHost onApply={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: /Simulate World/i }));
+        fireEvent.click(await screen.findByRole('button', { name: /^Apply/i }));
+
+        expect(screen.getByText('3 text changes saved across 2 campaign entries.')).toBeTruthy();
+        expect(h.currentCampaign.npcs[0].motivations).toBe('Find the informant.');
+        expect(h.currentCampaign.npcs[0].description).toBe('A hunted veteran.');
+        expect(h.currentCampaign.factions[0].goals).toBe('Control trade and the eastern road.');
     });
 });

@@ -3,11 +3,15 @@
  * SceneResourcesPanel — collapsible inline reference panel for SceneEditor.
  *
  * Resolves NPC IDs and a location ID from campaign data and renders
- * compact detail cards so the GM has zero-click mid-session access to
+ * compact detail rows so the GM has zero-click mid-session access to
  * the entities linked to the current scene.
+ *
+ * It sits inside the editor's own panel, so it is not a box itself: a
+ * hairline-topped section whose entries are hairline `rounded-xl` rows —
+ * never a third nested slab.
  */
 
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Icons } from '@/components/common/Icons';
 import { EntityLink } from '@/components/common/EntityLink';
 import type { Campaign, NPC, Location } from '@/types/index';
@@ -32,6 +36,9 @@ function firstSentences(text: string, count: number): string {
   return sentences.slice(0, count).join(' ').trim();
 }
 
+/** A hairline row — the one surface every entry in this panel uses. */
+const ROW_CLASSES = 'rounded-xl border border-white/[0.07] bg-white/[0.025] p-3';
+
 // ─── NPC Card ─────────────────────────────────────────────────────────────────
 
 interface NpcCardProps {
@@ -45,9 +52,9 @@ const NpcCard: React.FC<NpcCardProps> = ({ npc, factionName, factionId, onNaviga
   const nav = onNavigate as ((t: QuickCardEntityType, id: string) => void) | undefined;
 
   return (
-    <div className="bg-slate-800 border border-slate-700 rounded-lg p-3 space-y-1.5">
+    <div className={`${ROW_CLASSES} min-w-0 space-y-1.5`}>
       {/* Name */}
-      <div className="font-semibold text-slate-100 leading-tight">
+      <div className="font-serif text-[15px] font-semibold leading-tight text-slate-100">
         {nav ? (
           <EntityLink
             entityType="npc"
@@ -56,7 +63,7 @@ const NpcCard: React.FC<NpcCardProps> = ({ npc, factionName, factionId, onNaviga
             onNavigate={nav}
           />
         ) : (
-          <span className="text-amber-400">{npc.name}</span>
+          <span className="text-amber-200">{npc.name}</span>
         )}
       </div>
 
@@ -68,26 +75,26 @@ const NpcCard: React.FC<NpcCardProps> = ({ npc, factionName, factionId, onNaviga
             entityId={factionId}
             label={factionName}
             onNavigate={nav}
-            className="bg-violet-900/40 text-violet-300 hover:text-violet-200 px-1.5 py-0.5 rounded text-xs no-underline"
+            className="rounded-full border border-violet-400/25 bg-violet-400/10 px-2 py-0.5 text-xs text-violet-200 no-underline hover:text-violet-100"
           />
         </div>
       )}
       {factionId && factionName && !nav && (
-        <span className="inline-block bg-violet-900/40 text-violet-300 px-1.5 py-0.5 rounded text-xs">
+        <span className="inline-block rounded-full border border-violet-400/25 bg-violet-400/10 px-2 py-0.5 text-xs text-violet-200">
           {factionName}
         </span>
       )}
 
       {/* Traits */}
       {npc.traits && (
-        <p className="text-xs text-slate-400 leading-snug line-clamp-1" title={npc.traits}>
+        <p className="text-xs text-slate-300 leading-snug line-clamp-1" title={npc.traits}>
           {npc.traits}
         </p>
       )}
 
       {/* Motivation */}
       {npc.motivations && (
-        <p className="text-xs text-slate-500 italic leading-snug line-clamp-1" title={npc.motivations}>
+        <p className="text-xs text-slate-400 italic leading-snug line-clamp-1" title={npc.motivations}>
           {npc.motivations}
         </p>
       )}
@@ -95,7 +102,7 @@ const NpcCard: React.FC<NpcCardProps> = ({ npc, factionName, factionId, onNaviga
       {/* Example quote */}
       {npc.exampleQuote && (
         <p
-          className="text-xs text-amber-300/80 italic leading-snug line-clamp-1 border-l-2 border-amber-600/50 pl-2"
+          className="font-serif text-xs text-amber-200/85 italic leading-snug line-clamp-1 border-l-2 border-amber-400/40 pl-2"
           title={npc.exampleQuote}
         >
           &ldquo;{npc.exampleQuote}&rdquo;
@@ -105,7 +112,7 @@ const NpcCard: React.FC<NpcCardProps> = ({ npc, factionName, factionId, onNaviga
       {/* Stats reference */}
       {npc.stats && (
         <p
-          className="text-xs text-slate-500 font-mono leading-snug line-clamp-1"
+          className="text-xs text-slate-400 font-mono leading-snug line-clamp-1"
           title={npc.stats}
         >
           {npc.stats}
@@ -124,14 +131,15 @@ interface LocationCardProps {
 
 const LocationCard: React.FC<LocationCardProps> = ({ location, onNavigate }) => {
   const [secretsExpanded, setSecretsExpanded] = useState(false);
+  const secretsId = useId();
   const nav = onNavigate as ((t: QuickCardEntityType, id: string) => void) | undefined;
 
   const readAloudSnippet = firstSentences(location.description, 2);
 
   return (
-    <div className="bg-slate-800 border border-slate-700 rounded-lg p-3 space-y-2">
+    <div className={`${ROW_CLASSES} space-y-2`}>
       {/* Name */}
-      <div className="font-semibold text-slate-100 leading-tight">
+      <div className="font-serif text-[15px] font-semibold leading-tight text-slate-100">
         {nav ? (
           <EntityLink
             entityType="location"
@@ -140,13 +148,13 @@ const LocationCard: React.FC<LocationCardProps> = ({ location, onNavigate }) => 
             onNavigate={nav}
           />
         ) : (
-          <span className="text-emerald-400">{location.name}</span>
+          <span className="text-emerald-200">{location.name}</span>
         )}
       </div>
 
       {/* Read-aloud blockquote (first 2 sentences) */}
       {readAloudSnippet && (
-        <blockquote className="text-xs text-amber-200/70 italic leading-relaxed border-l-2 border-amber-600/50 pl-2">
+        <blockquote className="font-serif text-[13px] text-amber-100/80 italic leading-relaxed border-l-2 border-amber-400/40 pl-2.5">
           {readAloudSnippet}
         </blockquote>
       )}
@@ -157,19 +165,21 @@ const LocationCard: React.FC<LocationCardProps> = ({ location, onNavigate }) => 
           <button
             type="button"
             onClick={() => setSecretsExpanded(prev => !prev)}
-            className="flex items-center gap-1 text-xs text-red-400 hover:text-red-300 transition-colors"
+            aria-expanded={secretsExpanded}
+            aria-controls={secretsId}
+            className="-mx-1 flex min-h-8 items-center gap-1 rounded-md px-1 text-xs font-medium text-fuchsia-300 transition-colors hover:text-fuchsia-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
           >
             {secretsExpanded ? (
-              <Icons.ChevronUp className="w-3 h-3" />
+              <Icons.ChevronUp className="w-3 h-3" aria-hidden="true" />
             ) : (
-              <Icons.ChevronDown className="w-3 h-3" />
+              <Icons.ChevronDown className="w-3 h-3" aria-hidden="true" />
             )}
             GM Secrets
           </button>
           {secretsExpanded && (
-            <div className="mt-1.5 bg-red-950/30 border border-red-900/40 rounded p-2">
-              <p className="text-xs text-red-300/90 leading-relaxed">{location.secrets}</p>
-            </div>
+            <p id={secretsId} className="mt-1 border-l-2 border-fuchsia-400/40 pl-2.5 text-xs leading-relaxed text-slate-300">
+              {location.secrets}
+            </p>
           )}
         </div>
       )}
@@ -186,6 +196,7 @@ export const SceneResourcesPanel: React.FC<SceneResourcesPanelProps> = ({
   onNavigate,
 }) => {
   const [isExpanded, setIsExpanded] = useState(true);
+  const bodyId = useId();
 
   // Resolve entities from campaign
   const npcs = npcIds
@@ -199,47 +210,46 @@ export const SceneResourcesPanel: React.FC<SceneResourcesPanelProps> = ({
   const hasContent = npcs.length > 0 || location !== undefined;
 
   return (
-    <div className="border border-slate-700 rounded-lg overflow-hidden">
+    <section className="border-t border-white/[0.06] pt-4">
       {/* Panel header — always visible, toggles body */}
       <button
         type="button"
         onClick={() => setIsExpanded(prev => !prev)}
-        className="w-full flex items-center justify-between px-4 py-2.5 bg-slate-800 hover:bg-slate-700 transition-colors text-left group"
+        aria-expanded={isExpanded}
+        aria-controls={bodyId}
+        className="group -mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
       >
-        <div className="flex items-center gap-2">
-          <Icons.Scenes className="w-4 h-4 text-amber-400 flex-shrink-0" />
-          <span className="text-sm font-semibold text-slate-200 group-hover:text-slate-100 transition-colors">
-            Scene Resources
-          </span>
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <span className="font-serif text-[15px] font-semibold text-slate-100">Scene Resources</span>
           {hasContent && (
-            <span className="text-xs text-slate-500">
+            <span className="text-xs text-slate-400">
               {[npcs.length > 0 && `${npcs.length} NPC${npcs.length !== 1 ? 's' : ''}`, location && '1 location']
                 .filter(Boolean)
                 .join(', ')}
             </span>
           )}
-        </div>
+        </span>
         {isExpanded ? (
-          <Icons.ChevronUp className="w-4 h-4 text-slate-400 flex-shrink-0" />
+          <Icons.ChevronUp className="w-4 h-4 text-slate-400 flex-shrink-0" aria-hidden="true" />
         ) : (
-          <Icons.ChevronDown className="w-4 h-4 text-slate-400 flex-shrink-0" />
+          <Icons.ChevronDown className="w-4 h-4 text-slate-400 flex-shrink-0" aria-hidden="true" />
         )}
       </button>
 
       {/* Panel body */}
       {isExpanded && (
-        <div className="bg-slate-900/50 p-4 space-y-4">
+        <div id={bodyId} className="mt-3 space-y-4">
           {!hasContent && (
-            <p className="text-sm text-slate-500 italic text-center py-2">
-              No NPCs or location linked to this scene.
+            <p className="text-sm text-slate-400 italic">
+              Link NPCs or a location above and their notes gather here, ready for the table.
             </p>
           )}
 
           {/* NPC section */}
           {npcs.length > 0 && (
             <div>
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1.5">
-                <Icons.NPCs className="w-3.5 h-3.5" />
+              <h4 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400 mb-2 flex items-center gap-1.5">
+                <Icons.NPCs className="w-3.5 h-3.5" aria-hidden="true" />
                 NPCs Involved
               </h4>
               {/* 2-column on md+, 1-column on mobile */}
@@ -265,8 +275,8 @@ export const SceneResourcesPanel: React.FC<SceneResourcesPanelProps> = ({
           {/* Location section */}
           {location && (
             <div>
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1.5">
-                <Icons.Locations className="w-3.5 h-3.5" />
+              <h4 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400 mb-2 flex items-center gap-1.5">
+                <Icons.Locations className="w-3.5 h-3.5" aria-hidden="true" />
                 Location
               </h4>
               <LocationCard location={location} onNavigate={onNavigate} />
@@ -274,6 +284,6 @@ export const SceneResourcesPanel: React.FC<SceneResourcesPanelProps> = ({
           )}
         </div>
       )}
-    </div>
+    </section>
   );
 };

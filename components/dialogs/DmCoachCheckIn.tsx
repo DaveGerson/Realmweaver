@@ -3,8 +3,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { Campaign } from '../../types/index';
 import { generateCheckInQuestions } from '../../services/aiService';
 import { buildCampaignContext } from '../../services/contextBuilder';
+import { useAiRequest } from '../../hooks/useAiRequest';
 import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
+import { CancelRequestButton } from './CancelRequestButton';
 
 /**
  * Table Pulse (lazy-dm-research.md §4.3) — the "Ask the Table" tab body for
@@ -33,24 +35,11 @@ interface CheckInPanelProps {
 
 export const CheckInPanel: React.FC<CheckInPanelProps> = ({ campaign, isMockMode }) => {
   const [questions, setQuestions] = useState<string[] | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // Mirrors the generator-guard convention (components/CLAUDE.md): set in an
-  // effect body so it survives StrictMode's mount -> cleanup -> remount, and
-  // checked before every setState below so a press that resolves after this
-  // tab has been switched away from (unmounting the panel) never touches
-  // state on an unmounted component.
-  const isMountedRef = useRef(false);
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => { isMountedRef.current = false; };
-  }, []);
+  const request = useAiRequest<string[]>();
+  const generateRef = useRef<HTMLButtonElement>(null);
+  const error = request.error ? 'Failed to get a response from the AI. Please try again.' : null;
 
   const handleGenerate = async () => {
-    setIsLoading(true);
-    setError(null);
-
     const campaignContext = buildCampaignContext({
       variant: 'coach',
       campaign,
@@ -59,33 +48,28 @@ export const CheckInPanel: React.FC<CheckInPanelProps> = ({ campaign, isMockMode
       maxTokenEstimate: 2000,
     });
 
-    try {
-      const result = await generateCheckInQuestions({ campaign, campaignContext }, isMockMode);
-      if (!isMountedRef.current) return;
-      setQuestions(result);
-    } catch (err) {
-      if (!isMountedRef.current) return;
-      setError('Failed to get a response from the AI. Please try again.');
-      console.error(err);
-    } finally {
-      if (isMountedRef.current) {
-        setIsLoading(false);
-      }
+    const outcome = await request.run((signal) =>
+      generateCheckInQuestions({ campaign, campaignContext }, isMockMode, signal),
+    );
+    if (outcome.status === 'success') {
+      setQuestions(outcome.data);
+    } else if (outcome.status === 'error') {
+      console.error(outcome.error);
     }
   };
 
   return (
-    <div className="flex-1 flex flex-col p-4 pt-0 overflow-y-auto custom-scrollbar">
+    <div className="custom-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4">
       <div className="space-y-4">
         <div>
-          <h3 className="text-md font-semibold font-serif text-slate-200">Ask the Table</h3>
-          <p className="text-sm text-slate-400">Get a few warm questions worth sending your players between sessions — you don't have to come up with your own.</p>
+          <h3 className="text-lg font-semibold text-slate-50">Ask the Table</h3>
+          <p className="mt-0.5 text-sm leading-relaxed text-slate-400">Get a few warm questions worth sending your players between sessions — you don't have to come up with your own.</p>
         </div>
 
         {error && (
-          <div className="flex items-start gap-3 text-red-400 bg-red-900/20 border border-red-800/30 rounded-lg p-3">
-            <Icons.AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-            <div className="flex-1 min-w-0">
+          <div className="flex items-start gap-3 rounded-xl border border-red-400/30 bg-red-500/10 p-3 text-red-200">
+            <Icons.AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />
+            <div className="min-w-0 flex-1">
               <p className="text-sm leading-snug">{error}</p>
             </div>
             <Button
@@ -93,7 +77,7 @@ export const CheckInPanel: React.FC<CheckInPanelProps> = ({ campaign, isMockMode
               variant="danger"
               size="sm"
               onClick={handleGenerate}
-              disabled={isLoading}
+              disabled={request.isLoading}
               className="flex-shrink-0 text-xs"
             >
               Try Again
@@ -101,13 +85,18 @@ export const CheckInPanel: React.FC<CheckInPanelProps> = ({ campaign, isMockMode
           </div>
         )}
 
-        <Button onClick={handleGenerate} disabled={isLoading} className="w-full">
-          {isLoading ? (
-            <><Icons.Coach className="w-4 h-4 mr-2 animate-spin" /> Generating...</>
-          ) : (
-            <><Icons.Chat className="w-4 h-4 mr-2" /> Generate</>
+        <div className="flex items-center gap-2">
+          <Button ref={generateRef} onClick={handleGenerate} disabled={request.isLoading} className="flex-1">
+            {request.isLoading ? (
+              <><Icons.Coach className="mr-2 h-4 w-4 animate-ember" /> Generating...</>
+            ) : (
+              <><Icons.Chat className="mr-2 h-4 w-4" /> Generate</>
+            )}
+          </Button>
+          {request.isLoading && (
+            <CancelRequestButton onCancel={request.cancel} focusAfter={generateRef} className="flex-shrink-0" />
           )}
-        </Button>
+        </div>
       </div>
 
       {questions && questions.length > 0 && (
@@ -123,12 +112,34 @@ const CheckInQuestionsList: React.FC<{ questions: string[] }> = ({ questions }) 
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [hasCopiedAll, setHasCopiedAll] = useState(false);
 
+  // A "Copied" mark clears after 2 s; a list that goes first (the dialog closed, the tab
+  // switched) takes its timers with it, so none fires on a list that is gone.
+  const clearTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const listMounted = useRef(false);
+  useEffect(() => {
+    listMounted.current = true;
+    const pending = clearTimers.current;
+    return () => {
+      listMounted.current = false;
+      pending.forEach((id) => clearTimeout(id));
+      pending.clear();
+    };
+  }, []);
+  const clearAfter = (clear: () => void) => {
+    if (!listMounted.current) return;
+    const id = setTimeout(() => {
+      clearTimers.current.delete(id);
+      clear();
+    }, 2000);
+    clearTimers.current.add(id);
+  };
+
   const handleCopyLine = (line: string, index: number) => {
     if (!navigator.clipboard?.writeText) return;
     navigator.clipboard.writeText(line)
       .then(() => {
         setCopiedIndex(index);
-        setTimeout(() => setCopiedIndex(current => (current === index ? null : current)), 2000);
+        clearAfter(() => setCopiedIndex(current => (current === index ? null : current)));
       })
       .catch(() => { /* copy failed silently; no success state shown */ });
   };
@@ -138,33 +149,33 @@ const CheckInQuestionsList: React.FC<{ questions: string[] }> = ({ questions }) 
     navigator.clipboard.writeText(questions.join('\n'))
       .then(() => {
         setHasCopiedAll(true);
-        setTimeout(() => setHasCopiedAll(false), 2000);
+        clearAfter(() => setHasCopiedAll(false));
       })
       .catch(() => { /* copy failed silently; no success state shown */ });
   };
 
   return (
-    <div className="bg-slate-950 p-4 rounded-lg border border-slate-800 space-y-3">
-      <ul className="space-y-2">
+    <div className="surface-inset space-y-3 rounded-xl p-4">
+      <ul className="divide-y divide-white/[0.05]">
         {questions.map((question, index) => (
-          <li key={index} className="flex items-start justify-between gap-2">
-            <span className="flex-1 text-sm text-slate-300 leading-relaxed">{question}</span>
+          <li key={index} className="flex items-start justify-between gap-2 py-2 first:pt-0 last:pb-0">
+            <span className="flex-1 font-serif text-[15px] leading-relaxed text-slate-100">{question}</span>
             <Button
               variant="icon"
               onClick={() => handleCopyLine(question, index)}
-              className="flex-shrink-0 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white"
+              className="h-9 w-9 flex-shrink-0 rounded-lg p-0 text-slate-400 hover:bg-white/[0.07] hover:text-slate-100"
               aria-label={`Copy question: ${question}`}
             >
-              {copiedIndex === index ? <Icons.Check className="w-3.5 h-3.5 text-green-400" /> : <Icons.Clipboard className="w-3.5 h-3.5" />}
+              {copiedIndex === index ? <Icons.Check className="h-4 w-4 text-emerald-300" /> : <Icons.Clipboard className="h-4 w-4" />}
             </Button>
           </li>
         ))}
       </ul>
       <Button variant="secondary" size="sm" onClick={handleCopyAll} className="w-full">
         {hasCopiedAll ? (
-          <><Icons.Check className="w-3.5 h-3.5 mr-1.5 text-green-400" /> Copied All</>
+          <><Icons.Check className="mr-1.5 h-3.5 w-3.5 text-emerald-300" /> Copied All</>
         ) : (
-          <><Icons.Clipboard className="w-3.5 h-3.5 mr-1.5" /> Copy All</>
+          <><Icons.Clipboard className="mr-1.5 h-3.5 w-3.5" /> Copy All</>
         )}
       </Button>
     </div>

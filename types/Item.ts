@@ -1,11 +1,31 @@
 // types/Item.ts
 import type { Ability } from './MechanicalBuild';
+import type { StatBlockEntry5e } from './StatBlock5e';
 
 export type ItemRarity = 'common' | 'uncommon' | 'rare' | 'very rare' | 'legendary' | 'artifact';
 export type ItemType = 'weapon' | 'armor' | 'potion' | 'scroll' | 'wondrous' | 'tool' | 'other';
 
 /** Which collection `Item.holderId` points into. */
 export type ItemHolderKind = 'playerCharacter' | 'npc' | 'location';
+
+export const ITEM_RECHARGES_5E = [
+  'dawn',
+  'dusk',
+  'short_rest',
+  'long_rest',
+  'none',
+] as const;
+
+export type ItemRecharge5e = (typeof ITEM_RECHARGES_5E)[number];
+
+export const ITEM_ACTION_TYPES_5E = [
+  'action',
+  'bonus_action',
+  'reaction',
+  'passive',
+] as const;
+
+export type ItemActionType5e = (typeof ITEM_ACTION_TYPES_5E)[number];
 
 /** An item's 5.5e mechanics (`rw.item-5e/1`). */
 export interface ItemMechanics5e {
@@ -18,13 +38,13 @@ export interface ItemMechanics5e {
   saveBonus?: number;
   setsAbility?: Partial<Record<Ability, number>>;
   chargesMax?: number;
-  recharge?: 'dawn' | 'dusk' | 'short_rest' | 'long_rest' | 'none';
+  recharge?: ItemRecharge5e;
   rechargeAmount?: string;
   spellDc?: number;
   spellAttack?: number;
   grantedSpells?: string[];
-  abilities?: { name: string; text?: string; description?: string }[];
-  actionType?: 'action' | 'bonus_action' | 'reaction' | 'passive';
+  abilities?: StatBlockEntry5e[];
+  actionType?: ItemActionType5e;
   summary?: string;
 }
 

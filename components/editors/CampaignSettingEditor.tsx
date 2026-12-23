@@ -1,9 +1,12 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import type { Campaign, SettingType } from '../../types/index';
+import { twMerge } from 'tailwind-merge';
+import type { Campaign, SettingType, TableRunMetadata } from '../../types/index';
 import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
+import { inputBaseClasses, textareaBaseClasses } from '../common/Textarea';
 import { analyzeWritingStyle } from '../../services/aiService';
+import { campaignService } from '../../services/campaignService';
 
 interface CampaignSettingEditorProps {
   campaign: Campaign;
@@ -25,6 +28,28 @@ const OFFICIAL_SETTINGS = [
 
 const STYLE_THRESHOLD = 5;
 
+const SETTING_TYPE_OPTIONS: ReadonlyArray<{ value: SettingType; label: string }> = [
+  { value: 'custom', label: 'Custom World' },
+  { value: 'official', label: 'Official Setting' },
+];
+
+const labelClasses = 'block text-sm font-medium text-slate-400 mb-1.5';
+const fieldClasses = `${inputBaseClasses} w-full px-3 py-2 text-base`;
+
+function buildTableRun(
+  current: TableRunMetadata | undefined,
+  patch: Partial<TableRunMetadata>,
+): TableRunMetadata {
+  const { scheduleLabel, divergedFromModule, divergenceNote, ...rest } = { ...current, ...patch };
+  return {
+    ...rest,
+    mode: rest.mode ?? 'human',
+    ...(scheduleLabel?.trim() && { scheduleLabel: scheduleLabel.trim() }),
+    ...(divergedFromModule && { divergedFromModule }),
+    ...(divergenceNote?.trim() && { divergenceNote: divergenceNote.trim() }),
+  };
+}
+
 export const CampaignSettingEditor: React.FC<CampaignSettingEditorProps> = ({
   campaign,
   onUpdate,
@@ -40,6 +65,8 @@ export const CampaignSettingEditor: React.FC<CampaignSettingEditorProps> = ({
     officialSetting: campaign.officialSetting || OFFICIAL_SETTINGS[0],
     gcpApiKey: campaign.gcpApiKey || '',
   });
+  const [tableScheduleLabel, setTableScheduleLabel] = useState(campaign.tableRun?.scheduleLabel ?? '');
+  const [tableDivergenceNote, setTableDivergenceNote] = useState(campaign.tableRun?.divergenceNote ?? '');
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
@@ -66,6 +93,16 @@ export const CampaignSettingEditor: React.FC<CampaignSettingEditorProps> = ({
         if (prev.gcpApiKey === (prevCampaign.gcpApiKey || '')) merged.gcpApiKey = campaign.gcpApiKey || '';
         return merged;
       });
+      setTableScheduleLabel(prev =>
+        prev === (prevCampaign.tableRun?.scheduleLabel ?? '')
+          ? (campaign.tableRun?.scheduleLabel ?? '')
+          : prev,
+      );
+      setTableDivergenceNote(prev =>
+        prev === (prevCampaign.tableRun?.divergenceNote ?? '')
+          ? (campaign.tableRun?.divergenceNote ?? '')
+          : prev,
+      );
     }
     prevCampaignRef.current = campaign;
   }, [campaign]);
@@ -89,6 +126,8 @@ export const CampaignSettingEditor: React.FC<CampaignSettingEditorProps> = ({
   };
 
   const toggleSettingType = (type: SettingType) => {
+    // Re-pressing the active segment is not an edit — no phantom store write.
+    if (type === formData.settingType) return;
     setFormData(prev => ({ ...prev, settingType: type }));
     const { officialSetting, ...rest } = formData;
     onUpdate(type === 'official' ? { ...formData, settingType: type } : { ...rest, settingType: type });
@@ -106,6 +145,8 @@ export const CampaignSettingEditor: React.FC<CampaignSettingEditorProps> = ({
 
   const handleRegenerateStyle = async () => {
     if (!onSetStyleProfile) return;
+    // The profile is this document's, whichever one is open when the answer arrives.
+    const docId = campaign.id;
     setIsAnalyzing(true);
     setAnalyzeError(null);
     try {
@@ -122,7 +163,7 @@ export const CampaignSettingEditor: React.FC<CampaignSettingEditorProps> = ({
 
       const profile = await analyzeWritingStyle(samples, isMockMode, campaignContext);
       if (profile) {
-        onSetStyleProfile(profile);
+        campaignService.inDocument(docId, () => onSetStyleProfile(profile));
       } else {
         setAnalyzeError('Analysis returned an empty result. Try again after adding more content.');
       }
@@ -142,78 +183,92 @@ export const CampaignSettingEditor: React.FC<CampaignSettingEditorProps> = ({
   };
 
   return (
-    <div className="space-y-6 bg-slate-900/50 p-6 rounded-xl border border-slate-800/50 max-w-2xl">
+    <div className="space-y-6 bg-slate-900/55 p-5 sm:p-6 rounded-2xl border border-white/[0.06] shadow-card max-w-3xl">
       <div>
-        <label className="block text-sm font-medium text-slate-400 mb-1.5">Campaign Title</label>
+        <label htmlFor="campaign-setting-title" className={labelClasses}>Campaign Title</label>
         <input
+          id="campaign-setting-title"
           type="text"
           name="title"
           value={formData.title}
           onChange={handleChange}
           onBlur={handleBlur}
-          className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all placeholder:text-slate-600"
+          className={fieldClasses}
         />
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-slate-400 mb-1.5">Setting Configuration</label>
-        <div className="flex gap-4 mb-3">
-          <button
-            onClick={() => toggleSettingType('custom')}
-            className={`text-sm px-3 py-1.5 rounded-md border transition-colors ${formData.settingType === 'custom' ? 'bg-amber-600/20 border-amber-500 text-amber-300' : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'}`}
-          >
-            Custom World
-          </button>
-          <button
-            onClick={() => toggleSettingType('official')}
-            className={`text-sm px-3 py-1.5 rounded-md border transition-colors ${formData.settingType === 'official' ? 'bg-amber-600/20 border-amber-500 text-amber-300' : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'}`}
-          >
-            Official Setting
-          </button>
+        <p id="campaign-setting-type-label" className={labelClasses}>Setting Configuration</p>
+        {/* A segmented control: one pressed segment, lifted — not two amber buttons. */}
+        <div
+          role="group"
+          aria-labelledby="campaign-setting-type-label"
+          className="inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-white/[0.08] bg-slate-950/50 p-1"
+        >
+          {SETTING_TYPE_OPTIONS.map(option => {
+            const isActive = formData.settingType === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => toggleSettingType(option.value)}
+                className={`min-h-9 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
+                  isActive
+                    ? 'bg-white/[0.08] text-slate-50 shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]'
+                    : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
+                }`}
+              >
+                {option.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {formData.settingType === 'official' && (
         <div className="animate-in fade-in slide-in-from-top-2 duration-200">
-          <label className="block text-sm font-medium text-slate-400 mb-1.5">Official Setting</label>
+          <label htmlFor="campaign-setting-official" className={labelClasses}>Official Setting</label>
           <select
+            id="campaign-setting-official"
             name="officialSetting"
             value={formData.officialSetting}
             onChange={handleChange}
             onBlur={handleBlur}
-            className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all"
+            className={fieldClasses}
           >
             {OFFICIAL_SETTINGS.map(s => (
               <option key={s} value={s}>{s}</option>
             ))}
           </select>
-          <p className="text-xs text-amber-400 mt-1.5 flex items-center gap-1">
-            <Icons.Sparkles className="w-3 h-3" />
+          <p className="text-xs text-slate-400 mt-1.5 flex items-center gap-1.5">
+            <Icons.Sparkles className="w-3 h-3 flex-shrink-0 text-amber-300" aria-hidden="true" />
             Generators will use official setting context to ensure accuracy with {formData.officialSetting} lore.
           </p>
         </div>
       )}
 
       <div>
-        <label className="block text-sm font-medium text-slate-400 mb-1.5">
+        <label htmlFor="campaign-setting-synopsis" className={labelClasses}>
           {formData.settingType === 'official' ? 'Supplemental Lore & Artifacts (Overrides Canon)' : 'World Setting Synopsis'}
         </label>
         <textarea
+          id="campaign-setting-synopsis"
           name="setting"
           value={formData.setting}
           onChange={handleChange}
           onBlur={handleBlur}
           rows={12}
-          className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all placeholder:text-slate-600 resize-y"
+          className={twMerge(textareaBaseClasses, 'w-full px-3 py-2 text-base leading-relaxed resize-y')}
           placeholder={formData.settingType === 'official' ? "Add your own homebrew lore, artifacts, or deviations from the official canon here..." : "A high-level description of the world, its history, and its current state..."}
         />
       </div>
 
       {/* Google Cloud API Key (for audio transcription only) */}
-      <div className="border-t border-slate-800 pt-6">
+      <div className="border-t border-white/[0.06] pt-6">
         <div className="flex items-center gap-2 mb-3">
-          <Icons.Mic className="w-4 h-4 text-amber-400" />
-          <h3 className="text-sm font-semibold text-slate-300">Google Cloud API Key (optional)</h3>
+          <Icons.Mic className="w-4 h-4 text-amber-300" aria-hidden="true" />
+          <h3 id="campaign-setting-gcp-label" className="text-sm font-semibold text-slate-200">Google Cloud API Key (optional)</h3>
         </div>
         <input
           type="password"
@@ -221,32 +276,34 @@ export const CampaignSettingEditor: React.FC<CampaignSettingEditorProps> = ({
           value={formData.gcpApiKey}
           onChange={handleChange}
           onBlur={handleBlur}
+          aria-labelledby="campaign-setting-gcp-label"
+          aria-describedby="campaign-setting-gcp-help"
           placeholder="Paste your GCP API key here..."
-          className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all placeholder:text-slate-600 font-mono text-sm"
+          className={`${inputBaseClasses} w-full px-3 py-2 font-mono text-sm`}
         />
-        <p className="text-xs text-slate-500 mt-1.5">
+        <p id="campaign-setting-gcp-help" className="text-xs text-slate-500 mt-1.5">
           Enables real-time audio transcription in Session Logs. Your key is stored locally and never sent to our servers.
         </p>
       </div>
 
       {/* Writing Style Section */}
-      <div className="border-t border-slate-800 pt-6">
+      <div className="border-t border-white/[0.06] pt-6">
         <div className="flex items-center gap-2 mb-3">
-          <Icons.Edit className="w-4 h-4 text-amber-400" />
-          <h3 className="text-sm font-semibold text-slate-300">Writing Style Profile</h3>
+          <Icons.Edit className="w-4 h-4 text-amber-300" aria-hidden="true" />
+          <h3 className="text-sm font-semibold text-slate-200">Writing Style Profile</h3>
         </div>
 
         {campaign.styleProfile ? (
           <div className="space-y-3">
-            <blockquote className="border-l-2 border-amber-600 pl-4 py-2 bg-slate-800/50 rounded-r-md text-sm text-slate-300 italic leading-relaxed">
+            <blockquote className="border-l-2 border-amber-300/40 pl-4 pr-3 py-2 bg-white/[0.025] rounded-r-lg font-serif text-sm text-slate-300 italic leading-relaxed">
               {campaign.styleProfile}
             </blockquote>
             <p className="text-xs text-slate-500">
               This profile is injected into all AI generation prompts to match your writing voice.
             </p>
             {analyzeError && (
-              <p className="text-xs text-red-400 flex items-center gap-1">
-                <Icons.AlertTriangle className="w-3 h-3 flex-shrink-0" />
+              <p className="text-xs text-red-300 flex items-center gap-1.5">
+                <Icons.AlertTriangle className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
                 {analyzeError}
               </p>
             )}
@@ -288,8 +345,8 @@ export const CampaignSettingEditor: React.FC<CampaignSettingEditorProps> = ({
               </p>
             )}
             {analyzeError && (
-              <p className="text-xs text-red-400 flex items-center gap-1">
-                <Icons.AlertTriangle className="w-3 h-3 flex-shrink-0" />
+              <p className="text-xs text-red-300 flex items-center gap-1.5">
+                <Icons.AlertTriangle className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
                 {analyzeError}
               </p>
             )}
@@ -310,6 +367,95 @@ export const CampaignSettingEditor: React.FC<CampaignSettingEditorProps> = ({
             )}
           </div>
         )}
+      </div>
+
+      {/* This table: the group this copy of the campaign is run for */}
+      <div className="border-t border-white/[0.06] pt-6 space-y-5">
+        <div>
+          <div className="flex items-center gap-2">
+            <Icons.PlayerCharacters className="w-4 h-4 text-amber-300" aria-hidden="true" />
+            <h3 className="text-sm font-semibold text-slate-200">This table</h3>
+          </div>
+          <p className="mt-1 text-xs text-slate-400">
+            Which group you run this campaign for, and where they have left the written story.
+          </p>
+        </div>
+
+          <div className="space-y-5">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="table-run-schedule" className={labelClasses}>
+                  When you play <span className="font-normal text-slate-500">(optional)</span>
+                </label>
+                <input
+                  id="table-run-schedule"
+                  type="text"
+                  maxLength={120}
+                  value={tableScheduleLabel}
+                  onChange={(e) => setTableScheduleLabel(e.target.value)}
+                  onBlur={() => {
+                    if (tableScheduleLabel.trim() !== (campaign.tableRun?.scheduleLabel ?? '').trim()) {
+                      onUpdate({
+                        tableRun: buildTableRun(campaign.tableRun, {
+                          scheduleLabel: tableScheduleLabel,
+                          divergenceNote: tableDivergenceNote,
+                        }),
+                      });
+                    }
+                  }}
+                  placeholder="e.g. Tuesdays 7pm"
+                  className={fieldClasses}
+                />
+              </div>
+
+              <div className="flex flex-col justify-end">
+                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border border-white/[0.08] bg-slate-950/45 px-3.5 py-2 text-sm text-slate-200 transition-colors hover:border-amber-300/30">
+                  <input
+                    type="checkbox"
+                    checked={campaign.tableRun?.divergedFromModule === true}
+                    onChange={(e) =>
+                      onUpdate({
+                        tableRun: buildTableRun(campaign.tableRun, {
+                          divergedFromModule: e.target.checked,
+                          scheduleLabel: tableScheduleLabel,
+                          divergenceNote: tableDivergenceNote,
+                        }),
+                      })
+                    }
+                    className="h-4 w-4 rounded border-white/20 bg-slate-900 text-amber-300 focus:ring-amber-400/70"
+                  />
+                  <span>Off the written path</span>
+                </label>
+              </div>
+            </div>
+
+            {(campaign.tableRun?.divergedFromModule === true || Boolean(tableDivergenceNote.trim())) && (
+              <div>
+                <label htmlFor="table-run-divergence-note" className={labelClasses}>
+                  Where they went off it <span className="font-normal text-slate-500">(optional)</span>
+                </label>
+                <textarea
+                  id="table-run-divergence-note"
+                  rows={2}
+                  maxLength={500}
+                  value={tableDivergenceNote}
+                  onChange={(e) => setTableDivergenceNote(e.target.value)}
+                  onBlur={() => {
+                    if (tableDivergenceNote.trim() !== (campaign.tableRun?.divergenceNote ?? '').trim()) {
+                      onUpdate({
+                        tableRun: buildTableRun(campaign.tableRun, {
+                          scheduleLabel: tableScheduleLabel,
+                          divergenceNote: tableDivergenceNote,
+                        }),
+                      });
+                    }
+                  }}
+                  placeholder="Where did this table leave the written module or forge its own path?"
+                  className={twMerge(textareaBaseClasses, 'w-full px-3 py-2 text-sm leading-relaxed resize-y')}
+                />
+              </div>
+            )}
+          </div>
       </div>
     </div>
   );

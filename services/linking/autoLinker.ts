@@ -16,6 +16,7 @@ interface LinkableScene {
   id: string;
   npcIds: string[];
   locationId?: string;
+  mentionedEntityIds?: string[];
   readAloudText?: string;
   gmNotes?: string;
 }
@@ -65,10 +66,14 @@ export function autoLinkScenes(
     const text = `${scene.readAloudText ?? ''} ${scene.gmNotes ?? ''}`;
     let sceneChanged = false;
 
+    // A template may name an absent NPC or a different place on purpose. Filtering after matching
+    // keeps a shared name registered as ambiguous.
+    const references = new Set(scene.mentionedEntityIds);
+    const canAdd = (match: EntityMatch) =>
+      !references.has(match.entityId) && isConfidentUnambiguous(match, minConfidence);
+
     // NPC matching — add any matched NPC not already in npcIds
-    const npcMatches = engine.findMatches(text, npcCandidates).filter(
-      m => isConfidentUnambiguous(m, minConfidence),
-    );
+    const npcMatches = engine.findMatches(text, npcCandidates).filter(canAdd);
     for (const match of npcMatches) {
       if (!scene.npcIds.includes(match.entityId)) {
         scene.npcIds.push(match.entityId);
@@ -79,9 +84,7 @@ export function autoLinkScenes(
 
     // Location matching — only set if locationId is empty
     if (!scene.locationId) {
-      const locationMatches = engine
-        .findMatches(text, locationCandidates)
-        .filter(m => isConfidentUnambiguous(m, minConfidence));
+      const locationMatches = engine.findMatches(text, locationCandidates).filter(canAdd);
 
       if (locationMatches.length > 0) {
         // Pick the match with the longest entity name (most specific)

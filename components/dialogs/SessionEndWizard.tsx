@@ -1,14 +1,25 @@
 
-import React, { useState, useCallback, useMemo, useEffect } from 'react';
-import type { Campaign, SessionLog, Plot, PlotSessionStatus, PlotStatus } from '../../types/index';
+import React, { useState, useCallback, useMemo, useEffect, useId } from 'react';
+import type { Campaign, SessionLog, Plot, PlotSessionStatus } from '../../types/index';
 import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
 import { twMerge } from 'tailwind-merge';
 import { campaignService } from '../../services/campaignService';
 import { generateSessionRecap } from '../../services/aiService';
 import { buildCampaignContext } from '../../services/contextBuilder';
+import { getSessionAppearanceIds, getSessionOnStageIds, resolveSceneById } from '../../utils/storyDerivations';
+import { formatRecapNotes } from '../../utils/recapNotes';
+import { recordLabels } from '../../utils/recordLabels';
+import { sessionPlotIds } from '../../utils/sessionPlots';
 import { DialogShell } from '../common/DialogShell';
+import { DialogPanel, DialogHeader, DialogBody, DialogFooter } from '../common/DialogFrame';
+import { StepIndicator } from '../common/StepIndicator';
+import { inputBaseClasses, textareaBaseClasses } from '../common/Textarea';
+import { useAiRequest } from '@/hooks/useAiRequest';
+import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { useToast } from '@/hooks/useToast';
+import { requestErrorText } from './requestErrorText';
+import { appendLooseEnds, hasUnsavedWords, withGeneratedRecap, type RecapDraft } from './sessionRecapDraft';
 
 type WizardStep = 'recap' | 'plots' | 'loose-ends' | 'player-recap' | 'confirm';
 
@@ -21,6 +32,19 @@ const STEP_LABELS: Record<WizardStep, string> = {
     'confirm': 'Save & End',
 };
 
+// ── Shared class strings (literal, so the Tailwind scanner sees them) ─────────
+const FOCUS_RING = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70';
+/** A quiet row / panel: hairline edge on a faint lift. */
+const ROW_CLASSES = 'rounded-xl border border-white/[0.07] bg-white/[0.025]';
+/** Step heading (h3 → Literata via the base heading rules) and its one-line lede. */
+const STEP_TITLE_CLASSES = 'text-lg font-semibold leading-snug text-slate-50';
+const STEP_LEDE_CLASSES = 'mt-1 text-sm text-slate-400';
+/** Structural eyebrow for small section labels. */
+const EYEBROW_CLASSES = 'flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400';
+/** A long-form prose field (recaps are read aloud, so they're set in Literata). A block: an
+ *  inline-block textarea leaves a baseline gap under it, which pushes a caption away. */
+const PROSE_FIELD_CLASSES = twMerge(textareaBaseClasses, 'block w-full resize-y px-4 py-3 font-serif text-[15px] leading-relaxed');
+
 interface SessionEndWizardProps {
     campaign: Campaign;
     sessionLog: SessionLog;
@@ -29,6 +53,161 @@ interface SessionEndWizardProps {
     onCancel: () => void;
 }
 
+// M24: Only auto-trigger recap if there are enough notes to produce a quality result.
+// With sparse notes the AI tends to hallucinate; let the DM decide instead.
+const AUTO_TRIGGER_NOTE_THRESHOLD = 5;
+
+/** What the notes are worth to a recap, before one is written. */
+function recapNotesHint(noteCount: number): string {
+  if (noteCount >= AUTO_TRIGGER_NOTE_THRESHOLD) return `${noteCount} session notes ready for recap.`;
+  if (noteCount === 0) return 'No session notes recorded. You can generate a recap from running notes, or write your own below.';
+  return `Only ${noteCount} note${noteCount !== 1 ? 's' : ''} recorded — for best results, use ${AUTO_TRIGGER_NOTE_THRESHOLD}+ notes. You can still generate a recap manually.`;
+}
+
+/** The recap is being written: shown on every step, so the GM can always stop it. */
+function RecapProgress({ onCancel, onRecapStep }: { onCancel: () => void; onRecapStep: boolean }) {
+  return (
+    <div className={twMerge(ROW_CLASSES, 'mb-4 space-y-3', onRecapStep ? 'p-5' : 'px-3 py-1.5')} role="status">
+      <div className="flex items-center justify-between gap-2">
+        <p className="flex items-center gap-2 text-sm text-slate-300">
+          <Icons.Sparkles className="h-4 w-4 animate-ember text-amber-300" aria-hidden="true" />
+          Generating session recap...
+        </p>
+        <Button variant="ghost" size="sm" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+      {onRecapStep && (
+        <div className="space-y-2" aria-hidden="true">
+          <div className="shimmer h-3 rounded bg-white/[0.04]" />
+          <div className="shimmer h-3 w-11/12 rounded bg-white/[0.04]" />
+          <div className="shimmer h-3 w-4/5 rounded bg-white/[0.04]" />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RecapStep({ recap, noteCount, isGenerating, error, onGenerate, onChange }: {
+  recap: string;
+  noteCount: number;
+  isGenerating: boolean;
+  error: string | null;
+  onGenerate: () => void;
+  onChange: (recap: string) => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <div>
+        <h3 className={STEP_TITLE_CLASSES}>Session Recap</h3>
+        <p className={STEP_LEDE_CLASSES}>Generate an AI recap from your session notes, or write your own.</p>
+      </div>
+
+      {!recap && !isGenerating && (
+        <div className={twMerge(ROW_CLASSES, 'flex flex-col items-center px-5 py-7 text-center')}>
+          <Icons.Sparkles className="mb-3 h-7 w-7 text-amber-300/70" aria-hidden="true" />
+          <p className="mb-4 max-w-md text-sm text-slate-400">{recapNotesHint(noteCount)}</p>
+          {/* Secondary: Next is the one gilded action on this step. */}
+          <Button onClick={onGenerate} variant="secondary">
+            <Icons.Sparkles className="mr-2 h-4 w-4" aria-hidden="true" />
+            Generate AI Recap
+          </Button>
+        </div>
+      )}
+
+      {error && (
+        <div className="rounded-xl border border-red-400/30 bg-red-500/10 p-3.5">
+          <p className="text-sm text-red-200">{error}</p>
+          <Button onClick={onGenerate} variant="secondary" size="sm" className="mt-2.5">
+            Try Again
+          </Button>
+        </div>
+      )}
+
+      {/* One field for both states — empty (write your own) and drafted
+          (edit it) — so clearing the text never unmounts the field mid-edit. */}
+      <div className="space-y-2">
+        {recap && (
+          <div className="flex items-center justify-between gap-2">
+            <span className={EYEBROW_CLASSES}>Edit Recap</span>
+            <Button onClick={onGenerate} variant="secondary" size="sm" disabled={isGenerating}>
+              <Icons.Sparkles className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              Regenerate
+            </Button>
+          </div>
+        )}
+        <textarea
+          value={recap}
+          onChange={(e) => onChange(e.target.value)}
+          rows={10}
+          disabled={isGenerating}
+          aria-label="Session recap"
+          placeholder="Or write the recap yourself — what happened, in the order it happened..."
+          className={PROSE_FIELD_CLASSES}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Confirm only the people who actually appeared. Suggestions are never preselected. */
+function NpcAppearanceReview({ campaign, sessionLog, selected, onChange }: {
+  campaign: Campaign;
+  sessionLog: SessionLog;
+  selected: string[];
+  onChange: (ids: string[]) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const recorded = getSessionAppearanceIds(campaign, sessionLog);
+  const suggested = getSessionOnStageIds(campaign, sessionLog);
+  // A GM can also go off the prepared list or leave a scene on the Stage.
+  if (campaign.activeSessionId === sessionLog.id) {
+    const active = resolveSceneById(campaign, campaign.activeSceneId)?.scene;
+    for (const id of active?.npcIds ?? []) suggested.add(id);
+    for (const id of sessionLog.stage?.npcIds ?? []) suggested.add(id);
+  }
+  const query = search.trim().toLowerCase();
+  const npcs = campaign.npcs ?? [];
+  if (!npcs.length) return null;
+  const labels = recordLabels(npcs);
+  const already = npcs.filter(n => recorded.has(n.id));
+  const choices = npcs.filter(n => !recorded.has(n.id)
+    && (selected.includes(n.id) || (query ? labels.get(n.id)?.toLowerCase().includes(query) : suggested.has(n.id))));
+  return (
+    <fieldset className="min-w-0 px-4 py-3">
+      <legend className={twMerge(EYEBROW_CLASSES, 'pt-3')}>Who appeared?</legend>
+      <p className="text-sm text-slate-400">Mark the NPCs the party saw to update Last seen in your GM notes.</p>
+      {already.length > 0 && <p className="mt-1 text-sm text-slate-300">Already logged · {already.map(n => labels.get(n.id)).join(', ')}</p>}
+      {already.length < npcs.length && (
+        <>
+          <input
+            type="search" aria-label="Find an NPC who appeared" placeholder="Search all NPCs"
+            value={search} onChange={e => setSearch(e.target.value)}
+            className={`${inputBaseClasses} mt-2 w-full px-3 py-2 text-sm`}
+          />
+          <div className="mt-1 max-h-44 overflow-y-auto">
+            {choices.map(n => (
+              <label key={n.id} className="flex min-h-11 cursor-pointer items-center gap-3 py-1 text-sm text-slate-200">
+                <input
+                  type="checkbox" checked={selected.includes(n.id)}
+                  onChange={e => onChange(e.target.checked ? [...selected, n.id] : selected.filter(id => id !== n.id))}
+                  className="h-4 w-4 shrink-0 accent-amber-400"
+                />
+                <span className="min-w-0">
+                  {labels.get(n.id)}
+                  {n.description && <span className="block truncate text-xs text-slate-400">{n.description}</span>}
+                </span>
+              </label>
+            ))}
+            {query && !choices.length && <p className="py-2 text-sm text-slate-400">No other NPCs match.</p>}
+          </div>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
+/** Finish the live session with the GM's recap, plot updates and cast confirmations. */
 export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
     campaign,
     sessionLog,
@@ -37,21 +216,28 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
     onCancel,
 }) => {
     const { addToast } = useToast();
+  const { confirm } = useConfirmDialog();
     const [currentStep, setCurrentStep] = useState<WizardStep>('recap');
-    const [isGenerating, setIsGenerating] = useState(false);
-    const [generateError, setGenerateError] = useState<string | null>(null);
+  const recapRequest = useAiRequest<Awaited<ReturnType<typeof generateSessionRecap>>>();
+  const isGenerating = recapRequest.isLoading;
 
-    // Recap state
-    const [recap, setRecap] = useState(sessionLog.recap || '');
-    const [aiLooseEnds, setAiLooseEnds] = useState<string[]>([]);
+  const [appearedNpcIds, setAppearedNpcIds] = useState<string[]>([]);
+  // Seeded from the saved log, so re-opening the wizard never blanks what an earlier wrap-up wrote (#25).
+  const [draft, setDraft] = useState<RecapDraft>(() => ({
+    recap: sessionLog.recap || '',
+    looseEnds: sessionLog.looseEnds || '',
+    playerRecap: sessionLog.playerRecap || '',
+    suggested: [],
+    added: [],
+    playerRecapEdited: false,
+  }));
+  const { recap, looseEnds, playerRecap, suggested: aiLooseEnds } = draft;
 
     // Plot status state -- initialized from existing plotProgressions
     const [plotStatuses, setPlotStatuses] = useState<Record<string, PlotSessionStatus>>(
         () => sessionLog.plotProgressions || {}
     );
 
-    // Loose ends state
-    const [looseEnds, setLooseEnds] = useState(sessionLog.looseEnds || '');
     const [manualLooseEnd, setManualLooseEnd] = useState('');
 
     // R5: unfinished beats carried forward into loose ends. Blank/whitespace
@@ -64,92 +250,54 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
     // One click, idempotent: dedupe against whatever the loose-ends text
     // already has (a prior click, the saved value, or the DM's own typing),
     // matched by trimmed line — never against raw string identity.
-    const handleCarryForwardBeats = useCallback(() => {
-        if (incompleteBeats.length === 0) return;
-        setLooseEnds(prev => {
-            const existingTrimmed = new Set(prev.split('\n').map(l => l.trim()));
-            const seenThisClick = new Set<string>();
-            const toAdd: string[] = [];
-            incompleteBeats.forEach(b => {
-                const title = b.title.trim();
-                if (existingTrimmed.has(title) || seenThisClick.has(title)) return;
-                seenThisClick.add(title);
-                toAdd.push(title);
-            });
-            if (toAdd.length === 0) return prev;
-            // Absorb a trailing newline instead of doubling it into a blank line.
-            const base = prev.replace(/\n+$/, '');
-            return base ? `${base}\n${toAdd.join('\n')}` : toAdd.join('\n');
-        });
-    }, [incompleteBeats]);
+  const handleCarryForwardBeats = useCallback(() => {
+    setDraft(prev => ({ ...prev, looseEnds: appendLooseEnds(prev.looseEnds, incompleteBeats.map(b => b.title)) }));
+  }, [incompleteBeats]);
 
-    // Player-facing recap state
-    // Finding #25 regression fix: seed from the previously saved value, like
-    // its `recap`/`looseEnds` siblings, so re-opening the wizard on a log that
-    // already has a saved player recap doesn't blank it on the next save.
-    const [playerRecap, setPlayerRecap] = useState(sessionLog.playerRecap || '');
     const [showCopied, setShowCopied] = useState(false);
+    const playerRecapHintId = useId();
 
-    // Get related plots
-    const relatedPlots = useMemo(() => {
-        return sessionLog.relatedPlotIds
-            .map(id => campaign.plots.find(p => p.id === id))
-            .filter((p): p is Plot => !!p);
-    }, [sessionLog.relatedPlotIds, campaign.plots]);
+  // The plots the cockpit showed, so a mark made at the table is here to review.
+  const relatedPlots = useMemo(() => {
+    return sessionPlotIds(sessionLog, campaign.plots)
+      .map(id => campaign.plots.find(p => p.id === id))
+      .filter((p): p is Plot => !!p);
+  }, [sessionLog, campaign.plots]);
 
     // Build session notes for AI
-    const sessionNotesText = useMemo(() => {
-        const notes = sessionLog.structuredNotes || [];
-        return notes.map(n => {
-            const time = new Date(n.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-            const typeLabel = n.type && n.type !== 'manual' ? `[${n.type}] ` : '';
-            return `${time} ${typeLabel}${n.content}`;
-        }).join('\n');
-    }, [sessionLog.structuredNotes]);
+    const sessionNotesText = useMemo(
+        () => formatRecapNotes(sessionLog.structuredNotes || []),
+        [sessionLog.structuredNotes]
+    );
 
     const plotSummariesText = useMemo(() => {
         return relatedPlots.map(p => `- ${p.title}: ${p.description || 'No description'}`).join('\n');
     }, [relatedPlots]);
 
     // Generate AI recap
+  const runRecap = recapRequest.run;
     const handleGenerateRecap = useCallback(async () => {
-        setIsGenerating(true);
-        setGenerateError(null);
-        try {
-            const campaignContext = buildCampaignContext({
-                variant: 'generation',
-                campaign,
-                activeSceneId: campaign.activeSceneId,
-                activeSessionId: campaign.activeSessionId,
-            });
-            const result = await generateSessionRecap(
-                sessionNotesText || sessionLog.runningNotes || 'No notes recorded.',
-                plotSummariesText,
-                campaignContext,
-                isMockMode,
-            );
-            setRecap(result.recap);
-            setAiLooseEnds(result.looseEnds);
-            setPlayerRecap(result.playerFacingRecap);
+    const campaignContext = buildCampaignContext({
+      variant: 'generation',
+      campaign,
+      activeSceneId: campaign.activeSceneId,
+      activeSessionId: sessionLog.id,
+    });
+    const outcome = await runRecap(signal =>
+      generateSessionRecap(
+        sessionNotesText || sessionLog.runningNotes || 'No notes recorded.',
+        plotSummariesText,
+        campaignContext,
+        isMockMode,
+        signal,
+      ),
+    );
+    if (outcome.status !== 'success') return;
+    setDraft(prev => withGeneratedRecap(prev, outcome.data));
+  }, [runRecap, sessionNotesText, plotSummariesText, campaign, isMockMode, sessionLog.id, sessionLog.runningNotes]);
 
-            // Pre-populate loose ends from AI
-            const combined = [
-                ...(sessionLog.looseEnds ? [sessionLog.looseEnds] : []),
-                ...result.looseEnds,
-            ];
-            setLooseEnds(combined.join('\n'));
-        } catch (err) {
-            setGenerateError(err instanceof Error ? err.message : 'Failed to generate recap');
-        } finally {
-            setIsGenerating(false);
-        }
-    }, [sessionNotesText, plotSummariesText, campaign, isMockMode, sessionLog.runningNotes, sessionLog.looseEnds]);
-
-    // M24: Only auto-trigger recap if there are enough notes to produce a quality result.
-    // With sparse notes the AI tends to hallucinate; let the DM decide instead.
-    const AUTO_TRIGGER_NOTE_THRESHOLD = 5;
-    const noteCount = sessionLog.structuredNotes?.length ?? 0;
-    const hasEnoughNotesForAutoRecap = noteCount >= AUTO_TRIGGER_NOTE_THRESHOLD;
+  const noteCount = sessionLog.structuredNotes?.length ?? 0;
+  const hasEnoughNotesForAutoRecap = noteCount >= AUTO_TRIGGER_NOTE_THRESHOLD;
 
     useEffect(() => {
         if (!recap && hasEnoughNotesForAutoRecap && (sessionNotesText || sessionLog.runningNotes)) {
@@ -174,7 +322,8 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
     // Add manual loose end
     const handleAddLooseEnd = useCallback(() => {
         if (!manualLooseEnd.trim()) return;
-        setLooseEnds(prev => prev ? `${prev}\n${manualLooseEnd.trim()}` : manualLooseEnd.trim());
+    const line = manualLooseEnd.trim();
+    setDraft(prev => ({ ...prev, looseEnds: prev.looseEnds ? `${prev.looseEnds}\n${line}` : line }));
         setManualLooseEnd('');
     }, [manualLooseEnd]);
 
@@ -194,22 +343,28 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
             });
     }, [playerRecap, addToast]);
 
-    // Save and complete
-    const handleSaveAndEnd = useCallback(() => {
-        // Update session log with recap data, including the per-plot progression for this
-        // session (plotProgressions lives on the SessionLog, not on the Plot entities).
-        campaignService.updateSessionLog(sessionLog.id, {
-            recap,
-            looseEnds,
-            plotProgressions: plotStatuses,
-            playerRecap,
-        });
+  // Save the recap and appearances together, only if this log is still live.
+  const handleSaveAndEnd = useCallback(() => {
+    const ended = campaignService.endSession({
+      campaignId: campaign.id, sessionId: sessionLog.id, appearedNpcIds,
+      wrapUp: { recap, looseEnds, plotProgressions: plotStatuses, playerRecap },
+    });
+    if (ended) onComplete();
+    else addToast('This session is no longer active. Your changes were not saved.', 'error');
+  }, [recap, looseEnds, plotStatuses, playerRecap, campaign.id, sessionLog.id, appearedNpcIds, onComplete, addToast]);
 
-        // End the session (archives encounter, marks completed, clears active state)
-        campaignService.endSession();
-
-        onComplete();
-    }, [recap, looseEnds, plotStatuses, playerRecap, sessionLog.id, onComplete]);
+  // Every way out but End Session: the X, Cancel, Escape and the backdrop.
+  const handleDismiss = async () => {
+    if (hasUnsavedWords(sessionLog, draft, manualLooseEnd)) {
+      const discard = await confirm(
+        'Discard this wrap-up?',
+        "The recap and loose ends you've written or generated here aren't saved yet. Closing now loses them.",
+        { confirmLabel: 'Discard', cancelLabel: 'Keep working', variant: 'danger' },
+      );
+      if (!discard) return;
+    }
+    onCancel();
+  };
 
     // Navigation
     const currentIndex = STEP_ORDER.indexOf(currentStep);
@@ -221,130 +376,57 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
     const plotStatusBadge = (status: PlotSessionStatus) => {
         switch (status) {
             case 'advanced':
-                return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-green-500/20 text-green-400 text-xs font-bold uppercase"><Icons.Advanced className="w-3 h-3" />Advanced</span>;
+                return <span className="inline-flex flex-shrink-0 items-center gap-1 rounded-full bg-emerald-400/10 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-emerald-300 ring-1 ring-inset ring-emerald-400/25"><Icons.Advanced className="h-3 w-3" aria-hidden="true" />Advanced</span>;
             case 'stalled':
-                return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/20 text-red-400 text-xs font-bold uppercase"><Icons.Stalled className="w-3 h-3" />Stalled</span>;
+                return <span className="inline-flex flex-shrink-0 items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-red-300 ring-1 ring-inset ring-red-400/25"><Icons.Stalled className="h-3 w-3" aria-hidden="true" />Stalled</span>;
             default:
-                return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-700 text-slate-400 text-xs font-bold uppercase"><Icons.Unchanged className="w-3 h-3" />Unchanged</span>;
+                return <span className="inline-flex flex-shrink-0 items-center gap-1 rounded-full bg-white/[0.06] px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-slate-300 ring-1 ring-inset ring-white/10"><Icons.Unchanged className="h-3 w-3" aria-hidden="true" />Unchanged</span>;
         }
     };
 
     return (
-        <DialogShell isOpen={true} onClose={onCancel} ariaLabel="End Session" className="relative w-full max-w-2xl mx-4">
-            {/* Modal */}
-            <div className="relative w-full max-h-[90vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col">
-                {/* Header */}
-                <div className="flex items-center justify-between px-6 py-4 border-b border-slate-700">
-                    <div className="flex items-center gap-3">
-                        <Icons.Stop className="w-5 h-5 text-red-400" />
-                        <h2 className="text-lg font-bold text-white font-serif">End Session</h2>
-                    </div>
-                    <Button variant="icon" onClick={onCancel} className="text-slate-400 hover:text-white">
-                        <Icons.X className="w-5 h-5" />
-                    </Button>
-                </div>
+    <DialogShell isOpen={true} onClose={() => void handleDismiss()} ariaLabel="End Session">
+            {/* A steady height, so stepping through the wizard doesn't re-centre the panel; less the
+                status banners' stack while one shows (utils/bannerStack), so the footer stays in view. */}
+            <DialogPanel size="lg" className="h-[calc(100dvh-1rem)] sm:h-auto sm:min-h-[min(40rem,calc(100dvh_-_3rem_-_var(--rw-banner-stack,0px)))]">
+                <DialogHeader
+                    icon="SessionLog"
+                    eyebrow={<span className="block truncate">{sessionLog.title || 'Wrap up'}</span>}
+                    title="End Session"
+          onClose={() => void handleDismiss()}
+                    closeLabel="Close"
+                >
+                    <StepIndicator
+                        ariaLabel="Wizard steps"
+                        className="mt-4"
+                        steps={STEP_ORDER.map(step => ({ label: STEP_LABELS[step] }))}
+                        activeStep={currentIndex}
+                        onStepClick={index => setCurrentStep(STEP_ORDER[index])}
+                        allowSkipAhead
+                    />
+                </DialogHeader>
 
-                {/* Step Indicators */}
-                <div className="flex items-center gap-1 px-6 py-3 border-b border-slate-800" role="navigation" aria-label="Wizard steps">
-                    {STEP_ORDER.map((step, i) => (
-                        <React.Fragment key={step}>
-                            <button
-                                onClick={() => setCurrentStep(step)}
-                                aria-current={currentStep === step ? 'step' : undefined}
-                                className={twMerge(
-                                    "text-xs font-bold uppercase tracking-wider px-2 py-1 rounded transition-colors",
-                                    currentStep === step
-                                        ? "bg-amber-600 text-white"
-                                        : i < currentIndex
-                                            ? "text-green-400 hover:bg-slate-800"
-                                            : "text-slate-500 hover:bg-slate-800"
-                                )}
-                            >
-                                {i < currentIndex && <Icons.CheckCircle className="w-3 h-3 inline mr-1" />}
-                                {STEP_LABELS[step]}
-                                {currentStep === step && (
-                                    <span className="sr-only">, Step {i + 1} of {STEP_ORDER.length}</span>
-                                )}
-                            </button>
-                            {i < STEP_ORDER.length - 1 && <Icons.ChevronDown className="w-3 h-3 text-slate-600 rotate-[-90deg]" />}
-                        </React.Fragment>
-                    ))}
-                </div>
+                <DialogBody>
+          {isGenerating && <RecapProgress onCancel={recapRequest.cancel} onRecapStep={currentStep === 'recap'} />}
 
-                {/* Content */}
-                <div className="flex-1 overflow-y-auto p-6">
-                    {/* Step 1: AI Recap */}
-                    {currentStep === 'recap' && (
-                        <div className="space-y-4">
-                            <div>
-                                <h3 className="text-sm font-bold text-white mb-1">Session Recap</h3>
-                                <p className="text-xs text-slate-400">Generate an AI recap from your session notes, or write your own.</p>
-                            </div>
-
-                            {!recap && !isGenerating && (
-                                <div className="text-center py-8">
-                                    <Icons.Sparkles className="w-8 h-8 text-amber-400 mx-auto mb-3 opacity-60" />
-                                    {hasEnoughNotesForAutoRecap ? (
-                                        <p className="text-sm text-slate-400 mb-4">
-                                            {noteCount} session notes ready for recap.
-                                        </p>
-                                    ) : (
-                                        <p className="text-sm text-slate-400 mb-4">
-                                            {noteCount === 0
-                                                ? 'No session notes recorded. You can generate a recap from running notes, or write your own below.'
-                                                : `Only ${noteCount} note${noteCount !== 1 ? 's' : ''} recorded — for best results, use ${AUTO_TRIGGER_NOTE_THRESHOLD}+ notes. You can still generate a recap manually.`
-                                            }
-                                        </p>
-                                    )}
-                                    <Button onClick={handleGenerateRecap} disabled={isGenerating}>
-                                        <Icons.Sparkles className="w-4 h-4 mr-2" />
-                                        Generate AI Recap
-                                    </Button>
-                                </div>
-                            )}
-
-                            {isGenerating && (
-                                <div className="text-center py-8">
-                                    <Icons.Loader className="w-6 h-6 text-amber-400 animate-spin mx-auto mb-3" />
-                                    <p className="text-sm text-slate-400">Generating session recap...</p>
-                                </div>
-                            )}
-
-                            {generateError && (
-                                <div className="bg-red-900/20 border border-red-800/40 rounded-lg p-3">
-                                    <p className="text-sm text-red-400">{generateError}</p>
-                                    <Button onClick={handleGenerateRecap} variant="secondary" className="mt-2">
-                                        Try Again
-                                    </Button>
-                                </div>
-                            )}
-
-                            {recap && (
-                                <div className="space-y-3">
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Edit Recap</span>
-                                        <Button onClick={handleGenerateRecap} variant="secondary" size="sm" disabled={isGenerating}>
-                                            <Icons.Sparkles className="w-3 h-3 mr-1" />
-                                            Regenerate
-                                        </Button>
-                                    </div>
-                                    <textarea
-                                        value={recap}
-                                        onChange={(e) => setRecap(e.target.value)}
-                                        rows={10}
-                                        className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 text-sm text-white leading-relaxed focus:outline-none focus:border-amber-500 resize-y"
-                                    />
-                                </div>
-                            )}
-                        </div>
-                    )}
+          {/* Step 1: AI Recap */}
+          {currentStep === 'recap' && (
+            <RecapStep
+              recap={recap}
+              noteCount={noteCount}
+              isGenerating={isGenerating}
+              error={requestErrorText(recapRequest.error, 'Failed to generate recap')}
+              onGenerate={handleGenerateRecap}
+              onChange={(text) => setDraft(prev => ({ ...prev, recap: text }))}
+            />
+          )}
 
                     {/* Step 2: Plot Status Review */}
                     {currentStep === 'plots' && (
                         <div className="space-y-4">
                             <div>
-                                <h3 className="text-sm font-bold text-white mb-1">Plot Status Review</h3>
-                                <p className="text-xs text-slate-400">Click each plot to cycle its status for this session.</p>
+                                <h3 className={STEP_TITLE_CLASSES}>Plot Status Review</h3>
+                                <p className={STEP_LEDE_CLASSES}>Click each plot to cycle its status for this session.</p>
                             </div>
 
                             {relatedPlots.length > 0 ? (
@@ -353,28 +435,27 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
                                         const status = plotStatuses[plot.id] || 'unchanged';
                                         return (
                                             <button
+                                                type="button"
                                                 key={plot.id}
                                                 onClick={() => cyclePlotStatus(plot.id)}
-                                                className="w-full text-left bg-slate-800 border border-slate-700 rounded-lg p-4 hover:bg-slate-750 transition-colors group"
+                                                className={twMerge(ROW_CLASSES, 'group block w-full p-4 text-left transition-colors hover:border-white/[0.14] hover:bg-white/[0.04]', FOCUS_RING)}
                                             >
-                                                <div className="flex items-center justify-between mb-1">
-                                                    <p className="text-sm font-bold text-amber-200">{plot.title}</p>
+                                                <span className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                                                    <span className="min-w-0 font-serif text-[15px] font-medium text-slate-50">{plot.title}</span>
                                                     {plotStatusBadge(status)}
-                                                </div>
+                                                </span>
                                                 {plot.description && (
-                                                    <p className="text-xs text-slate-400 line-clamp-2">{plot.description}</p>
+                                                    <span className="line-clamp-2 block text-xs leading-relaxed text-slate-400">{plot.description}</span>
                                                 )}
-                                                <p className="text-[10px] text-slate-600 mt-1 opacity-0 group-hover:opacity-100 transition-opacity">Click to cycle status</p>
+                                                <span className="mt-1.5 block text-[11px] text-slate-500 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-visible:opacity-100">Click to cycle status</span>
                                             </button>
                                         );
                                     })}
                                 </div>
                             ) : (
-                                <div className="text-center py-8">
-                                    <Icons.Plot className="w-8 h-8 text-slate-600 mx-auto mb-3" />
-                                    <p className="text-sm text-slate-500">No plots linked to this session.</p>
-                                    <p className="text-xs text-slate-600 mt-1">You can link plots in the session planning view.</p>
-                                </div>
+                                <p className="py-2 text-sm italic text-slate-400">
+                                  No plots to review: this session has none linked, and no plot in the campaign is active.
+                                </p>
                             )}
                         </div>
                     )}
@@ -383,29 +464,29 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
                     {currentStep === 'loose-ends' && (
                         <div className="space-y-4">
                             <div>
-                                <h3 className="text-sm font-bold text-white mb-1">Loose Ends</h3>
-                                <p className="text-xs text-slate-400">Unresolved threads and hooks for future sessions.</p>
+                                <h3 className={STEP_TITLE_CLASSES}>Loose Ends</h3>
+                                <p className={STEP_LEDE_CLASSES}>Unresolved threads and hooks for future sessions.</p>
                             </div>
 
                             {/* R5: carry forward beats left unchecked at the table. Purely
                                 additive — absent entirely when there's nothing to carry. */}
                             {incompleteBeats.length > 0 && (
                                 <Button onClick={handleCarryForwardBeats} variant="secondary" size="sm">
-                                    <Icons.List className="w-3 h-3 mr-1.5" />
+                                    <Icons.List className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                                     Add {incompleteBeats.length} unfinished beat{incompleteBeats.length !== 1 ? 's' : ''} to loose ends
                                 </Button>
                             )}
 
                             {aiLooseEnds.length > 0 && (
-                                <div className="bg-amber-900/10 border border-amber-800/30 rounded-lg p-3">
-                                    <p className="text-xs font-bold text-amber-400 uppercase tracking-wider mb-2">
-                                        <Icons.Sparkles className="w-3 h-3 inline mr-1" />
+                                <div className={twMerge(ROW_CLASSES, 'p-3.5')}>
+                                    <p className={twMerge(EYEBROW_CLASSES, 'mb-2 text-amber-300/90')}>
+                                        <Icons.Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                                         AI Suggested
                                     </p>
                                     <ul className="space-y-1">
                                         {aiLooseEnds.map((end, i) => (
-                                            <li key={i} className="text-xs text-amber-200 flex gap-2">
-                                                <span className="text-amber-500 flex-shrink-0">-</span>
+                                            <li key={i} className="flex gap-2 text-sm leading-relaxed text-slate-300">
+                                                <span className="flex-shrink-0 text-amber-300/70" aria-hidden="true">–</span>
                                                 {end}
                                             </li>
                                         ))}
@@ -415,10 +496,11 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
 
                             <textarea
                                 value={looseEnds}
-                                onChange={(e) => setLooseEnds(e.target.value)}
+                onChange={(e) => setDraft(prev => ({ ...prev, looseEnds: e.target.value }))}
                                 rows={6}
+                                aria-label="Loose ends"
                                 placeholder="Add unresolved threads, cliffhangers, or hooks for next session..."
-                                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 text-sm text-white leading-relaxed focus:outline-none focus:border-amber-500 resize-y placeholder-slate-600"
+                                className={twMerge(textareaBaseClasses, 'w-full resize-y px-4 py-3 text-sm leading-relaxed')}
                             />
 
                             <div className="flex gap-2">
@@ -427,10 +509,11 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
                                     value={manualLooseEnd}
                                     onChange={(e) => setManualLooseEnd(e.target.value)}
                                     onKeyDown={(e) => { if (e.key === 'Enter') handleAddLooseEnd(); }}
+                                    aria-label="Add a loose end"
                                     placeholder="Add a loose end..."
-                                    className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+                                    className={`${inputBaseClasses} min-w-0 flex-1 px-3 py-2 text-sm`}
                                 />
-                                <Button onClick={handleAddLooseEnd} variant="secondary" size="sm" disabled={!manualLooseEnd.trim()}>
+                                <Button onClick={handleAddLooseEnd} variant="secondary" disabled={!manualLooseEnd.trim()} className="flex-shrink-0">
                                     Add
                                 </Button>
                             </div>
@@ -441,8 +524,8 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
                     {currentStep === 'player-recap' && (
                         <div className="space-y-4">
                             <div>
-                                <h3 className="text-sm font-bold text-white mb-1">Player-Facing Recap</h3>
-                                <p className="text-xs text-slate-400">A shorter version to share with your players. Read it over, then edit or copy it.</p>
+                                <h3 className={STEP_TITLE_CLASSES}>Player-Facing Recap</h3>
+                                <p className={STEP_LEDE_CLASSES}>A spoiler-free version to share with your players. Edit or copy as needed.</p>
                             </div>
 
                             {/* One textarea serves both the empty and filled states — only
@@ -451,24 +534,33 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
                                 first keystroke ('' → truthy), dropping focus mid-typing. */}
                             <div className="space-y-3">
                                 {!playerRecap && (
-                                    <div className="text-center pt-2">
-                                        <p className="text-sm text-slate-500">Generate a recap first to get a player-facing version.</p>
-                                        <p className="text-xs text-slate-600 mt-1">Or write one manually below.</p>
-                                    </div>
+                                    <p className="text-sm italic text-slate-400">
+                                        Generate a recap first to get a player-facing version — or write one yourself below.
+                                    </p>
                                 )}
                                 <textarea
                                     value={playerRecap}
-                                    onChange={(e) => setPlayerRecap(e.target.value)}
+                  onChange={(e) => setDraft(prev => ({ ...prev, playerRecap: e.target.value, playerRecapEdited: true }))}
                                     rows={8}
+                                    aria-label="Player-facing recap"
+                                    aria-describedby={playerRecap ? playerRecapHintId : undefined}
                                     placeholder="Write a player-facing recap..."
-                                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 text-sm text-white leading-relaxed focus:outline-none focus:border-amber-500 resize-y placeholder-slate-600"
+                                    className={PROSE_FIELD_CLASSES}
                                 />
+                                {/* The model writes the draft, and a typed place reaches it as the GM
+                                    wrote it, so it can still carry what the party hasn't found: one
+                                    quiet reminder before it leaves. */}
+                                {playerRecap && (
+                                    <p id={playerRecapHintId} className="-mt-1.5 text-xs leading-relaxed text-slate-400">
+                                        Check it for secrets before you share it.
+                                    </p>
+                                )}
                                 {playerRecap && (
                                     <Button onClick={handleCopyPlayerRecap} variant="secondary">
                                         {showCopied ? (
-                                            <><Icons.CheckCircle className="w-4 h-4 mr-2 text-green-400" />Copied!</>
+                                            <><Icons.CheckCircle className="mr-2 h-4 w-4 text-emerald-300" aria-hidden="true" />Copied!</>
                                         ) : (
-                                            <><Icons.Clipboard className="w-4 h-4 mr-2" />Copy to Clipboard</>
+                                            <><Icons.Clipboard className="mr-2 h-4 w-4" aria-hidden="true" />Copy to Clipboard</>
                                         )}
                                     </Button>
                                 )}
@@ -480,28 +572,29 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
                     {currentStep === 'confirm' && (
                         <div className="space-y-4">
                             <div>
-                                <h3 className="text-sm font-bold text-white mb-1">Review & End Session</h3>
-                                <p className="text-xs text-slate-400">Review your session wrap-up before saving.</p>
+                                <h3 className={STEP_TITLE_CLASSES}>Review & End Session</h3>
+                                <p className={STEP_LEDE_CLASSES}>Review your session wrap-up before saving.</p>
                             </div>
 
-                            {/* Summary */}
-                            <div className="space-y-3">
-                                <div className="bg-slate-800 border border-slate-700 rounded-lg p-4">
-                                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Recap</h4>
+                            {/* Summary — one list of quiet rows */}
+                            <div className={twMerge(ROW_CLASSES, 'divide-y divide-white/[0.06]')}>
+                <NpcAppearanceReview campaign={campaign} sessionLog={sessionLog} selected={appearedNpcIds} onChange={setAppearedNpcIds} />
+                                <div className="px-4 py-3">
+                                    <h4 className={twMerge(EYEBROW_CLASSES, 'mb-2')}>Recap</h4>
                                     {recap ? (
-                                        <p className="text-sm text-slate-300 line-clamp-4 whitespace-pre-wrap">{recap}</p>
+                                        <p className="line-clamp-4 whitespace-pre-wrap font-serif text-[15px] leading-relaxed text-slate-200">{recap}</p>
                                     ) : (
-                                        <p className="text-sm text-slate-600 italic">No recap written</p>
+                                        <p className="text-sm italic text-slate-400">No recap written</p>
                                     )}
                                 </div>
 
                                 {relatedPlots.length > 0 && (
-                                    <div className="bg-slate-800 border border-slate-700 rounded-lg p-4">
-                                        <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Plot Updates</h4>
-                                        <div className="space-y-1">
+                                    <div className="px-4 py-3">
+                                        <h4 className={twMerge(EYEBROW_CLASSES, 'mb-2')}>Plot Updates</h4>
+                                        <div className="space-y-1.5">
                                             {relatedPlots.map(plot => (
-                                                <div key={plot.id} className="flex items-center justify-between">
-                                                    <span className="text-sm text-slate-300">{plot.title}</span>
+                                                <div key={plot.id} className="flex flex-wrap items-center justify-between gap-2">
+                                                    <span className="min-w-0 text-sm text-slate-300">{plot.title}</span>
                                                     {plotStatusBadge(plotStatuses[plot.id] || 'unchanged')}
                                                 </div>
                                             ))}
@@ -510,52 +603,52 @@ export const SessionEndWizard: React.FC<SessionEndWizardProps> = ({
                                 )}
 
                                 {looseEnds && (
-                                    <div className="bg-slate-800 border border-slate-700 rounded-lg p-4">
-                                        <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Loose Ends</h4>
-                                        <p className="text-sm text-slate-300 whitespace-pre-wrap line-clamp-4">{looseEnds}</p>
+                                    <div className="px-4 py-3">
+                                        <h4 className={twMerge(EYEBROW_CLASSES, 'mb-2')}>Loose Ends</h4>
+                                        <p className="line-clamp-4 whitespace-pre-wrap text-sm leading-relaxed text-slate-300">{looseEnds}</p>
                                     </div>
                                 )}
                             </div>
 
-                            <div className="bg-red-900/10 border border-red-800/30 rounded-lg p-4">
-                                <p className="text-sm text-red-300">
-                                    <Icons.AlertTriangle className="w-4 h-4 inline mr-1" />
-                                    This will mark the session as <strong>completed</strong> and clear the active session state. This cannot be undone.
+                            <div className="flex items-start gap-2.5 rounded-xl border border-red-400/30 bg-red-500/10 p-3.5">
+                                <Icons.AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-red-300" aria-hidden="true" />
+                                <p className="text-sm leading-relaxed text-red-100/90">
+                                    This will mark the session as <strong className="font-semibold text-red-50">completed</strong> and clear the active session state. This cannot be undone.
                                 </p>
                             </div>
                         </div>
                     )}
-                </div>
+                </DialogBody>
 
                 {/* Footer Navigation */}
-                <div className="flex items-center justify-between px-6 py-4 border-t border-slate-700">
+                <DialogFooter className="justify-between">
                     <div>
                         {canGoPrev ? (
                             <Button onClick={goPrev} variant="secondary">
-                                <Icons.ChevronDown className="w-4 h-4 mr-1 rotate-90" />
+                                <Icons.ChevronDown className="mr-1 h-4 w-4 rotate-90" />
                                 Back
                             </Button>
                         ) : (
-                            <Button onClick={onCancel} variant="ghost" className="text-slate-400">
-                                Cancel
-                            </Button>
+              <Button onClick={() => void handleDismiss()} variant="ghost">
+                Cancel
+              </Button>
                         )}
                     </div>
                     <div>
                         {currentStep === 'confirm' ? (
-                            <Button onClick={handleSaveAndEnd} className="bg-red-600 hover:bg-red-500">
-                                <Icons.Stop className="w-4 h-4 mr-2" />
+                            <Button onClick={handleSaveAndEnd} variant="danger">
+                                <Icons.Stop className="mr-2 h-4 w-4" />
                                 End Session
                             </Button>
                         ) : (
                             <Button onClick={goNext}>
                                 Next
-                                <Icons.ChevronDown className="w-4 h-4 ml-1 rotate-[-90deg]" />
+                                <Icons.ChevronDown className="ml-1 h-4 w-4 rotate-[-90deg]" />
                             </Button>
                         )}
                     </div>
-                </div>
-            </div>
+                </DialogFooter>
+            </DialogPanel>
         </DialogShell>
     );
 };

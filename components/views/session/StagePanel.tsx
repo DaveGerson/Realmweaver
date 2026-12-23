@@ -16,6 +16,7 @@ import type { Campaign, Location, NPC, SessionStage } from '@/types';
 import { Icons } from '@/components/common/Icons';
 import { Button } from '@/components/common/Button';
 import { EntityLink } from '@/components/common/EntityLink';
+import { inputBaseClasses } from '@/components/common/Textarea';
 import { twMerge } from 'tailwind-merge';
 import type { QuickCardEntityType } from '@/components/common/EntityQuickCard';
 
@@ -41,8 +42,19 @@ export interface StagePanelProps {
     onNavigate?: (entityType: QuickCardEntityType, entityId: string) => void;
 }
 
-const pickerInputClasses =
-    'w-full bg-slate-800 border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500';
+/** Every field on the Stage is the app's recessed ink well. */
+const pickerInputClasses = twMerge(inputBaseClasses, 'w-full h-10 px-3 text-sm');
+
+/** A picker's pop-down: one quiet well under the control that opened it. */
+const PICKER = 'rounded-xl border border-white/[0.08] bg-slate-950/50 p-3 space-y-2';
+
+/** An option row in a picker — a real tap target on a phone, compact on a desk. */
+const OPTION =
+    'w-full min-h-10 md:min-h-9 text-left px-2.5 py-1.5 rounded-lg text-sm transition-colors hover:bg-white/[0.06] ' +
+    'focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70';
+
+/** The quiet text buttons on the Stage ("Change place", "Add someone"). */
+const TEXT_BUTTON = 'h-10 md:h-8 text-xs text-slate-400 hover:text-amber-200';
 
 export const StagePanel: React.FC<StagePanelProps> = ({
     campaign,
@@ -147,37 +159,37 @@ export const StagePanel: React.FC<StagePanelProps> = ({
     return (
         <section
             aria-label="On stage"
-            className="bg-slate-800/40 border border-slate-700/60 rounded-lg p-4 space-y-3"
+            className="rounded-xl border border-white/[0.08] bg-slate-800/45 p-4 md:p-5 space-y-3 shadow-card backdrop-blur-sm"
         >
-            <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
-                    <Icons.Roleplay className="w-3.5 h-3.5" />
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <h3 className="text-[11px] font-semibold text-amber-300/90 uppercase tracking-[0.18em] flex items-center gap-2">
+                    <Icons.Roleplay className="w-3.5 h-3.5" aria-hidden="true" />
                     On stage
                 </h3>
                 {hasActiveScene && (
-                    <span className="text-[10px] text-slate-500">Anything you add here joins the scene</span>
+                    <span className="text-[11px] text-slate-500">Anything you add here joins the scene</span>
                 )}
             </div>
 
             {isEmpty && (
-                <p className="text-sm text-slate-400 italic">
+                <p className="text-sm text-slate-400 italic leading-relaxed">
                     Set the stage: where is the party, and who is with them? Or pick a scene from the list — either way works.
                 </p>
             )}
 
             {/* Place */}
-            <div className="flex flex-wrap items-center gap-2">
-                <Icons.MapPin className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <Icons.MapPin className="w-4 h-4 text-emerald-400 flex-shrink-0" aria-hidden="true" />
                 {presentLocation ? (
-                    <span className="text-sm text-white font-semibold">
+                    <span className="font-serif text-base font-semibold leading-snug text-emerald-200">
                         {onNavigate
-                            ? <EntityLink entityType="location" entityId={presentLocation.id} label={presentLocation.name} onNavigate={onNavigate} />
+                            ? <EntityLink entityType="location" entityId={presentLocation.id} label={presentLocation.name} onNavigate={onNavigate} className="text-emerald-200 hover:text-emerald-100" />
                             : presentLocation.name}
                     </span>
                 ) : isFreeformPlace ? (
-                    <span className="text-sm text-slate-200 italic">{stage.place}</span>
+                    <span className="font-serif text-base italic text-slate-200">{stage.place}</span>
                 ) : (
-                    <span className="text-sm text-slate-500 italic">Nowhere in particular yet</span>
+                    <span className="text-sm text-slate-400 italic">Nowhere in particular yet</span>
                 )}
                 <Button
                     ref={placeTriggerRef}
@@ -185,7 +197,7 @@ export const StagePanel: React.FC<StagePanelProps> = ({
                     size="sm"
                     onClick={() => setPlacePickerOpen(o => !o)}
                     aria-expanded={placePickerOpen}
-                    className="text-xs text-slate-400 hover:text-amber-300"
+                    className={TEXT_BUTTON}
                 >
                     {presentLocation || isFreeformPlace ? 'Change place' : 'Set the place'}
                 </Button>
@@ -194,17 +206,17 @@ export const StagePanel: React.FC<StagePanelProps> = ({
                         variant="ghost"
                         size="sm"
                         onClick={onSaveFreeformPlace}
-                        className="text-xs text-emerald-400/80 hover:text-emerald-300"
+                        className="h-10 md:h-8 text-xs text-emerald-300/90 hover:text-emerald-200"
                         title="Turn this place into a location you can come back to"
                     >
-                        <Icons.Plus className="w-3 h-3 mr-1" />
+                        <Icons.Plus className="w-3 h-3 mr-1" aria-hidden="true" />
                         Save as a location
                     </Button>
                 )}
             </div>
 
             {placePickerOpen && (
-                <div className="rounded-md border border-slate-700 bg-slate-900/60 p-3 space-y-2">
+                <div className={PICKER}>
                     <input
                         type="text"
                         value={placeQuery}
@@ -221,7 +233,7 @@ export const StagePanel: React.FC<StagePanelProps> = ({
                                     <button
                                         type="button"
                                         onClick={() => choosePlace(loc.id)}
-                                        className="w-full text-left px-2 py-1.5 rounded text-xs text-slate-200 hover:bg-slate-800 transition-colors"
+                                        className={twMerge(OPTION, 'font-serif text-emerald-200')}
                                     >
                                         {loc.name}
                                     </button>
@@ -229,11 +241,11 @@ export const StagePanel: React.FC<StagePanelProps> = ({
                             ))}
                         </ul>
                     ) : (
-                        <p className="text-xs text-slate-500 italic px-1">
+                        <p className="text-xs text-slate-400 italic px-1">
                             {campaign.locations.length === 0 ? 'No places written yet — name one below.' : 'Nothing matches — name the place below instead.'}
                         </p>
                     )}
-                    <div className="flex gap-1.5 pt-1 border-t border-slate-800">
+                    <div className="flex gap-1.5 pt-2 border-t border-white/[0.06]">
                         <input
                             type="text"
                             value={freeformPlace}
@@ -243,7 +255,7 @@ export const StagePanel: React.FC<StagePanelProps> = ({
                             aria-label="Name a place"
                             className={pickerInputClasses}
                         />
-                        <Button variant="secondary" size="sm" onClick={chooseFreeformPlace} disabled={!freeformPlace.trim()} className="flex-shrink-0">
+                        <Button variant="secondary" size="sm" onClick={chooseFreeformPlace} disabled={!freeformPlace.trim()} className="h-10 flex-shrink-0">
                             Use it
                         </Button>
                     </div>
@@ -252,7 +264,7 @@ export const StagePanel: React.FC<StagePanelProps> = ({
                             variant="ghost"
                             size="sm"
                             onClick={clearPlace}
-                            className="text-xs text-slate-500 hover:text-slate-300"
+                            className="h-10 md:h-8 text-xs text-slate-400 hover:text-slate-200"
                         >
                             Clear the place
                         </Button>
@@ -262,37 +274,37 @@ export const StagePanel: React.FC<StagePanelProps> = ({
 
             {/* Cast */}
             <div className="flex flex-wrap items-center gap-1.5">
-                <Icons.NPCs className="w-4 h-4 text-amber-400 flex-shrink-0" />
+                <Icons.NPCs className="w-4 h-4 text-amber-400 flex-shrink-0" aria-hidden="true" />
                 {sceneCast.length === 0 && stageCast.length === 0 && (
-                    <span className="text-sm text-slate-500 italic">No one here yet</span>
+                    <span className="text-sm text-slate-400 italic">No one here yet</span>
                 )}
                 {sceneCast.map(npc => (
                     <span
                         key={`scene-${npc.id}`}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-700/60 text-xs text-slate-200 border border-slate-600/60"
+                        className="inline-flex h-9 md:h-8 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-3 font-serif text-[13px] text-amber-100"
                         title="Here because the scene says so"
                     >
                         {onNavigate
-                            ? <EntityLink entityType="npc" entityId={npc.id} label={npc.name} onNavigate={onNavigate} className="text-xs no-underline" />
+                            ? <EntityLink entityType="npc" entityId={npc.id} label={npc.name} onNavigate={onNavigate} className="text-[13px] no-underline text-amber-100 hover:text-amber-50" />
                             : npc.name}
                     </span>
                 ))}
                 {stageCast.map(npc => (
                     <span
                         key={`stage-${npc.id}`}
-                        className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full bg-amber-900/30 text-xs text-amber-100 border border-amber-700/50"
+                        className="inline-flex h-9 md:h-8 items-center gap-0.5 rounded-full border border-amber-300/30 bg-amber-400/10 pl-3 pr-0.5 font-serif text-[13px] text-amber-100"
                     >
                         {onNavigate
-                            ? <EntityLink entityType="npc" entityId={npc.id} label={npc.name} onNavigate={onNavigate} className="text-xs no-underline" />
+                            ? <EntityLink entityType="npc" entityId={npc.id} label={npc.name} onNavigate={onNavigate} className="text-[13px] no-underline text-amber-100 hover:text-amber-50" />
                             : npc.name}
                         <button
                             type="button"
                             onClick={() => onRemoveNpc(npc.id)}
                             aria-label={`Take ${npc.name} off stage`}
                             title="They leave"
-                            className="rounded-full p-0.5 text-amber-400/70 hover:text-red-300 hover:bg-red-900/30 transition-colors"
+                            className="flex h-8 w-8 md:h-7 md:w-7 items-center justify-center rounded-full text-amber-200/70 transition-colors hover:bg-red-500/15 hover:text-red-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
                         >
-                            <Icons.X className="w-3 h-3" />
+                            <Icons.X className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                     </span>
                 ))}
@@ -301,15 +313,15 @@ export const StagePanel: React.FC<StagePanelProps> = ({
                     size="sm"
                     onClick={() => setCastPickerOpen(o => !o)}
                     aria-expanded={castPickerOpen}
-                    className="text-xs text-slate-400 hover:text-amber-300"
+                    className={TEXT_BUTTON}
                 >
-                    <Icons.UserPlus className="w-3.5 h-3.5 mr-1" />
+                    <Icons.UserPlus className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
                     Add someone
                 </Button>
             </div>
 
             {castPickerOpen && (
-                <div className="rounded-md border border-slate-700 bg-slate-900/60 p-3 space-y-2">
+                <div className={PICKER}>
                     <input
                         ref={castSearchRef}
                         type="text"
@@ -327,27 +339,28 @@ export const StagePanel: React.FC<StagePanelProps> = ({
                                     <button
                                         type="button"
                                         onClick={() => addNpc(npc.id)}
-                                        className="w-full text-left px-2 py-1.5 rounded text-xs text-slate-200 hover:bg-slate-800 transition-colors flex items-center gap-2"
+                                        className={twMerge(OPTION, 'flex items-center gap-2')}
                                     >
-                                        <Icons.Plus className="w-3 h-3 text-slate-500 flex-shrink-0" />
-                                        <span className="truncate">{npc.name}</span>
-                                        {npc.traits && <span className="text-slate-500 truncate">— {npc.traits}</span>}
+                                        <Icons.Plus className="w-3.5 h-3.5 text-slate-500 flex-shrink-0" aria-hidden="true" />
+                                        {/* The name keeps its room; the traits give way first. */}
+                                        <span className="shrink-0 max-w-[55%] truncate font-serif text-amber-200">{npc.name}</span>
+                                        {npc.traits && <span className="min-w-0 truncate text-xs text-slate-400">— {npc.traits}</span>}
                                     </button>
                                 </li>
                             ))}
                         </ul>
                     ) : (
-                        <p className="text-xs text-slate-500 italic px-1">
+                        <p className="text-xs text-slate-400 italic px-1">
                             {campaign.npcs.length === 0 ? 'No one lives here yet.' : 'Nothing matches.'}
                         </p>
                     )}
-                    <p className="text-[11px] text-slate-500 px-1">Someone brand new? Quick NPC in the tools column makes them and puts them on stage.</p>
+                    <p className="text-[11px] leading-snug text-slate-500 px-1">Someone brand new? Quick NPC in the tools column makes them and puts them on stage.</p>
                 </div>
             )}
 
             {/* Focus */}
             <div className="flex items-center gap-2">
-                <Icons.Zap className="w-4 h-4 text-amber-400 flex-shrink-0" />
+                <Icons.Zap className="w-4 h-4 text-amber-400 flex-shrink-0" aria-hidden="true" />
                 <input
                     type="text"
                     value={focusDraft}
@@ -361,7 +374,7 @@ export const StagePanel: React.FC<StagePanelProps> = ({
                     }}
                     placeholder="What's happening right now…"
                     aria-label="What's happening right now"
-                    className={twMerge(pickerInputClasses, 'text-sm')}
+                    className={pickerInputClasses}
                 />
             </div>
         </section>

@@ -28,7 +28,7 @@
  *    through the existing "no entries match" empty state, never a crash.
  *
  * 4. **It composes, it does not replace.** The category tabs and the
- *    show/hide-revealed toggle keep working underneath it; all three are
+ *    show/hide-learned toggle keep working underneath it; all three are
  *    ANDed. Switching category tabs does not silently clear it, and pressing
  *    it again restores the full list.
  *
@@ -42,20 +42,28 @@ import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, fireEvent } from '@testing-library/react';
 import type { Campaign } from '../types/index';
-import { learnedLog } from './helpers/partyKnowledge';
+import { TEST_TIMEOUT } from './helpers/waits';
+
+// Each test renders the Secrets tracker: on a loaded machine one passed CI's default 5 s a test
+// (6.6 s at load ~20).
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 const h = vi.hoisted(() => ({
   createSecret: vi.fn(),
   updateSecret: vi.fn(),
-  recordPartyLearned: vi.fn(),
+  recordPartyLearned: vi.fn(() => true),
+  // The tracker's unreveal (): it clears the lead's session-log entries too.
+  takeBackDiscovery: vi.fn(() => true),
   deleteSecret: vi.fn(),
 }));
 
 vi.mock('@/services/campaignService', () => ({
   campaignService: {
+    inDocument: <T,>(_id: string, write: () => T): T => write(),
     createSecret: h.createSecret,
     updateSecret: h.updateSecret,
     recordPartyLearned: h.recordPartyLearned,
+    takeBackDiscovery: h.takeBackDiscovery,
     deleteSecret: h.deleteSecret,
   },
 }));
@@ -86,6 +94,7 @@ const secret = (over: Record<string, unknown>) => ({
   title: 'A secret',
   content: 'Content.',
   category: 'secret',
+  isRevealed: false,
   createdAt: '2026-05-01T00:00:00.000Z',
   ...over,
 });
@@ -130,7 +139,9 @@ const baseCampaign = () => ({
     },
   ],
   articles: [],
-  sessionLogs: [learnedLog('s-6')],
+  sessionLogs: [{ id: 'past', title: 'Last session', status: 'completed', structuredNotes: [
+    { id: 'learned-tide', type: 'discovery', timestamp: '2026-05-01T20:00:00Z', content: `Party learned: ${TITLES.revealedHere}`, taggedEntityIds: ['s-6'] },
+  ] }],
   playerCharacters: [],
   plots: [],
   notes: [],
@@ -145,6 +156,7 @@ const baseCampaign = () => ({
       id: 's-6',
       title: TITLES.revealedHere,
       category: 'revelation',
+      isRevealed: true,
       linkedEntityIds: ['npc-1'],
     }),
   ],
@@ -170,6 +182,7 @@ beforeEach(() => {
   h.createSecret.mockClear();
   h.updateSecret.mockClear();
   h.recordPartyLearned.mockClear();
+  h.takeBackDiscovery.mockClear();
   h.deleteSecret.mockClear();
 });
 
@@ -314,11 +327,12 @@ describe('SecretsTracker — the here-now filter composes with the existing filt
     expect(screen.queryByText(TITLES.elsewhere)).toBeNull();
   });
 
-  it('ANDs with the hide-revealed toggle', () => {
+  it('ANDs with the hide-learned toggle', () => {
     renderTracker();
 
     fireEvent.click(hereNowToggle());
-    fireEvent.click(screen.getByRole('button', { name: /hide revealed/i }));
+    // "Hide learned" (it read "Hide revealed" before).
+    fireEvent.click(screen.getByRole('button', { name: /hide learned/i }));
 
     expect(screen.queryByText(TITLES.revealedHere)).toBeNull();
     expect(screen.queryByText(TITLES.hereNpc)).not.toBeNull();
@@ -346,6 +360,7 @@ describe('SecretsTracker — looking is not editing', () => {
     expect(h.createSecret).not.toHaveBeenCalled();
     expect(h.updateSecret).not.toHaveBeenCalled();
     expect(h.recordPartyLearned).not.toHaveBeenCalled();
+    expect(h.takeBackDiscovery).not.toHaveBeenCalled();
     expect(h.deleteSecret).not.toHaveBeenCalled();
   });
 
@@ -358,6 +373,7 @@ describe('SecretsTracker — looking is not editing', () => {
     // or un-reveals anything on the DM's behalf.
     expect(screen.queryByText(TITLES.revealedHere)).not.toBeNull();
     expect(h.updateSecret).not.toHaveBeenCalled();
+    expect(h.takeBackDiscovery).not.toHaveBeenCalled(); // the unreveal's own writer since stage 2b
   });
 
   it('leaves indigo to RealmChat', () => {

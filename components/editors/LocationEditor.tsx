@@ -1,27 +1,177 @@
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { reconcileEntityFormData } from '../../utils/formReconciliation';
-import type { Location, LocationConnection, PointOfInterest, PoiInteraction, LootItem, Faction, SessionLog, Article, Campaign } from '../../types/index';
+import React, { useState, useEffect } from 'react';
+import type {
+  Article,
+  Campaign,
+  Faction,
+  Location,
+  LocationConnection,
+  PointOfInterest,
+  PoiInteraction,
+  LootItem,
+  SessionLog,
+} from '../../types/index';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
-import { textareaBaseClasses } from '../common/Textarea';
-import { MentionInput, resolveMentionCandidates, findMentionedIdsInText } from '../common/MentionInput';
-import { generatePoiFromLoot, generateNpc, generateLocationAspects } from '../../services/aiService';
+import { PageTitle } from '../common/PageHeader';
+import { inputBaseClasses, textareaBaseClasses } from '../common/Textarea';
+import { fieldLabelClasses } from '../common/fieldStyles';
+import { MentionInput } from '../common/MentionInput';
+import { generateNpc } from '../../services/aiService';
 import { EntityHistoryManager } from '../common/EntityHistoryManager';
 import { RegenerateButton } from '../common/RegenerateButton';
 import { buildEntityContext } from '../../utils/entityUtils';
 import { EntityLink } from '../common/EntityLink';
-import { LinkedText } from '../common/LinkedText';
+import { LinkedTextWell } from '../common/LinkedTextWell';
 import { campaignService } from '../../services/campaignService';
 import { GenerateHerePanel } from '../common/GenerateHerePanel';
-import type { QuickCardEntityType } from '../common/EntityQuickCard';
+import { useGenerateHere } from '../common/useGenerateHere';
 import { BacklinksPanel } from '../common/BacklinksPanel';
 import { TabLayout } from '../common/TabLayout';
 import type { TabDefinition } from '../common/TabLayout';
-import { useDebouncedFieldCommit } from '../../hooks/useDebouncedFieldCommit';
+import { BattlefieldPanel } from './BattlefieldPanel';
+import { MAX_LOCATION_ASPECTS, dedupeAspects, useLocationAspects } from './place/useLocationAspects';
+import { useDrawnPoint } from './place/useDrawnPoint';
+import { newId } from '@/utils/newId';
+import type { QuickCardEntityType } from '../common/EntityQuickCard';
+import { EntityAliasesField } from './EntityAliasesField';
+import { useRecordDraft, type RecordDraft } from './record/useRecordDraft';
+
+const LOCATION_TABS: TabDefinition[] = [
+  { id: 'overview',     label: 'Overview',     icon: Icons.Locations },
+  { id: 'details',      label: 'Details',      icon: Icons.Puzzle },
+  { id: 'connections',  label: 'Connections',  icon: Icons.Link },
+  { id: 'battlefield',  label: 'Battlefield',  icon: Icons.Combat },
+  { id: 'history',      label: 'History',      icon: Icons.Clock },
+];
+
+interface LocationAspectsProps {
+  draft: RecordDraft<Location>;
+  suggestions: ReturnType<typeof useLocationAspects>;
+  newAspect: string;
+  setNewAspect: (value: string) => void;
+}
+
+/** A removable list of sensory lines. The parent keeps the input and request alive across tabs. */
+const LocationAspects: React.FC<LocationAspectsProps> = ({ draft, suggestions, newAspect, setNewAspect }) => {
+  const { suggest, suggesting, cancel, error } = suggestions;
+  const aspects = draft.form.aspects ?? [];
+  const full = aspects.length >= MAX_LOCATION_ASPECTS;
+  // --- Aspects (Lazy DM step 5 — "develop fantastic locations") ---
+  // A short list of removable one-liners, lighter than the full description.
+  // An empty list commits `undefined`, never `[]` — Location.aspects is meant
+  // to be entirely absent when the GM hasn't bothered with it (types/Location.ts).
+  const commitAspects = (next: string[]) => {
+    const stored = next.length > 0 ? next : undefined;
+    draft.writeNow({ aspects: stored });
+  };
+
+  const handleAddAspect = () => {
+    const trimmed = newAspect.trim();
+    if (!trimmed) return;
+    if (full) return;
+    commitAspects(dedupeAspects([...aspects, trimmed]));
+    setNewAspect('');
+  };
+
+  const handleAspectInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleAddAspect();
+    }
+  };
+
+  const handleRemoveAspect = (index: number) => {
+    commitAspects(aspects.filter((_, i) => i !== index));
+  };
+
+  return (
+    <div>
+      <div className="flex flex-wrap justify-between items-center gap-2 mb-1.5">
+        <label className={fieldLabelClasses}>Aspects</label>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => void suggest()}
+          disabled={suggesting || full}
+        >
+          {suggesting ? (
+            <Icons.Loader className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+          ) : (
+            <Icons.Sparkles className="w-3.5 h-3.5 mr-1.5" />
+          )}
+          Suggest aspects
+        </Button>
+        {suggesting && (
+          <Button type="button" variant="ghost" size="sm" onClick={cancel}>Cancel</Button>
+        )}
+      </div>
+      <p className="text-xs text-slate-500 mb-2">
+        Two or three sensory one-liners you can read aloud or paraphrase — lighter than the full description.
+      </p>
+      {error && (
+        <p role="alert" className="text-xs text-red-300 mb-1.5">{error}</p>
+      )}
+      {aspects.length > 0 && (
+        <ul className="space-y-1.5 mb-2">
+          {aspects.map((aspect, index) => (
+            <li
+              key={`${index}-${aspect}`}
+              className="flex items-start gap-2 rounded-xl border border-white/[0.07] bg-white/[0.025] py-1.5 pl-3 pr-1.5"
+            >
+              <span className="flex-1 py-1 font-serif text-[15px] leading-snug text-slate-200">{aspect}</span>
+              <Button
+                variant="icon"
+                onClick={() => handleRemoveAspect(index)}
+                className="text-slate-500 hover:text-red-300 flex-shrink-0"
+                aria-label={`Remove aspect: ${aspect}`}
+              >
+                <Icons.X className="w-3.5 h-3.5" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!full && (
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={newAspect}
+            onChange={(e) => setNewAspect(e.target.value)}
+            onKeyDown={handleAspectInputKeyDown}
+            placeholder="A sensory one-liner… (Enter to add)"
+            aria-label="New aspect"
+            className={`${inputBaseClasses} min-w-0 flex-1 px-3 py-2 text-sm`}
+          />
+          <Button variant="ghost" size="sm" onClick={handleAddAspect} disabled={!newAspect.trim()}>
+            <Icons.Plus className="w-3.5 h-3.5 mr-1" /> Add
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** The wait for a point of interest drawn from loot, with its Cancel, or why it failed. */
+function DrawnPointStatus({ drawingFor, stop, error }: Pick<ReturnType<typeof useDrawnPoint>, 'drawingFor' | 'stop' | 'error'>) {
+  if (error) return <p role="alert" className="text-xs text-red-300 mb-1.5">{error}</p>;
+  if (!drawingFor) return null;
+  return (
+    <div role="status" className="mb-1.5 flex items-center gap-2 text-xs text-slate-400">
+      Drawing a point of interest…
+      <Button type="button" variant="ghost" size="sm" onClick={stop}>Cancel</Button>
+    </div>
+  );
+}
 
 interface LocationEditorProps {
+  /**
+   * Rendered as the live preview of an unsaved draft (chat generator, generator preview dialogs, RealmChat): no
+   * page title of its own, no Delete, and nothing that needs a saved place. The synthetic `id: 'preview'` those
+   * previews use counts too.
+   */
+  isPreview?: boolean;
   location: Location;
   allLocations: Location[];
   allFactions?: Faction[];
@@ -35,86 +185,44 @@ interface LocationEditorProps {
   onNavigate?: (entityType: QuickCardEntityType, entityId: string) => void;
 }
 
-const LOCATION_TABS: TabDefinition[] = [
-  { id: 'overview',     label: 'Overview',     icon: Icons.Locations },
-  { id: 'details',      label: 'Details',      icon: Icons.Puzzle },
-  { id: 'connections',  label: 'Connections',  icon: Icons.Link },
-  { id: 'history',      label: 'History',      icon: Icons.Clock },
-];
+/** The text fields that take `@` mentions. */
+const MENTION_FIELDS = ['description', 'secrets'] as const;
 
-// Lazy DM step 5 ("develop fantastic locations") — 2-3 sensory one-liners
-// lighter than the full description; the list is deliberately capped small
-// so it never grows into a second description field.
-const MAX_LOCATION_ASPECTS = 4;
-
-/** Trims, drops blanks, and drops exact-duplicate aspects, preserving order. */
-const dedupeAspects = (list: string[]): string[] => {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const item of list) {
-    const trimmed = item.trim();
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    out.push(trimmed);
-  }
-  return out;
-};
-
-export const LocationEditor: React.FC<LocationEditorProps> = ({ location, allLocations, allFactions = [], campaign, onUpdate, onDelete, isMockMode, campaignContext, onNavigate }) => {
-  const [formData, setFormData] = useState(location);
-  const [generatingPoiFor, setGeneratingPoiFor] = useState<string | null>(null);
-  const [poiGenerationError, setPoiGenerationError] = useState<string | null>(null);
-  const [isGeneratingNpc, setIsGeneratingNpc] = useState(false);
-  const [npcGenerationError, setNpcGenerationError] = useState<string | null>(null);
+export const LocationEditor: React.FC<LocationEditorProps> = ({
+  location,
+  allLocations,
+  allFactions = [],
+  campaign,
+  onUpdate,
+  onDelete,
+  isMockMode,
+  campaignContext,
+  onNavigate,
+  isPreview = false,
+}) => {
+  const draft = useRecordDraft<Location>({ record: location, onUpdate, campaign, mentionFields: MENTION_FIELDS });
+  const { form: formData, mentionCandidates, onMentionedIds: handleMentionedIdsChange } = draft;
+  const drawnPoint = useDrawnPoint({ draft, isMockMode, campaignContext });
+  const npcRequest = useGenerateHere<Awaited<ReturnType<typeof generateNpc>>>(location.id);
   const [npcGenerationSuccess, setNpcGenerationSuccess] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState('overview');
   const [newAspect, setNewAspect] = useState('');
-  const [isGeneratingAspects, setIsGeneratingAspects] = useState(false);
-  const [aspectsGenerationError, setAspectsGenerationError] = useState<string | null>(null);
+  const suggestions = useLocationAspects({ draft, isMockMode, campaignContext });
   const { confirm } = useConfirmDialog();
   // True when rendering LocationDashboard's unsaved chat-generator draft
   // (synthetic id 'preview'), which must not fire "generate here" writes —
   // the NPC would be committed against a location that doesn't exist yet.
-  const isDraftPreview = location.id === 'preview';
-
-  // Tracks the last `location` prop we've reconciled against, so incoming prop
-  // updates can be merged field-by-field instead of overwriting formData wholesale.
-  const prevLocationRef = useRef(location);
-
-  // Always holds the CURRENTLY displayed entity's id, even though the async
-  // "Suggest aspects" handler below closes over whatever id was current when
-  // it was clicked. Editors are not remounted on navigation (components/CLAUDE.md),
-  // so if the GM clicks Suggest, then navigates to a different location before
-  // the model responds, this lets the handler notice it has been superseded
-  // and skip writing a stale suggestion into the now-displayed location.
-  const locationIdRef = useRef(location.id);
-  useEffect(() => {
-    locationIdRef.current = location.id;
-  }, [location.id]);
+  const isDraftPreview = isPreview || location.id === 'preview';
 
   // Reset to first tab when the entity changes
   useEffect(() => {
     setActiveTab('overview');
-  }, [location.id]);
-
-  // Aspects-panel local UI state is per-entity, same reasoning as the tab reset above.
-  useEffect(() => {
     setNewAspect('');
-    setIsGeneratingAspects(false);
-    setAspectsGenerationError(null);
   }, [location.id]);
-
-  useEffect(() => {
-    const prevLocation = prevLocationRef.current;
-    if (prevLocation !== location) {
-      setFormData(prev => reconcileEntityFormData(prev, prevLocation, location));
-    }
-    prevLocationRef.current = location;
-  }, [location]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
+    draft.hold({ [name]: value });
   };
 
   const handleBlur = (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -126,156 +234,20 @@ export const LocationEditor: React.FC<LocationEditorProps> = ({ location, allLoc
   const handleParentChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const { name, value } = e.target;
     const newParentId = value === "none" ? undefined : value;
-    setFormData(prev => ({ ...prev, [name]: newParentId }));
-    onUpdate(location.id, { [name]: newParentId });
+    draft.writeNow({ [name]: newParentId });
   };
 
   const handleFactionChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const { value } = e.target;
     const newFactionId = value === "none" ? undefined : value;
-    setFormData(prev => ({ ...prev, controllingFactionId: newFactionId }));
-    onUpdate(location.id, { controllingFactionId: newFactionId });
-  };
-
-  // Store writes are debounced per field and keyed to the entity id by
-  // useDebouncedFieldCommit, which flushes pending edits when the edited
-  // entity changes under this same mounted editor or on unmount, so text
-  // typed inside the debounce window is committed to the entity it was
-  // typed against (finding #70).
-  const { commit: commitMentionField } = useDebouncedFieldCommit<Location>(location.id, onUpdate);
-  const handleMentionFieldChange = (field: keyof Location) => (value: string) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
-    commitMentionField(field, value);
-  };
-
-  // --- @-mention tracking across all MentionInput fields ---
-  // Candidates already known to be mentioned (from a prior session), used both to
-  // hydrate MentionInput's internal map and to seed each field's initial ID set.
-  const mentionCandidates = useMemo(
-    () => resolveMentionCandidates(campaign, location.mentionedEntityIds),
-    [campaign, location.mentionedEntityIds],
-  );
-  // Per-field mention ID sets. Kept in a ref, not state — nothing renders off
-  // of this value directly, it exists purely so handleMentionedIdsChange can
-  // compute the merged set without writing to the store from inside a
-  // setState updater (React invokes functional updaters during the render
-  // phase, and StrictMode intentionally double-invokes them — doing the
-  // store write there fired it twice).
-  const mentionedIdsByFieldRef = useRef<Record<string, string[]>>({
-    description: findMentionedIdsInText(location.description, mentionCandidates),
-    secrets: findMentionedIdsInText(location.secrets, mentionCandidates),
-  });
-  // Last merged id set actually written to the store. MentionInput reports
-  // its field's id set on every keystroke even when that set hasn't changed,
-  // so without this the store (and every useSyncExternalStore subscriber)
-  // would still churn once per character (finding #70).
-  const lastMergedIdsKeyRef = useRef<string>(
-    Array.from(new Set(Object.values(mentionedIdsByFieldRef.current).flat())).sort().join(String.fromCharCode(0)),
-  );
-  // Editors are not remounted when the GM navigates A -> B (ViewRouter renders
-  // this editor at a fixed position with no key), so the useRef initialisers
-  // above only ever ran for the FIRST entity. Rebuild both refs from the
-  // incoming entity on every id change, mirroring the mount-time seeding —
-  // otherwise B's first keystroke merges A's stale per-field sets into B's
-  // mentionedEntityIds (or A's stale merged key suppresses B's first
-  // legitimate write). Keyed on the id ONLY — resetting on every
-  // mentionCandidates recompute would discard in-session tracked mentions
-  // (same rationale as MentionInput's seedKey resync).
-  useEffect(() => {
-    mentionedIdsByFieldRef.current = {
-      description: findMentionedIdsInText(location.description, mentionCandidates),
-      secrets: findMentionedIdsInText(location.secrets, mentionCandidates),
-    };
-    lastMergedIdsKeyRef.current =
-      Array.from(new Set(Object.values(mentionedIdsByFieldRef.current).flat())).sort().join(String.fromCharCode(0));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.id]);
-  // Reports the merged set of mentioned IDs (across every mention field) whenever any field changes.
-  const handleMentionedIdsChange = (field: string) => (ids: string[]) => {
-    const next = { ...mentionedIdsByFieldRef.current, [field]: ids };
-    mentionedIdsByFieldRef.current = next;
-    const merged = Array.from(new Set(Object.values(next).flat()));
-    const mergedKey = merged.slice().sort().join(String.fromCharCode(0));
-    if (mergedKey === lastMergedIdsKeyRef.current) return;
-    lastMergedIdsKeyRef.current = mergedKey;
-    setFormData(fd => ({ ...fd, mentionedEntityIds: merged }));
-    onUpdate(location.id, { mentionedEntityIds: merged });
+    draft.writeNow({ controllingFactionId: newFactionId });
   };
 
   const handleFieldRegenerate = (field: 'description' | 'secrets') => (newValue: string) => {
-    setFormData(prev => ({ ...prev, [field]: newValue }));
-    onUpdate(location.id, { [field]: newValue });
+    draft.writeNow({ [field]: newValue });
   };
 
   const locationEntityContext = buildEntityContext('location', formData);
-
-  // --- Aspects (Lazy DM step 5 — "develop fantastic locations") ---
-  // A short list of removable one-liners, lighter than the full description.
-  // An empty list commits `undefined`, never `[]` — Location.aspects is meant
-  // to be entirely absent when the GM hasn't bothered with it (types/Location.ts).
-  const commitAspects = (next: string[]) => {
-    const stored = next.length > 0 ? next : undefined;
-    setFormData(prev => ({ ...prev, aspects: stored }));
-    onUpdate(location.id, { aspects: stored });
-  };
-
-  const handleAddAspect = () => {
-    const trimmed = newAspect.trim();
-    if (!trimmed) return;
-    const current = formData.aspects ?? [];
-    if (current.length >= MAX_LOCATION_ASPECTS) return;
-    commitAspects(dedupeAspects([...current, trimmed]));
-    setNewAspect('');
-  };
-
-  const handleAspectInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      handleAddAspect();
-    }
-  };
-
-  const handleRemoveAspect = (index: number) => {
-    commitAspects((formData.aspects ?? []).filter((_, i) => i !== index));
-  };
-
-  // Zero-typed-prompt AI suggestion: the request is built entirely from the
-  // location's own name/description (mirrors SecretsTracker's GenerateTenPanel —
-  // one click, no text box). Guards against the GM navigating to a different
-  // location before the model responds (see locationIdRef above) and merges
-  // against the LATEST form state rather than a stale closure, so a manual
-  // add/remove made while the request is in flight is never clobbered.
-  const handleGenerateAspects = async () => {
-    const requestLocationId = location.id;
-    setIsGeneratingAspects(true);
-    setAspectsGenerationError(null);
-    try {
-      const suggested = await generateLocationAspects(
-        { name: location.name, description: location.description },
-        isMockMode,
-        campaignContext,
-      );
-      if (locationIdRef.current !== requestLocationId) return; // superseded by navigation
-      if (suggested.length === 0) {
-        setAspectsGenerationError('Nothing came back — try again, or add one by hand.');
-        return;
-      }
-      let nextAspects: string[] | undefined;
-      setFormData(prev => {
-        const merged = dedupeAspects([...(prev.aspects ?? []), ...suggested]).slice(0, MAX_LOCATION_ASPECTS);
-        nextAspects = merged.length > 0 ? merged : undefined;
-        return { ...prev, aspects: nextAspects };
-      });
-      onUpdate(requestLocationId, { aspects: nextAspects });
-    } catch (err) {
-      console.error('Failed to suggest location aspects:', err);
-      if (locationIdRef.current === requestLocationId) {
-        setAspectsGenerationError('Failed to suggest aspects. Please try again.');
-      }
-    } finally {
-      if (locationIdRef.current === requestLocationId) setIsGeneratingAspects(false);
-    }
-  };
 
   const handleDelete = async () => {
     const confirmed = await confirm('Delete Location', `Are you sure you want to delete ${location.name}? This action cannot be undone.`, { variant: 'danger' });
@@ -286,21 +258,19 @@ export const LocationEditor: React.FC<LocationEditorProps> = ({ location, allLoc
 
   // --- Connection Handlers ---
   const handleAddConnection = () => {
-    const newConnection: LocationConnection = { id: crypto.randomUUID(), targetLocationId: '', description: '' };
+    const newConnection: LocationConnection = { id: newId(), targetLocationId: '', description: '' };
     const newConnections = [...(formData.connections || []), newConnection];
-    setFormData(prev => ({ ...prev, connections: newConnections }));
-    onUpdate(location.id, { connections: newConnections });
+    draft.writeNow({ connections: newConnections });
   };
 
   const handleConnectionChange = (id: string, field: keyof Omit<LocationConnection, 'id'>, value: string) => {
     const newConnections = (formData.connections || []).map(c => c.id === id ? { ...c, [field]: value } : c);
-    setFormData(prev => ({ ...prev, connections: newConnections }));
+    draft.hold({ connections: newConnections });
   };
 
   const handleDeleteConnection = (id: string) => {
     const newConnections = (formData.connections || []).filter(c => c.id !== id);
-    setFormData(prev => ({ ...prev, connections: newConnections }));
-    onUpdate(location.id, { connections: newConnections });
+    draft.writeNow({ connections: newConnections });
   };
 
   const handleConnectionsBlur = () => {
@@ -313,31 +283,28 @@ export const LocationEditor: React.FC<LocationEditorProps> = ({ location, allLoc
   };
 
   const handleAddPoi = () => {
-    const newPoi: PointOfInterest = { id: crypto.randomUUID(), name: 'New Point of Interest', passivePerceptionDC: 10, description: '', investigationChecks: [], interactions: [] };
+    const newPoi: PointOfInterest = { id: newId(), name: 'New Point of Interest', passivePerceptionDC: 10, description: '', investigationChecks: [], interactions: [] };
     const newPois = [...(formData.pointsOfInterest || []), newPoi];
-    setFormData(prev => ({...prev, pointsOfInterest: newPois}));
-    onUpdate(location.id, { pointsOfInterest: newPois });
+    draft.writeNow({ pointsOfInterest: newPois });
   };
 
   const handleDeletePoi = (id: string) => {
     const newPois = (formData.pointsOfInterest || []).filter(p => p.id !== id);
-    setFormData(prev => ({...prev, pointsOfInterest: newPois}));
-    onUpdate(location.id, { pointsOfInterest: newPois });
+    draft.writeNow({ pointsOfInterest: newPois });
   };
 
   const handlePoiChange = (id: string, field: keyof Omit<PointOfInterest, 'id' | 'interactions' | 'investigationChecks'>, value: string | number) => {
     const newPois = (formData.pointsOfInterest || []).map(p => p.id === id ? { ...p, [field]: value } : p);
-    setFormData(prev => ({ ...prev, pointsOfInterest: newPois }));
+    draft.hold({ pointsOfInterest: newPois });
   };
 
   const updatePoiInteractions = (poiId: string, updatedInteractions: PoiInteraction[], type: 'interactions' | 'investigationChecks') => {
-      const newPois = (formData.pointsOfInterest || []).map(p => p.id === poiId ? { ...p, [type]: updatedInteractions } : p);
-      setFormData(prev => ({...prev, pointsOfInterest: newPois}));
-      onUpdate(location.id, { pointsOfInterest: newPois });
+    const newPois = (formData.pointsOfInterest || []).map(p => p.id === poiId ? { ...p, [type]: updatedInteractions } : p);
+    draft.writeNow({ pointsOfInterest: newPois });
   };
 
   const handleAddPoiSubItem = (poiId: string, type: 'interactions' | 'investigationChecks') => {
-    const newInteraction: PoiInteraction = { id: crypto.randomUUID(), description: '', outcome: '' };
+    const newInteraction: PoiInteraction = { id: newId(), description: '', outcome: '' };
     const poi = (formData.pointsOfInterest || []).find(p => p.id === poiId);
     if (poi) {
         const newItems = [...poi[type], newInteraction];
@@ -354,35 +321,33 @@ export const LocationEditor: React.FC<LocationEditorProps> = ({ location, allLoc
   };
 
   const handlePoiSubItemChange = (poiId: string, interactionId: string, field: keyof Omit<PoiInteraction, 'id'>, value: string, type: 'interactions' | 'investigationChecks') => {
-      const newPois = (formData.pointsOfInterest || []).map(p => {
-        if (p.id === poiId) {
-            const newInteractions = p[type].map(i => i.id === interactionId ? { ...i, [field]: value } : i);
-            return { ...p, [type]: newInteractions };
-        }
-        return p;
-      });
-      setFormData(prev => ({ ...prev, pointsOfInterest: newPois }));
+    const newPois = (formData.pointsOfInterest || []).map(p => {
+      if (p.id === poiId) {
+        const newInteractions = p[type].map(i => i.id === interactionId ? { ...i, [field]: value } : i);
+        return { ...p, [type]: newInteractions };
+      }
+      return p;
+    });
+    draft.hold({ pointsOfInterest: newPois });
   };
 
   // --- Loot Handlers ---
   const handleAddLootItem = () => {
-    const newItem: LootItem = { id: crypto.randomUUID(), description: '', pointOfInterestId: undefined };
+    const newItem: LootItem = { id: newId(), description: '', pointOfInterestId: undefined };
     const newLoot = [...(formData.loot || []), newItem];
-    setFormData(prev => ({ ...prev, loot: newLoot }));
-    onUpdate(location.id, { loot: newLoot });
+    draft.writeNow({ loot: newLoot });
   };
 
   const handleLootItemChange = (id: string, field: keyof Omit<LootItem, 'id'>, value: string) => {
     const newLoot = (formData.loot || []).map(item =>
         item.id === id ? { ...item, [field]: value === 'none' ? undefined : value } : item
     );
-    setFormData(prev => ({ ...prev, loot: newLoot }));
+    draft.hold({ loot: newLoot });
   };
 
   const handleDeleteLootItem = (id: string) => {
     const newLoot = (formData.loot || []).filter(item => item.id !== id);
-    setFormData(prev => ({ ...prev, loot: newLoot }));
-    onUpdate(location.id, { loot: newLoot });
+    draft.writeNow({ loot: newLoot });
   };
 
   const handleLootBlur = () => {
@@ -391,51 +356,22 @@ export const LocationEditor: React.FC<LocationEditorProps> = ({ location, allLoc
     }
   };
 
-  const handleGeneratePoi = async (lootItem: LootItem) => {
-    if (!lootItem.description) return;
-    setGeneratingPoiFor(lootItem.id);
-    setPoiGenerationError(null);
-    try {
-        const poiData = await generatePoiFromLoot(lootItem.description, undefined, isMockMode);
-        const newPoi: PointOfInterest = { ...poiData, id: crypto.randomUUID() };
-
-        const newPois = [...(formData.pointsOfInterest || []), newPoi];
-        const newLoot = (formData.loot || []).map(item =>
-            item.id === lootItem.id ? { ...item, pointOfInterestId: newPoi.id } : item
-        );
-
-        const updatedData = { pointsOfInterest: newPois, loot: newLoot };
-        setFormData(prev => ({ ...prev, ...updatedData }));
-        onUpdate(location.id, updatedData);
-
-    } catch (err) {
-        console.error("Failed to generate Point of Interest from loot", err);
-        setPoiGenerationError('Failed to generate Point of Interest. Please try again.');
-    } finally {
-        setGeneratingPoiFor(null);
-    }
-  };
-
   // --- Generate NPC at this Location ---
-  const npcGenerationDefaultPrompt = `Generate an NPC who frequents or is associated with "${location.name}". They should feel at home in this location and have a reason to be here.`;
+  const npcGenerationDefaultPrompt = 'Generate an NPC who frequents the selected location. They should feel at home there and have a reason to be there.';
 
-  const handleGenerateNpcAtLocation = async (prompt: string) => {
-    setIsGeneratingNpc(true);
-    setNpcGenerationError(null);
+  const handleGenerateNpcAtLocation = (prompt: string) => {
     setNpcGenerationSuccess(null);
     const contextWithLocation = `${campaignContext || ''}\nCurrent Location: ${location.name}${location.description ? ` — ${location.description}` : ''}`.trim();
-    try {
-      const npcData = await generateNpc(prompt, isMockMode, contextWithLocation);
-      campaignService.createNpc({ ...npcData, factionId: undefined, relationships: [], history: [] });
-      // The created NPC is not linked back into the Location model, so without
-      // this the button would be indistinguishable from a no-op on success.
-      setNpcGenerationSuccess(`Created ${npcData.name} — find them in the NPCs dashboard.`);
-    } catch (error) {
-      console.error('Failed to generate NPC at location:', error);
-      setNpcGenerationError('Failed to generate NPC. Please try again.');
-    } finally {
-      setIsGeneratingNpc(false);
-    }
+    return npcRequest.generate({
+      ask: signal => generateNpc(prompt, isMockMode, contextWithLocation, signal),
+      add: (npcData) => {
+        campaignService.createNpc({ ...npcData, factionId: undefined, relationships: [], history: [] });
+        // The created NPC is not linked back into the Location model, so without
+        // this the button would be indistinguishable from a no-op on success.
+        setNpcGenerationSuccess(`Created ${npcData.name} — find them in the NPCs dashboard.`);
+      },
+      failure: 'Failed to generate NPC. Please try again.',
+    });
   };
 
   // Filter out the current location and its own children from the list of possible parents.
@@ -462,21 +398,23 @@ export const LocationEditor: React.FC<LocationEditorProps> = ({ location, allLoc
   const inboundConnections = allLocations.filter(l => l.connections?.some(c => c.targetLocationId === location.id));
 
   return (
-    <div className="p-6 md:p-8 h-full overflow-y-auto custom-scrollbar animate-fade-in">
-      <header className="flex justify-between items-start mb-6">
-        <div className="space-y-2">
-            <div className="flex items-center gap-3 text-amber-400">
-              <Icons.Locations className="w-8 h-8" />
-              <h1 className="text-3xl font-bold font-serif text-slate-100">Location Editor</h1>
-            </div>
-        </div>
-        <Button variant="danger" size="sm" onClick={handleDelete}>
-            <Icons.Trash className="w-3.5 h-3.5 mr-2" />
-            Delete Location
-        </Button>
-      </header>
+    <div className={isDraftPreview ? 'h-full overflow-y-auto custom-scrollbar px-4 py-4 sm:px-5' : 'p-4 sm:p-6 md:p-8 h-full overflow-y-auto custom-scrollbar animate-fade-in'}>
+      {!isDraftPreview && (
+        <header className="flex flex-wrap justify-between items-start gap-x-4 gap-y-3 mb-6">
+          <div className="space-y-2">
+              <PageTitle eyebrow="Location" icon="Locations" title={formData.name || 'Unnamed location'} />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="danger" size="sm" onClick={handleDelete}>
+                <Icons.Trash className="w-3.5 h-3.5 mr-2" />
+                Delete Location
+            </Button>
+          </div>
+        </header>
+      )}
 
-      <div className="bg-slate-900/50 p-6 rounded-xl border border-slate-800/50">
+      {/* In a draft preview the host (chat generator, preview dialog) is the frame. */}
+      <div className={isDraftPreview ? undefined : 'bg-slate-900/55 p-4 sm:p-6 rounded-2xl border border-white/[0.06] shadow-card'}>
         <TabLayout tabs={LOCATION_TABS} activeTab={activeTab} onTabChange={setActiveTab}>
 
           {/* Overview Tab */}
@@ -484,140 +422,90 @@ export const LocationEditor: React.FC<LocationEditorProps> = ({ location, allLoc
             <div className="space-y-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="flex-1 min-w-0">
-                  <label className="block text-sm font-medium text-slate-400 mb-1.5">Location Name</label>
+                  <label className={`${fieldLabelClasses} mb-1.5`}>Location Name</label>
                   <input
                     type="text"
                     name="name"
                     value={formData.name}
                     onChange={handleChange}
                     onBlur={handleBlur}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all placeholder:text-slate-600"
+                    className={`${inputBaseClasses} w-full px-3 py-2`}
                   />
                 </div>
-                <div className="pt-5">
+                <div className="max-w-full pt-5">
                   <GenerateHerePanel
                     buttonLabel="Generate NPC at this location"
                     defaultPrompt={npcGenerationDefaultPrompt}
-                    isGenerating={isGeneratingNpc}
+                    isGenerating={npcRequest.isGenerating}
+                    onCancel={npcRequest.cancel}
                     onGenerate={handleGenerateNpcAtLocation}
                     disabled={isDraftPreview}
                     disabledReason={isDraftPreview ? 'Save this location before generating NPCs here.' : undefined}
                   />
-                  {npcGenerationError && (
-                    <p role="alert" className="text-xs text-red-400 mt-1.5">{npcGenerationError}</p>
+                  {npcRequest.error && (
+                    <p role="alert" className="text-xs text-red-300 mt-1.5">{npcRequest.error}</p>
                   )}
                   {npcGenerationSuccess && (
-                    <p role="status" className="text-xs text-green-400 mt-1.5">{npcGenerationSuccess}</p>
+                    <p role="status" className="text-xs text-emerald-300 mt-1.5">{npcGenerationSuccess}</p>
                   )}
                 </div>
               </div>
 
-              {/* Aspects (Lazy DM step 5 — "develop fantastic locations"): 2-4
-                  short sensory one-liners, lighter than the full description below. */}
-              <div>
-                <div className="flex justify-between items-center mb-1.5">
-                  <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider">Aspects</label>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={handleGenerateAspects}
-                    disabled={isGeneratingAspects || (formData.aspects?.length ?? 0) >= MAX_LOCATION_ASPECTS}
-                  >
-                    {isGeneratingAspects ? (
-                      <Icons.Loader className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                    ) : (
-                      <Icons.Sparkles className="w-3.5 h-3.5 mr-1.5" />
-                    )}
-                    Suggest aspects
-                  </Button>
-                </div>
-                <p className="text-xs text-slate-500 mb-2">
-                  Two or three sensory one-liners you can read aloud or paraphrase — lighter than the full description.
-                </p>
-                {aspectsGenerationError && (
-                  <p role="alert" className="text-xs text-red-400 mb-1.5">{aspectsGenerationError}</p>
-                )}
-                {(formData.aspects ?? []).length > 0 && (
-                  <ul className="space-y-1.5 mb-2">
-                    {(formData.aspects ?? []).map((aspect, index) => (
-                      <li
-                        key={`${index}-${aspect}`}
-                        className="flex items-start gap-2 bg-slate-950/50 border border-slate-800/50 rounded-md pl-2.5 pr-1.5 py-1.5"
-                      >
-                        <span className="flex-1 text-sm text-slate-300 leading-snug">{aspect}</span>
-                        <Button
-                          variant="icon"
-                          onClick={() => handleRemoveAspect(index)}
-                          className="text-slate-500 hover:text-red-400 flex-shrink-0"
-                          aria-label={`Remove aspect: ${aspect}`}
-                        >
-                          <Icons.X className="w-3.5 h-3.5" />
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {(formData.aspects?.length ?? 0) < MAX_LOCATION_ASPECTS && (
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={newAspect}
-                      onChange={(e) => setNewAspect(e.target.value)}
-                      onKeyDown={handleAspectInputKeyDown}
-                      placeholder="A sensory one-liner… (Enter to add)"
-                      aria-label="New aspect"
-                      className="flex-1 bg-slate-950 border border-slate-700 rounded-md px-3 py-1.5 text-sm focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all placeholder:text-slate-600"
-                    />
-                    <Button variant="ghost" size="sm" onClick={handleAddAspect} disabled={!newAspect.trim()}>
-                      <Icons.Plus className="w-3.5 h-3.5 mr-1" /> Add
-                    </Button>
-                  </div>
-                )}
-              </div>
+              <EntityAliasesField
+                entityId={location.id}
+                primaryName={formData.name}
+                aliases={formData.aliases}
+                onChange={(next) => {
+                  draft.writeNow({ aliases: next });
+                }}
+              />
+
+              <LocationAspects
+                draft={draft}
+                suggestions={suggestions}
+                newAspect={newAspect}
+                setNewAspect={setNewAspect}
+              />
 
               <div>
                 <div className="flex justify-between items-center mb-1.5">
                   <div className="flex items-center">
-                    <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider">Description</label>
-                    <RegenerateButton fieldName="description" currentValue={formData.description} entityType="Location" entityContext={locationEntityContext} onRegenerate={handleFieldRegenerate('description')} isMockMode={isMockMode} campaignContext={campaignContext} />
+                    <label className={fieldLabelClasses}>Description</label>
+                    <RegenerateButton entityId={location.id} fieldName="description" currentValue={formData.description} entityType="Location" entityContext={locationEntityContext} onRegenerate={handleFieldRegenerate('description')} isMockMode={isMockMode} campaignContext={campaignContext} />
                   </div>
                 </div>
                 <MentionInput
                   value={formData.description}
-                  onChange={handleMentionFieldChange('description')}
+                  onChange={(value) => draft.write('description', value)}
                   onMentionedIdsChange={handleMentionedIdsChange('description')}
                   initialMentions={mentionCandidates}
                   rows={5}
                   placeholder="Describe this location... (type @ to mention entities)"
                 />
+                {formData.description && onNavigate && (
+                  <LinkedTextWell className="mt-2" text={formData.description} onNavigate={onNavigate} />
+                )}
               </div>
-              {formData.description && onNavigate && (
-                  <p className="text-sm text-slate-300 leading-relaxed mt-1 px-1">
-                      <LinkedText text={formData.description} onNavigate={onNavigate} />
-                  </p>
-              )}
 
               <div>
                 <div className="flex justify-between items-center mb-1.5">
                   <div className="flex items-center">
-                    <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider">Secrets &amp; Hidden Details</label>
-                    <RegenerateButton fieldName="secrets" currentValue={formData.secrets} entityType="Location" entityContext={locationEntityContext} onRegenerate={handleFieldRegenerate('secrets')} isMockMode={isMockMode} campaignContext={campaignContext} />
+                    <label className={fieldLabelClasses}>Secrets &amp; Hidden Details</label>
+                    <RegenerateButton entityId={location.id} fieldName="secrets" currentValue={formData.secrets} entityType="Location" entityContext={locationEntityContext} onRegenerate={handleFieldRegenerate('secrets')} isMockMode={isMockMode} campaignContext={campaignContext} />
                   </div>
                 </div>
                 <MentionInput
                   value={formData.secrets}
-                  onChange={handleMentionFieldChange('secrets')}
+                  onChange={(value) => draft.write('secrets', value)}
                   onMentionedIdsChange={handleMentionedIdsChange('secrets')}
                   initialMentions={mentionCandidates}
                   rows={3}
                   placeholder="Hidden details, secret passages, buried knowledge... (type @ to mention entities)"
                 />
+                {formData.secrets && onNavigate && (
+                  <LinkedTextWell className="mt-2" text={formData.secrets} onNavigate={onNavigate} />
+                )}
               </div>
-              {formData.secrets && onNavigate && (
-                  <p className="text-sm text-slate-300 leading-relaxed mt-1 px-1">
-                      <LinkedText text={formData.secrets} onNavigate={onNavigate} />
-                  </p>
-              )}
             </div>
           )}
 
@@ -626,65 +514,74 @@ export const LocationEditor: React.FC<LocationEditorProps> = ({ location, allLoc
             <div className="space-y-6">
               {/* Items & Loot */}
               <div>
-                <div className="flex justify-between items-center mb-1.5">
-                  <label className="block text-sm font-medium text-slate-400">Items & Loot</label>
+                <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
+                  <label className={fieldLabelClasses}>Items & Loot</label>
                   <Button size="sm" variant="ghost" onClick={handleAddLootItem}>
                     <Icons.Plus className="w-3 h-3 mr-1.5" /> Add Loot
                   </Button>
                 </div>
-                {poiGenerationError && (
-                  <p role="alert" className="text-xs text-red-400 mb-1.5">{poiGenerationError}</p>
-                )}
+                <DrawnPointStatus {...drawnPoint} />
                 <div className="space-y-2">
                   {(formData.loot || []).map(item => (
-                    <div key={item.id} className="flex items-center gap-2 bg-slate-950/50 p-2 rounded-md border border-slate-800/50">
-                      <Icons.Items className="w-4 h-4 text-slate-500 flex-shrink-0" />
+                    <div
+                      key={item.id}
+                      className="grid gap-2 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,13rem)_auto] sm:items-center"
+                    >
                       <input
                         type="text"
                         placeholder="Loot description (e.g., 200gp, Potion of Healing)"
                         value={item.description}
                         onChange={(e) => handleLootItemChange(item.id, 'description', e.target.value)}
                         onBlur={handleLootBlur}
-                        className="flex-grow bg-slate-800 border border-slate-700 rounded px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-amber-500"
+                        aria-label="Loot description"
+                        className={`${inputBaseClasses} w-full min-w-0 px-3 py-2 text-sm`}
                       />
                       <select
                         value={item.pointOfInterestId || 'none'}
                         onChange={(e) => handleLootItemChange(item.id, 'pointOfInterestId', e.target.value)}
                         onBlur={handleLootBlur}
-                        className="w-1/3 bg-slate-800 border border-slate-700 rounded px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-amber-500"
+                        aria-label="Where the loot is found"
+                        className={`${inputBaseClasses} w-full min-w-0 px-3 py-2 text-sm`}
                       >
                         <option value="none">-- General Location --</option>
                         {(formData.pointsOfInterest || []).map(poi => (
                           <option key={poi.id} value={poi.id}>{poi.name}</option>
                         ))}
                       </select>
-                      <Button
-                        variant="icon"
-                        onClick={() => handleGeneratePoi(item)}
-                        disabled={generatingPoiFor === item.id || !item.description}
-                        className="text-amber-400 hover:text-amber-300 group relative"
-                        aria-label="Generate Point of Interest from loot"
-                      >
-                        {generatingPoiFor === item.id ? <Icons.Sparkles className="w-4 h-4 animate-spin" /> : <Icons.Sparkles className="w-4 h-4" />}
-                        <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-48 bg-slate-900 text-slate-300 text-xs rounded-md p-2 border border-slate-700 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow-lg">
-                          Generate an interactive Point of Interest for this loot item.
-                        </span>
-                      </Button>
-                      <Button variant="icon" onClick={() => handleDeleteLootItem(item.id)} className="text-slate-500 hover:text-red-400" aria-label="Delete loot item">
-                        <Icons.Trash className="w-4 h-4" />
-                      </Button>
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="icon"
+                          onClick={() => void drawnPoint.draw(item)}
+                          disabled={drawnPoint.drawingFor !== null || !item.description}
+                          className="text-amber-300 hover:text-amber-200 group relative"
+                          aria-label="Generate Point of Interest from loot"
+                        >
+                          {drawnPoint.drawingFor === item.id ? <Icons.Sparkles className="w-4 h-4 animate-spin" /> : <Icons.Sparkles className="w-4 h-4" />}
+                          {/* Wraps (the Button is nowrap) and anchors to the button's right edge,
+                              so it never runs off the right side of the screen. */}
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute bottom-full right-0 z-20 mb-2 w-56 max-w-[90vw] whitespace-normal rounded-lg border border-white/10 bg-slate-900 p-2 text-left text-xs font-normal leading-snug text-slate-300 opacity-0 shadow-float transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                          >
+                            Generate an interactive Point of Interest for this loot item.
+                          </span>
+                        </Button>
+                        <Button variant="icon" onClick={() => handleDeleteLootItem(item.id)} className="text-slate-500 hover:text-red-300" aria-label="Delete loot item">
+                          <Icons.Trash className="w-4 h-4" />
+                        </Button>
+                      </div>
                     </div>
                   ))}
                   {(!formData.loot || formData.loot.length === 0) && (
-                    <p className="text-xs text-slate-500 italic px-2 py-1">No loot defined for this location.</p>
+                    <p className="text-sm text-slate-400 italic px-1 py-1">No loot defined for this location.</p>
                   )}
                 </div>
               </div>
 
               {/* Points of Interest */}
               <div>
-                <div className="flex justify-between items-center mb-1.5">
-                  <label className="block text-sm font-medium text-slate-400">Points of Interest</label>
+                <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
+                  <label className={fieldLabelClasses}>Points of Interest</label>
                   <Button size="sm" variant="ghost" onClick={handleAddPoi}>
                     <Icons.Plus className="w-3 h-3 mr-1.5" /> Add Point of Interest
                   </Button>
@@ -703,7 +600,7 @@ export const LocationEditor: React.FC<LocationEditorProps> = ({ location, allLoc
                       />
                   )}
                   {(!formData.pointsOfInterest || formData.pointsOfInterest.length === 0) && (
-                    <p className="text-xs text-slate-500 italic px-2 py-1">No points of interest defined for this location.</p>
+                    <p className="text-sm text-slate-400 italic px-1 py-1">No points of interest defined for this location.</p>
                   )}
                 </div>
               </div>
@@ -716,12 +613,12 @@ export const LocationEditor: React.FC<LocationEditorProps> = ({ location, allLoc
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* Parent Location */}
                 <div>
-                    <label className="block text-sm font-medium text-slate-400 mb-1.5">Parent Location</label>
+                    <label className={`${fieldLabelClasses} mb-1.5`}>Parent Location</label>
                     <select
                       name="parentLocationId"
                       value={formData.parentLocationId || "none"}
                       onChange={handleParentChange}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all"
+                      className={`${inputBaseClasses} w-full px-3 py-2`}
                     >
                         <option value="none">-- None --</option>
                         {possibleParents.map(loc => (<option key={loc.id} value={loc.id}>{loc.name}</option>))}
@@ -740,12 +637,12 @@ export const LocationEditor: React.FC<LocationEditorProps> = ({ location, allLoc
 
                 {/* Controlling Faction */}
                 <div>
-                    <label className="block text-sm font-medium text-slate-400 mb-1.5">Controlling Faction</label>
+                    <label className={`${fieldLabelClasses} mb-1.5`}>Controlling Faction</label>
                     <select
                       name="controllingFactionId"
                       value={formData.controllingFactionId || "none"}
                       onChange={handleFactionChange}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all"
+                      className={`${inputBaseClasses} w-full px-3 py-2`}
                     >
                         <option value="none">-- None --</option>
                         {allFactions.map(f => (<option key={f.id} value={f.id}>{f.name}</option>))}
@@ -764,7 +661,7 @@ export const LocationEditor: React.FC<LocationEditorProps> = ({ location, allLoc
 
                 {/* Sub-Locations */}
                 <div>
-                     <label className="block text-sm font-medium text-slate-400 mb-1.5">Sub-Locations</label>
+                     <label className={`${fieldLabelClasses} mb-1.5`}>Sub-Locations</label>
                      {subLocations.length > 0 ? (
                         <ul className="space-y-1 mt-2">
                             {subLocations.map(loc => (
@@ -781,18 +678,18 @@ export const LocationEditor: React.FC<LocationEditorProps> = ({ location, allLoc
                                 </li>
                             ))}
                         </ul>
-                     ) : (<p className="text-sm text-slate-500 italic mt-2">No sub-locations assigned.</p>)}
+                     ) : (<p className="text-sm text-slate-400 italic mt-2">No sub-locations assigned.</p>)}
                 </div>
 
                 {/* Connected From */}
                 <div>
-                     <label className="block text-sm font-medium text-slate-400 mb-1.5">Connected From</label>
+                     <label className={`${fieldLabelClasses} mb-1.5`}>Connected From</label>
                      {inboundConnections.length > 0 ? (
                         <div className="space-y-1 text-sm text-slate-300 mt-2">
                             {inboundConnections.map(loc => {
                                 const conn = loc.connections?.find(c => c.targetLocationId === location.id);
                                 return conn ? (
-                                    <div key={loc.id} className="flex items-center gap-2">
+                                    <div key={loc.id} className="flex flex-wrap items-center gap-2">
                                         {onNavigate ? (
                                             <EntityLink
                                                 entityType="location"
@@ -801,60 +698,66 @@ export const LocationEditor: React.FC<LocationEditorProps> = ({ location, allLoc
                                                 onNavigate={onNavigate}
                                             />
                                         ) : <span className="font-semibold">{loc.name}</span>}
-                                        {conn.description && <span className="text-xs bg-slate-700 text-slate-300 rounded-full px-2 py-0.5">{conn.description}</span>}
+                                        {conn.description && <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs text-slate-300">{conn.description}</span>}
                                     </div>
                                 ) : null;
                             })}
                         </div>
-                     ) : (<p className="text-sm text-slate-500 italic mt-2">No other locations connect to this one.</p>)}
+                     ) : (<p className="text-sm text-slate-400 italic mt-2">No other locations connect to this one.</p>)}
                 </div>
               </div>
 
               {/* Outbound Connections */}
               <div>
-                  <div className="flex justify-between items-center mb-1.5">
-                      <label className="block text-sm font-medium text-slate-400">Connections & Relationships</label>
+                  <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
+                      <label className={fieldLabelClasses}>Connections & Relationships</label>
                       <Button size="sm" variant="ghost" onClick={handleAddConnection}>
                         <Icons.Plus className="w-3 h-3 mr-1.5" /> Add Connection
                       </Button>
                   </div>
                   <div className="space-y-2">
                       {(formData.connections || []).map((conn) => (
-                          <div key={conn.id} className="flex items-center gap-2 bg-slate-950/50 p-2 rounded-md border border-slate-800/50">
-                              <Icons.Link className="w-4 h-4 text-slate-500 flex-shrink-0" />
-                              <input
-                                type="text"
-                                placeholder="Description of connection"
-                                value={conn.description}
-                                onChange={(e) => handleConnectionChange(conn.id, 'description', e.target.value)}
-                                onBlur={handleConnectionsBlur}
-                                className="w-1/2 bg-slate-800 border border-slate-700 rounded px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-amber-500"
-                              />
-                              <span className="text-slate-500">→</span>
-                              <select
-                                value={conn.targetLocationId}
-                                onChange={(e) => handleConnectionChange(conn.id, 'targetLocationId', e.target.value)}
-                                onBlur={handleConnectionsBlur}
-                                className="flex-grow bg-slate-800 border border-slate-700 rounded px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-amber-500"
-                              >
-                                  <option value="">-- Select Target --</option>
-                                  {possibleConnectionTargets.map(loc => (<option key={loc.id} value={loc.id}>{loc.name}</option>))}
-                              </select>
-                              <Button variant="icon" onClick={() => handleDeleteConnection(conn.id)} className="text-slate-500 hover:text-red-400" aria-label="Delete connection">
+                          <div key={conn.id} className="flex items-start gap-2 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3">
+                              <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-center">
+                                  <input
+                                    type="text"
+                                    placeholder="Description of connection"
+                                    value={conn.description}
+                                    onChange={(e) => handleConnectionChange(conn.id, 'description', e.target.value)}
+                                    onBlur={handleConnectionsBlur}
+                                    aria-label="Description of connection"
+                                    className={`${inputBaseClasses} w-full min-w-0 px-3 py-2 text-sm`}
+                                  />
+                                  <Icons.ArrowRight className="hidden h-4 w-4 text-slate-500 sm:block" aria-hidden="true" />
+                                  <select
+                                    value={conn.targetLocationId}
+                                    onChange={(e) => handleConnectionChange(conn.id, 'targetLocationId', e.target.value)}
+                                    onBlur={handleConnectionsBlur}
+                                    aria-label="Connected location"
+                                    className={`${inputBaseClasses} w-full min-w-0 px-3 py-2 text-sm`}
+                                  >
+                                      <option value="">-- Select Target --</option>
+                                      {possibleConnectionTargets.map(loc => (<option key={loc.id} value={loc.id}>{loc.name}</option>))}
+                                  </select>
+                              </div>
+                              <Button variant="icon" onClick={() => handleDeleteConnection(conn.id)} className="text-slate-500 hover:text-red-300" aria-label="Delete connection">
                                 <Icons.Trash className="w-4 h-4" />
                               </Button>
                           </div>
                       ))}
                       {(!formData.connections || formData.connections.length === 0) && (
-                        <p className="text-xs text-slate-500 italic px-2 py-1">No connections defined for this location.</p>
+                        <p className="text-sm text-slate-400 italic px-1 py-1">No connections defined for this location.</p>
                       )}
                   </div>
               </div>
 
-              {/* Backlinks Panel */}
-              <BacklinksPanel entityId={location.id} entityType="location" onNavigate={onNavigate} />
+              {/* Backlinks Panel — nothing can reference an unsaved draft yet */}
+              {!isDraftPreview && <BacklinksPanel entityId={location.id} entityType="location" onNavigate={onNavigate} />}
             </div>
           )}
+
+          {/* Battlefield Tab: a place's zones and lair */}
+          {activeTab === 'battlefield' && <BattlefieldPanel draft={draft} npcs={campaign?.npcs ?? []} />}
 
           {/* History Tab */}
           {activeTab === 'history' && (
@@ -864,10 +767,7 @@ export const LocationEditor: React.FC<LocationEditorProps> = ({ location, allLoc
                     subjectId={location.id}
                     subjectType="location"
                     campaign={campaign}
-                    onUpdateEntity={(type, id, changes) => {
-                        if (type === 'npc') campaignService.updateNpc(id, changes);
-                        if (type === 'location') campaignService.updateLocation(id, changes);
-                    }}
+                  onUpdateEntity={(_, id, { history }) => onUpdate(id, { history })}
                 />
               )}
             </div>
@@ -895,33 +795,38 @@ const PointOfInterestEditor: React.FC<PointOfInterestEditorProps> = ({ poi, onDe
     const [isExpanded, setIsExpanded] = useState(true);
 
     return (
-        <div className="bg-slate-950/50 border border-slate-800 rounded-lg">
-            <header className="flex items-center justify-between p-2 bg-slate-800/30 rounded-t-lg">
-                <button onClick={() => setIsExpanded(p => !p)} className="flex items-center gap-2 flex-grow text-left">
-                    <Icons.ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${isExpanded ? 'rotate-0' : '-rotate-90'}`} />
-                    <Icons.Puzzle className="w-4 h-4 text-amber-400" />
-                    <span className="font-semibold text-slate-200">{poi.name}</span>
+        <div className="rounded-xl border border-white/[0.07] bg-white/[0.025]">
+            <header className={`flex items-center justify-between gap-2 py-1.5 pl-2 pr-1.5 ${isExpanded ? 'border-b border-white/[0.06]' : ''}`}>
+                <button
+                    type="button"
+                    onClick={() => setIsExpanded(p => !p)}
+                    aria-expanded={isExpanded}
+                    className="flex min-w-0 flex-grow items-center gap-2 rounded-lg px-1 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                >
+                    <Icons.ChevronDown className={`w-4 h-4 flex-shrink-0 text-slate-400 transition-transform ${isExpanded ? 'rotate-0' : '-rotate-90'}`} />
+                    <Icons.Puzzle className="w-4 h-4 flex-shrink-0 text-amber-300/90" />
+                    <span className="min-w-0 break-words font-serif text-[15px] font-semibold text-slate-100">{poi.name}</span>
                 </button>
-                <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-400">DC {poi.passivePerceptionDC}</span>
-                    <Button variant="icon" onClick={() => onDelete(poi.id)} className="text-slate-500 hover:text-red-400" aria-label={`Delete ${poi.name}`}><Icons.Trash className="w-4 h-4" /></Button>
+                <div className="flex flex-shrink-0 items-center gap-1">
+                    <span className="whitespace-nowrap text-xs tabular-nums text-slate-400">DC {poi.passivePerceptionDC}</span>
+                    <Button variant="icon" onClick={() => onDelete(poi.id)} className="text-slate-500 hover:text-red-300" aria-label={`Delete ${poi.name}`}><Icons.Trash className="w-4 h-4" /></Button>
                 </div>
             </header>
             {isExpanded && (
                 <div className="p-3 space-y-4">
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <div className="md:col-span-2">
-                            <label className="block text-xs font-medium text-slate-400 mb-1">Name</label>
-                            <input type="text" value={poi.name} onChange={e => onChange(poi.id, 'name', e.target.value)} onBlur={onBlur} className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-amber-500" />
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="min-w-0 sm:col-span-2">
+                            <label className={`${fieldLabelClasses} mb-1.5`}>Name</label>
+                            <input type="text" value={poi.name} onChange={e => onChange(poi.id, 'name', e.target.value)} onBlur={onBlur} className={`${inputBaseClasses} w-full px-3 py-2 text-sm`} />
                         </div>
-                        <div>
-                            <label className="block text-xs font-medium text-slate-400 mb-1">Passive Perception</label>
-                            <input type="number" value={poi.passivePerceptionDC} onChange={e => onChange(poi.id, 'passivePerceptionDC', parseInt(e.target.value) || 10)} onBlur={onBlur} className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-amber-500" />
+                        <div className="min-w-0">
+                            <label className={`${fieldLabelClasses} mb-1.5`}>Passive Perception</label>
+                            <input type="number" value={poi.passivePerceptionDC} onChange={e => onChange(poi.id, 'passivePerceptionDC', parseInt(e.target.value) || 10)} onBlur={onBlur} className={`${inputBaseClasses} w-full px-3 py-2 text-sm tabular-nums`} />
                         </div>
                     </div>
                     <div>
-                        <label className="block text-xs font-medium text-slate-400 mb-1">Description (Read-Aloud)</label>
-                        <textarea value={poi.description} onChange={e => onChange(poi.id, 'description', e.target.value)} onBlur={onBlur} rows={3} placeholder="What players notice if they meet the passive perception DC." className={`w-full px-2 py-1 text-sm resize-y ${textareaBaseClasses}`} />
+                        <label className={`${fieldLabelClasses} mb-1.5`}>Description (Read-Aloud)</label>
+                        <textarea value={poi.description} onChange={e => onChange(poi.id, 'description', e.target.value)} onBlur={onBlur} rows={3} placeholder="What players notice if they meet the passive perception DC." className={`w-full px-3 py-2 font-serif text-[15px] leading-relaxed resize-y ${textareaBaseClasses}`} />
                     </div>
 
                     <PoiSubSection
@@ -965,23 +870,25 @@ interface PoiSubSectionProps {
     emptyText: string;
 }
 
+// Inside a POI card (itself inside the editor panel), so the entries are
+// separated by hairlines rather than boxed a third level deep.
 const PoiSubSection: React.FC<PoiSubSectionProps> = ({ title, items, onAdd, onDelete, onChange, onBlur, descriptionPlaceholder, outcomePlaceholder, emptyText }) => (
     <div>
-        <div className="flex justify-between items-center mb-1">
-            <label className="block text-xs font-medium text-slate-400">{title}</label>
+        <div className="flex flex-wrap justify-between items-center gap-2 mb-1.5">
+            <label className={fieldLabelClasses}>{title}</label>
             <Button size="sm" variant="ghost" onClick={onAdd}><Icons.Plus className="w-3 h-3 mr-1" /> Add</Button>
         </div>
-        <div className="space-y-2">
+        <div className="divide-y divide-white/[0.06]">
             {items.map(item => (
-                <div key={item.id} className="bg-slate-900/50 p-2 rounded-md border border-slate-700/50 space-y-1.5">
+                <div key={item.id} className="space-y-1.5 py-2 first:pt-0 last:pb-0">
                     <div className="flex items-start gap-2">
-                        <textarea value={item.description} onChange={e => onChange(item.id, 'description', e.target.value)} onBlur={onBlur} rows={2} placeholder={descriptionPlaceholder} className={`w-full px-2 py-1 text-sm resize-y ${textareaBaseClasses}`} />
-                        <Button variant="icon" onClick={() => onDelete(item.id)} className="text-slate-500 hover:text-red-400 mt-1" aria-label="Delete item"><Icons.Trash className="w-3.5 h-3.5" /></Button>
+                        <textarea value={item.description} onChange={e => onChange(item.id, 'description', e.target.value)} onBlur={onBlur} rows={2} placeholder={descriptionPlaceholder} className={`w-full px-3 py-2 text-sm resize-y ${textareaBaseClasses}`} />
+                        <Button variant="icon" onClick={() => onDelete(item.id)} className="text-slate-500 hover:text-red-300 mt-1" aria-label="Delete item"><Icons.Trash className="w-3.5 h-3.5" /></Button>
                     </div>
-                    <textarea value={item.outcome} onChange={e => onChange(item.id, 'outcome', e.target.value)} onBlur={onBlur} rows={2} placeholder={outcomePlaceholder} className={`w-full px-2 py-1 text-sm resize-y ${textareaBaseClasses}`} />
+                    <textarea value={item.outcome} onChange={e => onChange(item.id, 'outcome', e.target.value)} onBlur={onBlur} rows={2} placeholder={outcomePlaceholder} className={`w-full px-3 py-2 text-sm resize-y ${textareaBaseClasses}`} />
                 </div>
             ))}
-            {items.length === 0 && <p className="text-xs text-slate-600 italic px-2 py-1">{emptyText}</p>}
+            {items.length === 0 && <p className="text-sm text-slate-400 italic px-1 py-1">{emptyText}</p>}
         </div>
     </div>
 );

@@ -6,11 +6,14 @@ import { EntityChatGenerator } from '../generators/EntityChatGenerator';
 import { ItemEditor } from '../editors/ItemEditor';
 import { Icons } from '../common/Icons';
 import { EntityCreationPanel } from '../common/EntityCreationPanel';
+import { DashboardCreateShortcut } from '../common/DashboardCreationWorkspace';
+import { DashboardFrame } from './DashboardFrame';
 import { createDefaultItem } from '../../utils/entityUtils';
 import { useEntitySearch } from '../../hooks/useEntitySearch';
 import { useRovingTabIndex, type RovingProps } from '../../hooks/useRovingTabIndex';
 import { useIncrementalList } from '../../hooks/useIncrementalList';
 import { IncrementalListFooter } from '../common/IncrementalListFooter';
+import { inputBaseClasses } from '../common/Textarea';
 
 const ITEM_PROMPT_CHIPS = [
   'A cursed weapon',
@@ -41,11 +44,11 @@ const ItemCard = React.memo(function ItemCard({ item, index, onSelectItem, getRo
   return (
     <button
       onClick={() => onSelectItem(item.id)}
-      className="card-parchment p-4 rounded-lg border border-slate-800 border-l-4 border-l-sky-500 text-left hover:border-slate-700 hover:border-l-sky-400 transition-all space-y-2"
+      className="card-parchment p-4 rounded-xl border border-white/[0.07] border-l-2 border-l-sky-400/80 text-left shadow-card hover:-translate-y-0.5 hover:border-white/[0.12] hover:border-l-sky-300 transition-all space-y-2"
       {...getRovingProps(index)}
     >
       <div className="flex items-start justify-between gap-2">
-        <h3 className="font-semibold text-sky-400 leading-tight">{item.name}</h3>
+        <h3 className="font-serif text-[17px] font-semibold text-sky-200 leading-snug">{item.name}</h3>
         <span className={`flex-shrink-0 text-[10px] border rounded-full px-2 py-0.5 capitalize ${rarityStyle}`}>
           {item.rarity}
         </span>
@@ -86,87 +89,96 @@ export const ItemDashboard: React.FC<ItemDashboardProps> = ({ items, onItemCreat
   };
 
   return (
-    <div className="p-6 md:p-8 h-full overflow-y-auto custom-scrollbar space-y-8 animate-fade-in">
-      {/* Creation Area */}
-      <EntityCreationPanel
-        entityLabel="Item"
-        chatPanel={
-          <EntityChatGenerator
-            entityType="item"
-            isMockMode={isMockMode}
-            campaignContext={campaignContext}
-            onEntityCreated={handleItemCreated}
-            initialData={createDefaultItem()}
-            promptChips={ITEM_PROMPT_CHIPS}
-            renderPreview={(data, onUpdate) => (
-              <ItemEditor
-                item={{ ...data, id: 'preview' }}
-                onUpdate={(_, updates) => onUpdate(updates)}
-                onDelete={() => {}}
-                isMockMode={isMockMode}
+    <DashboardFrame
+      eyebrow="World"
+      icon="Items"
+      title="Items"
+      description="Relics, rewards and curiosities worth fighting over."
+      createLabel="Create an item"
+      list={
+        <div>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <h2 className="text-2xl font-semibold font-serif text-slate-100">Existing Items ({items.length})</h2>
+            <div className="relative max-w-xs w-full sm:w-auto">
+              <Icons.Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+                placeholder="Search items..."
+                aria-label="Search items"
+                className={`${inputBaseClasses} w-full pl-9 pr-3 py-2 text-sm`}
               />
-            )}
-          />
-        }
-        formPanel={
-          <ItemGenerator
-            onItemCreated={onItemCreated}
-            isMockMode={isMockMode}
-            isOfficialSetting={isOfficialSetting}
-            campaignContext={campaignContext}
-          />
-        }
-      />
-
-      {/* Entity List */}
-      <div>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-          <h2 className="text-2xl font-bold font-serif text-slate-200">Existing Items ({items.length})</h2>
-          <div className="relative max-w-xs w-full sm:w-auto">
-            <Icons.Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-              placeholder="Search items..."
-              className="w-full bg-slate-800 border border-slate-700 rounded-md pl-9 pr-3 py-2 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-amber-500 focus:border-amber-500"
-            />
+            </div>
           </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {incremental.visibleItems.map((item, index) => (
+              <ItemCard
+                key={item.id}
+                item={item}
+                index={index}
+                onSelectItem={onSelectItem}
+                getRovingProps={getRovingProps}
+              />
+            ))}
+            {filteredItems.length === 0 && items.length > 0 && (
+              <div className="md:col-span-2 xl:col-span-3 text-center py-10">
+                <Icons.Search className="w-10 h-10 mx-auto mb-3 text-slate-700" />
+                <p className="text-slate-400">No items match "{searchTerm}"</p>
+              </div>
+            )}
+            {items.length === 0 && (
+              <div className="md:col-span-2 xl:col-span-3 text-center py-16">
+                <Icons.Items className="w-16 h-16 mx-auto mb-4 text-slate-700" />
+                <p className="text-lg font-serif text-slate-300 mb-2">No items yet</p>
+                <p className="text-sm text-slate-400">Create a useful tool, treasured relic, or dangerous artifact.</p>
+                <DashboardCreateShortcut label="Create your first item" />
+              </div>
+            )}
+          </div>
+          <IncrementalListFooter
+            hasMore={incremental.hasMore}
+            remaining={incremental.remaining}
+            visibleCount={incremental.visibleCount}
+            totalCount={incremental.totalCount}
+            showMore={incremental.showMore}
+            sentinelRef={incremental.sentinelRef}
+            noun="items"
+          />
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {incremental.visibleItems.map((item, index) => (
-            <ItemCard
-              key={item.id}
-              item={item}
-              index={index}
-              onSelectItem={onSelectItem}
-              getRovingProps={getRovingProps}
+      }
+      create={
+        <EntityCreationPanel
+          entityLabel="Item"
+          chatPanel={
+            <EntityChatGenerator
+              entityType="item"
+              isMockMode={isMockMode}
+              campaignContext={campaignContext}
+              onEntityCreated={handleItemCreated}
+              initialData={createDefaultItem()}
+              promptChips={ITEM_PROMPT_CHIPS}
+              renderPreview={(data, onUpdate) => (
+                <ItemEditor
+                  item={{ ...data, id: 'preview' }}
+                  isPreview
+                  onUpdate={(_, updates) => onUpdate(updates)}
+                  onDelete={() => {}}
+                  isMockMode={isMockMode}
+                />
+              )}
             />
-          ))}
-          {filteredItems.length === 0 && items.length > 0 && (
-            <div className="md:col-span-2 xl:col-span-3 text-center py-10">
-              <Icons.Search className="w-10 h-10 mx-auto mb-3 text-slate-700" />
-              <p className="text-slate-400">No items match "{searchTerm}"</p>
-            </div>
-          )}
-          {items.length === 0 && (
-            <div className="md:col-span-2 xl:col-span-3 text-center py-16">
-              <Icons.Items className="w-16 h-16 mx-auto mb-4 text-slate-700" />
-              <p className="text-lg font-serif text-slate-400 mb-2">Every hero needs the right tools for the quest</p>
-              <p className="text-sm text-slate-600">Use the generator to forge magical artifacts, cursed relics, and mundane gear.</p>
-            </div>
-          )}
-        </div>
-        <IncrementalListFooter
-          hasMore={incremental.hasMore}
-          remaining={incremental.remaining}
-          visibleCount={incremental.visibleCount}
-          totalCount={incremental.totalCount}
-          showMore={incremental.showMore}
-          sentinelRef={incremental.sentinelRef}
-          noun="items"
+          }
+          formPanel={
+            <ItemGenerator
+              onItemCreated={onItemCreated}
+              isMockMode={isMockMode}
+              isOfficialSetting={isOfficialSetting}
+              campaignContext={campaignContext}
+            />
+          }
         />
-      </div>
-    </div>
+      }
+    />
   );
 };

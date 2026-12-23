@@ -23,6 +23,8 @@ import {
   createCampaign,
   enableMockMode,
   navigateToView,
+  openEntityCreator,
+  openQuickForm,
 } from './helpers';
 
 test.describe('Entity Generators', () => {
@@ -42,36 +44,37 @@ test.describe('Entity Generators', () => {
   // =========================================================================
 
   test.describe('Mode Toggle', () => {
-    test('NPC dashboard defaults to chat mode', async ({ page }) => {
+    test('opening NPC creation starts with an unsaved chat draft', async ({ page }) => {
       await navigateToView(page, 'NPCs');
+      await openEntityCreator(page);
 
-      // "Create via Chat" heading indicates chat mode is active
+      // The "Chat draft" heading says chat is the active mode
       await expect(
-        page.locator('main').getByText(/create via chat/i).first()
+        page.locator('main').getByText(/^Chat draft$/i).first()
       ).toBeVisible({ timeout: 5000 });
 
-      // "Switch to form" button should be visible
+      // The way to the form is offered
       await expect(
-        page.getByRole('button', { name: /switch to form/i })
+        page.getByRole('button', { name: /use quick generation/i })
       ).toBeVisible({ timeout: 3000 });
     });
 
     test('switching to form mode shows generator fields', async ({ page }) => {
       await navigateToView(page, 'NPCs');
 
-      await page.getByRole('button', { name: /switch to form/i }).click();
+      await openQuickForm(page);
 
       // Form mode heading: "NPC Generator"
       await expect(
-        page.locator('main').getByText(/npc generator/i).first()
+        page.locator('main').getByText(/^Quick generation$/i).first()
       ).toBeVisible({ timeout: 3000 });
 
       // The textarea prompt should be visible
-      await expect(page.locator('textarea').first()).toBeVisible({ timeout: 3000 });
+      await expect(page.locator('[data-creation-active-panel="true"] textarea').first()).toBeVisible({ timeout: 3000 });
 
       // "Switch to chat" button should now be visible (to switch back)
       await expect(
-        page.getByRole('button', { name: /switch to chat/i })
+        page.getByRole('button', { name: /use chat draft/i })
       ).toBeVisible({ timeout: 3000 });
     });
 
@@ -79,13 +82,13 @@ test.describe('Entity Generators', () => {
       await navigateToView(page, 'NPCs');
 
       // Switch to form, then back
-      await page.getByRole('button', { name: /switch to form/i }).click();
-      await expect(page.getByRole('button', { name: /switch to chat/i })).toBeVisible({ timeout: 3000 });
+      await openQuickForm(page);
+      await expect(page.getByRole('button', { name: /use chat draft/i })).toBeVisible({ timeout: 3000 });
 
-      await page.getByRole('button', { name: /switch to chat/i }).click();
+      await page.getByRole('button', { name: /use chat draft/i }).click();
 
       await expect(
-        page.locator('main').getByText(/create via chat/i).first()
+        page.locator('main').getByText(/^Chat draft$/i).first()
       ).toBeVisible({ timeout: 3000 });
     });
   });
@@ -97,6 +100,7 @@ test.describe('Entity Generators', () => {
   test.describe('Prompt Chips', () => {
     test('NPC prompt chips are clickable in chat mode', async ({ page }) => {
       await navigateToView(page, 'NPCs');
+      await openEntityCreator(page);
 
       // In chat mode, the EntityChatGenerator shows prompt chips
       // NPC chips include: "A mysterious tavern keeper", etc.
@@ -113,6 +117,7 @@ test.describe('Entity Generators', () => {
 
     test('Item prompt chips are visible in chat mode', async ({ page }) => {
       await navigateToView(page, 'Items');
+      await openEntityCreator(page);
 
       // Item chat mode prompt chips include: "A cursed weapon", "A healing potion", etc.
       const chipBtn = page.getByRole('button', { name: /cursed weapon|healing potion|mysterious map|legendary artifact/i }).first();
@@ -127,7 +132,7 @@ test.describe('Entity Generators', () => {
   test.describe('NPC Generator', () => {
     test('NPC form generator has prompt chips', async ({ page }) => {
       await navigateToView(page, 'NPCs');
-      await page.getByRole('button', { name: /switch to form/i }).click();
+      await openQuickForm(page);
 
       // Prompt chips in form mode
       const chipBtn = page.getByRole('button', { name: /mysterious tavern keeper|corrupt noble|battle-scarred|wizard.*apprentice/i }).first();
@@ -136,7 +141,7 @@ test.describe('Entity Generators', () => {
 
     test('NPC form generator shows generate button', async ({ page }) => {
       await navigateToView(page, 'NPCs');
-      await page.getByRole('button', { name: /switch to form/i }).click();
+      await openQuickForm(page);
 
       // The generate button
       await expect(
@@ -146,9 +151,9 @@ test.describe('Entity Generators', () => {
 
     test('clicking a prompt chip fills the textarea', async ({ page }) => {
       await navigateToView(page, 'NPCs');
-      await page.getByRole('button', { name: /switch to form/i }).click();
+      await openQuickForm(page);
 
-      const textarea = page.locator('textarea').first();
+      const textarea = page.locator('[data-creation-active-panel="true"] textarea').first();
       await expect(textarea).toBeVisible({ timeout: 3000 });
       await expect(textarea).toHaveValue('');
 
@@ -169,11 +174,11 @@ test.describe('Entity Generators', () => {
   test.describe('Item Generator', () => {
     test('Item form generator has rarity and type selects', async ({ page }) => {
       await navigateToView(page, 'Items');
-      await page.getByRole('button', { name: /switch to form/i }).click();
+      await openQuickForm(page);
 
       // The ItemGenerator in form mode shows rarity and type dropdowns
       // They are rendered as <select> elements
-      const raritySelect = page.locator('select').first();
+      const raritySelect = page.locator('[data-creation-active-panel="true"] select').first();
       await expect(raritySelect).toBeVisible({ timeout: 5000 });
 
       // Generate button
@@ -184,10 +189,10 @@ test.describe('Entity Generators', () => {
 
     test('Item form rarity can be selected before generating', async ({ page }) => {
       await navigateToView(page, 'Items');
-      await page.getByRole('button', { name: /switch to form/i }).click();
+      await openQuickForm(page);
 
       // Find the rarity dropdown — it contains options like Common, Rare, Legendary
-      const selects = page.locator('select');
+      const selects = page.locator('[data-creation-active-panel="true"] select');
       const count = await selects.count();
 
       // There should be at least one select (rarity)
@@ -205,7 +210,7 @@ test.describe('Entity Generators', () => {
   test.describe('Article Generator', () => {
     test('Article form generator shows generate button', async ({ page }) => {
       await navigateToView(page, 'Lorebook');
-      await page.getByRole('button', { name: /switch to form/i }).click();
+      await openQuickForm(page);
 
       // The ArticleGenerator should show a generate button
       await expect(
@@ -215,7 +220,7 @@ test.describe('Entity Generators', () => {
 
     test('Article form prompt chips are visible', async ({ page }) => {
       await navigateToView(page, 'Lorebook');
-      await page.getByRole('button', { name: /switch to form/i }).click();
+      await openQuickForm(page);
 
       // Article prompt chips: "The history of the ancient empire", etc.
       const chipBtn = page.getByRole('button', { name: /ancient empire|customs.*traditions|dark forest|magical artifact/i }).first();
@@ -230,7 +235,7 @@ test.describe('Entity Generators', () => {
   test.describe('Adventure Generator', () => {
     test('Adventure form generator shows generate button', async ({ page }) => {
       await navigateToView(page, 'Adventures');
-      await page.getByRole('button', { name: /switch to form/i }).click();
+      await openQuickForm(page);
 
       await expect(
         page.getByRole('button', { name: /generate adventure/i })
@@ -245,7 +250,7 @@ test.describe('Entity Generators', () => {
   test.describe('Location Generator', () => {
     test('Location form generator shows generate button', async ({ page }) => {
       await navigateToView(page, 'Locations');
-      await page.getByRole('button', { name: /switch to form/i }).click();
+      await openQuickForm(page);
 
       await expect(
         page.getByRole('button', { name: /generate location/i })
@@ -260,7 +265,7 @@ test.describe('Entity Generators', () => {
   test.describe('Faction Generator', () => {
     test('Faction form generator shows generate button', async ({ page }) => {
       await navigateToView(page, 'Factions');
-      await page.getByRole('button', { name: /switch to form/i }).click();
+      await openQuickForm(page);
 
       await expect(
         page.getByRole('button', { name: /generate faction/i })
@@ -275,10 +280,11 @@ test.describe('Entity Generators', () => {
   test.describe('EntityChatGenerator', () => {
     test('chat mode allows sending a message and receiving a response', async ({ page }) => {
       await navigateToView(page, 'NPCs');
+      await openEntityCreator(page);
 
-      // Should be in chat mode by default — "Create via Chat"
+      // Creation starts on the chat draft
       await expect(
-        page.locator('main').getByText(/create via chat/i).first()
+        page.locator('main').getByText(/^Chat draft$/i).first()
       ).toBeVisible({ timeout: 5000 });
 
       // The chat input area — EntityChatGenerator uses an input or textarea

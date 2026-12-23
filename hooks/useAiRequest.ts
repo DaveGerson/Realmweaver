@@ -40,6 +40,10 @@ export interface UseAiRequestResult<T> {
  * - resolves a request that finished after it was aborted/superseded as
  *   `cancelled`, even if the underlying call ignored the signal — so a slow
  *   response can never land against a stale closure
+ * - `isLoading` is true only while a run is held: a run that ends with no
+ *   newer run in its place clears it, also when the run was aborted by the
+ *   clean-up of React's development double mount (StrictMode) and the
+ *   component mounted again
  */
 export function useAiRequest<T>(): UseAiRequestResult<T> {
   const [isLoading, setIsLoading] = useState(false);
@@ -88,10 +92,13 @@ export function useAiRequest<T>(): UseAiRequestResult<T> {
       setError(err);
       return { status: 'error', error: err };
     } finally {
-      if (controllerRef.current === controller) {
-        controllerRef.current = null;
-        if (mountedRef.current) setIsLoading(false);
-      }
+      if (controllerRef.current === controller) controllerRef.current = null;
+      // Loading ends when nothing newer has taken this run's place: it was the current run, or no run is
+      // held at all. The second case is the run a mount effect started before React's development double
+      // mount (StrictMode): the clean-up above aborted and forgot it, and the component is mounted again,
+      // so without this its loading flag would stay up for good. A newer run still holds the controller,
+      // and keeps the flag.
+      if (controllerRef.current === null && mountedRef.current) setIsLoading(false);
     }
   }, []);
 

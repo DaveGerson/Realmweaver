@@ -113,8 +113,8 @@ function collectOffstageNpcs(campaign: Campaign, liveSceneNpcIds: Set<string>): 
 /** Copy for why an unrevealed secret is dormant — distinct for each `deriveLoadedGuns` reason. */
 function formatLoadedGunReason(reason: 'planned' | 'recent'): string {
   return reason === 'planned'
-    ? 'Unrevealed — primed for an upcoming scene'
-    : 'Unrevealed since last session';
+    ? 'Not yet learned; tied to an upcoming scene'
+    : 'Not yet learned. Linked to last session.';
 }
 
 /** The unrevealed-secret bucket: P1's loaded guns, verbatim order. */

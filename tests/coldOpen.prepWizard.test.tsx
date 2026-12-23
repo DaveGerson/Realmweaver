@@ -58,11 +58,13 @@
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, cleanup, screen, fireEvent, within, act, waitFor } from '@testing-library/react';
+import { cleanup, screen, fireEvent, within, act, waitFor } from '@testing-library/react';
+import { renderWithConfirm as render } from './helpers/renderWithConfirm';
 import type { Campaign, SessionLog, SessionLogEntry, Beat } from '../types/index';
 import { composeStrongStartPrepNotes, STRONG_START_OPEN, STRONG_START_CLOSE } from './helpers/strongStartFormat';
 
 const h = vi.hoisted(() => ({
+  getActiveCampaign: vi.fn(),
   createSessionLog: vi.fn((_newLogData: Omit<SessionLog, 'id'>) => 'sess-new'),
   goLive: vi.fn(),
   generateColdOpen: vi.fn(async (_request: unknown, _isMockMode?: boolean) => 'DRAFTED COLD OPEN'),
@@ -70,7 +72,12 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('../services/campaignService', () => ({
-  campaignService: { createSessionLog: h.createSessionLog, goLive: h.goLive },
+  campaignService: {
+    inDocument: <T,>(_id: string, write: () => T) => write(),
+    getActiveCampaign: h.getActiveCampaign,
+    createSessionLog: h.createSessionLog,
+    goLive: h.goLive,
+  },
 }));
 
 vi.mock('../services/aiService', () => ({
@@ -79,6 +86,11 @@ vi.mock('../services/aiService', () => ({
 }));
 
 import { SessionPrepWizard } from '../components/dialogs/SessionPrepWizard';
+import { TEST_TIMEOUT } from './helpers/waits';
+
+// Each test renders the Session Prep wizard: at load ~20 one took 3.8 s of CI's default 5 s a test,
+// so the file's tests get a loaded machine's budget.
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -162,6 +174,7 @@ function deferred<T>() {
 
 function renderWizard(props: { isMockMode?: boolean; campaign?: Campaign } = {}) {
   const onComplete = vi.fn();
+  h.getActiveCampaign.mockReturnValue(props.campaign ?? campaign);
   render(
     <SessionPrepWizard
       campaign={props.campaign ?? campaign}
@@ -189,6 +202,7 @@ function openReview(props: { isMockMode?: boolean; campaign?: Campaign } = {}) {
 }
 
 beforeEach(() => {
+  h.getActiveCampaign.mockReturnValue(campaign);
   h.createSessionLog.mockClear();
   h.goLive.mockClear();
   h.generateColdOpen.mockClear();

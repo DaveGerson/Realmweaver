@@ -173,7 +173,7 @@ function hasValidToken(headers: Record<string, string | string[] | undefined>): 
  * is exported/used so a token that IS present must still be correct, and so
  * wiring the client header later requires no further server change.
  */
-function isLocalRequest(req: {
+export function isLocalRequest(req: {
   headers: Record<string, string | string[] | undefined>;
   socket?: { remoteAddress?: string };
 }): boolean {
@@ -645,12 +645,12 @@ function buildCliArgs(request: CliRequest): string[] {
  */
 const MAX_REQUEST_BODY = 4 * 1024 * 1024; // 4MB — well above any legitimate prompt
 
-function readBody(req: {
+export function readBody(req: {
   on: (event: string, cb: (data?: Buffer) => void) => void;
   destroy?: () => void;
   pause?: () => void;
   unpipe?: () => void;
-}): Promise<string> {
+}, maxBytes = MAX_REQUEST_BODY): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let totalBytes = 0;
@@ -659,7 +659,7 @@ function readBody(req: {
     req.on('data', (chunk: Buffer) => {
       if (settled) return;
       totalBytes += chunk.length;
-      if (totalBytes > MAX_REQUEST_BODY) {
+      if (totalBytes > maxBytes) {
         settled = true;
         // Stop the client from streaming more data we're going to discard,
         // WITHOUT destroying the socket yet. `IncomingMessage.destroy()`
@@ -674,7 +674,7 @@ function readBody(req: {
           req.pause();
         }
         req.unpipe?.();
-        const err = new Error('Request body too large (max 4MB)') as Error & { status?: number };
+        const err = new Error(`Request body too large (max ${Math.floor(maxBytes / (1024 * 1024))}MB)`) as Error & { status?: number };
         err.status = 413;
         reject(err);
         return;

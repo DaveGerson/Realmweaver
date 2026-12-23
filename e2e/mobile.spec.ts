@@ -114,11 +114,11 @@ test.describe('Mobile Experience', () => {
     test('session runner shows mobile tab bar', async ({ page }) => {
       // Create a session and go live
       await navigateToView(page, 'Session Timeline');
-      await expect(page.getByRole('heading', { name: /session manager/i })).toBeVisible({ timeout: 5000 });
+      await expect(page.getByRole('heading', { name: 'Session Timeline' })).toBeVisible({ timeout: 5000 });
 
       await page.getByRole('button', { name: /quick plan/i }).click();
 
-      const goLiveBtn = page.getByRole('button', { name: /go live/i });
+      const goLiveBtn = page.getByRole('button', { name: /run as human dm/i });
       await expect(goLiveBtn).toBeVisible({ timeout: 8000 });
       await goLiveBtn.click();
 
@@ -143,11 +143,11 @@ test.describe('Mobile Experience', () => {
 
     test('mobile tab switching works in session runner', async ({ page }) => {
       await navigateToView(page, 'Session Timeline');
-      await expect(page.getByRole('heading', { name: /session manager/i })).toBeVisible({ timeout: 5000 });
+      await expect(page.getByRole('heading', { name: 'Session Timeline' })).toBeVisible({ timeout: 5000 });
 
       await page.getByRole('button', { name: /quick plan/i }).click();
 
-      const goLiveBtn = page.getByRole('button', { name: /go live/i });
+      const goLiveBtn = page.getByRole('button', { name: /run as human dm/i });
       await expect(goLiveBtn).toBeVisible({ timeout: 8000 });
       await goLiveBtn.click();
 
@@ -178,7 +178,7 @@ test.describe('Mobile Experience', () => {
         await searchBtn.click();
 
         // The command palette should open with a search input
-        const paletteInput = page.getByPlaceholder(/search entities/i);
+        const paletteInput = page.getByRole('combobox', { name: 'Search this campaign' });
         await expect(paletteInput).toBeVisible({ timeout: 5000 });
 
         await page.screenshot({ path: 'e2e/screenshots/mobile-command-palette.png' });
@@ -190,7 +190,7 @@ test.describe('Mobile Experience', () => {
         // try keyboard shortcut instead
         await page.keyboard.press('Control+k');
 
-        const paletteInput = page.getByPlaceholder(/search entities/i);
+        const paletteInput = page.getByRole('combobox', { name: 'Search this campaign' });
         await expect(paletteInput).toBeVisible({ timeout: 3000 });
 
         await page.keyboard.press('Escape');
@@ -213,9 +213,9 @@ test.describe('Mobile Experience', () => {
         page.locator('main')
       ).toBeVisible({ timeout: 3000 });
 
-      // The creation panel should be visible
+      // The collection offers a way in to creation
       await expect(
-        page.locator('main').getByText(/create via chat|generator/i).first()
+        page.locator('main').getByRole('button', { name: 'Create an NPC', exact: true })
       ).toBeVisible({ timeout: 5000 });
     });
 

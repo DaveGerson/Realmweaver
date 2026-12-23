@@ -6,7 +6,8 @@ import { Button } from '@/components/common/Button';
 import { twMerge } from 'tailwind-merge';
 import { campaignService } from '@/services/campaignService';
 import { DiceRoller } from '@/components/tools/DiceRoller';
-import { SecretsTracker } from '@/components/tools/SecretsTracker';
+import { SecretsTracker, RECORD_REFUSED_TOAST } from '@/components/tools/SecretsTracker';
+import { useOptionalToast } from '@/hooks/useToast';
 import { QuickNpcGenerator } from './QuickNpcGenerator';
 import { sampleDormantMaterial } from '@/utils/dormantMaterial';
 import type { DormantPiece } from '@/utils/dormantMaterial';
@@ -30,7 +31,8 @@ interface QuickToolsPanelProps {
     mobileTab: 'scenes' | 'active' | 'tools';
     canShowCombatTracker: boolean;
     canShowSecretsTracker: boolean;
-    onOpenCoach: () => void;
+    canRecordDiscovery?: boolean;
+    onOpenCoach?: () => void;
     onOpenCombat: () => void;
     onCyclePlotStatus: (plotId: string) => void;
     onNavigate?: (entityType: string, entityId: string) => void;
@@ -48,7 +50,26 @@ interface QuickToolsPanelProps {
     onNpcCreated?: (npcId: string) => void;
     /** Ticks a plot's countdown clock by one; when absent, clocks render read-only. */
     onTickPlotClock?: (plotId: string) => void;
+    /**
+     * The plots the Active Plots list shows. The Session Runner passes the
+     * session's linked plots, or — for a session that linked none (a "Just
+     * start playing" session) — every plot still active in the campaign, the
+     * same threads Tonight's Table shows. Absent: the session's
+     * `relatedPlotIds`, as before.
+     */
+    activePlotIds?: string[];
+    /** True when `activePlotIds` is the campaign-wide fallback, not the session's own links. */
+    activePlotsFromCampaign?: boolean;
 }
+
+/** The rail's section headings: small letter-spaced caps, structural. */
+const RAIL_HEADING = 'flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400';
+
+/** A tool toggle that is open: lifted glass with a gold edge (never a filled block). */
+const TOOL_OPEN = 'border-amber-300/40 bg-white/[0.1]';
+
+/** Every tool in the column is the same quiet glass button. */
+const TOOL_BUTTON = 'w-full justify-start h-10 @min-[60rem]/runner:h-9';
 
 /**
  * P2 — the Callback Machine. Distinct from `onOpenCoach`'s DM Coach (which
@@ -66,37 +87,48 @@ type CallbackPhase =
           status: 'result';
           material: DormantPiece[];
           complication: string;
-          /** True once "Use It" has been pressed at least once — gates the reveal flip. */
+          /** The generated result remains attached to its originating document. */
+          documentId: string;
+          /** The session where Use It actually logged the complication. */
+          usedSessionId?: string;
+          /** True once "Use It" has been pressed at least once — gates "Party learned this". */
           usedPressed: boolean;
           /** Set only once `addAutoEvent` actually landed — a false return must not claim success. */
           usedMessage: string | null;
-          secretRevealed: boolean;
+          /** "Party learned this" was tapped for the spent lead: it reads "Recorded as learned". */
+          secretRecorded: boolean;
       };
 
 const plotStatusBadge = (status: PlotSessionStatus) => {
     switch (status) {
         case 'advanced':
             return (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-green-500/20 text-green-400 text-[10px] font-bold uppercase">
-                    <Icons.Advanced className="w-3 h-3" />
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-green-400/25 bg-green-500/10 text-green-300 text-[10px] font-semibold uppercase tracking-wider">
+                    <Icons.Advanced className="w-3 h-3" aria-hidden="true" />
                     Advanced
                 </span>
             );
         case 'stalled':
             return (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-500/20 text-red-400 text-[10px] font-bold uppercase">
-                    <Icons.Stalled className="w-3 h-3" />
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-red-400/25 bg-red-500/10 text-red-300 text-[10px] font-semibold uppercase tracking-wider">
+                    <Icons.Stalled className="w-3 h-3" aria-hidden="true" />
                     Stalled
                 </span>
             );
         default:
             return (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-700 text-slate-400 text-[10px] font-bold uppercase">
-                    <Icons.Unchanged className="w-3 h-3" />
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-white/10 bg-white/[0.04] text-slate-400 text-[10px] font-semibold uppercase tracking-wider">
+                    <Icons.Unchanged className="w-3 h-3" aria-hidden="true" />
                     Unchanged
                 </span>
             );
     }
+};
+
+const PLOT_STATUS_LABEL: Record<PlotSessionStatus, string> = {
+    advanced: 'advanced',
+    stalled: 'stalled',
+    unchanged: 'unchanged',
 };
 
 export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
@@ -110,6 +142,7 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
     mobileTab,
     canShowCombatTracker,
     canShowSecretsTracker,
+    canRecordDiscovery = true,
     onOpenCoach,
     onOpenCombat,
     onCyclePlotStatus,
@@ -117,11 +150,15 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
     presentNpcIds,
     onNpcCreated,
     onTickPlotClock,
+    activePlotIds,
+    activePlotsFromCampaign = false,
 }) => {
+    const plotIds = activePlotIds ?? sessionLog.relatedPlotIds ?? [];
     const [showDiceRoller, setShowDiceRoller] = useState(false);
     const [showSecrets, setShowSecrets] = useState(false);
     const [showQuickNpc, setShowQuickNpc] = useState(false);
     const [callback, setCallback] = useState<CallbackPhase>({ status: 'idle' });
+    const toast = useOptionalToast();
     // Synchronous in-flight latch: the state-based guard below reads a render
     // closure, so two presses landing before React commits would both pass it.
     const callbackInFlightRef = useRef(false);
@@ -130,7 +167,7 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
     // for why this is a hook plus two presentational pieces rather than one
     // component: the trigger button lives in the tool list below and the
     // result card renders separately, mirroring every other Quick Tools
-    // control (Dice Roller, Quick NPC, Secrets & Clues).
+    // control (Dice Roller, Quick NPC, Leads & Lore).
     const gmIntrusion = useGmIntrusion({
         campaign,
         isMockMode,
@@ -186,9 +223,10 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                 status: 'result',
                 material: sample,
                 complication,
+                documentId: campaign.id,
                 usedPressed: false,
                 usedMessage: null,
-                secretRevealed: false,
+                secretRecorded: false,
             });
         } catch (err) {
             setCallback({
@@ -202,51 +240,76 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
 
     const handleUseIt = () => {
         if (callback.status !== 'result' || callback.usedMessage) return;
-        const logged = campaignService.addAutoEvent('coach-used', `Complication: ${callback.complication}`);
-        // The reveal flip is gated on usedPressed, so only latch it when the
+        const usedSessionId = campaignService.inDocument(callback.documentId, () => {
+            const current = campaignService.getActiveCampaign();
+            const logs = current?.sessionLogs;
+            // addAutoEvent also reads these rows; refuse malformed history before that write.
+            if (!Array.isArray(logs) || logs.findIndex(log => log == null) !== -1) return undefined;
+            const session = logs.find(log => log?.id === current?.activeSessionId);
+            if (!session || (session.structuredNotes != null && !Array.isArray(session.structuredNotes))) return undefined;
+            return campaignService.addAutoEvent('coach-used', `Complication: ${callback.complication}`)
+                ? session.id : undefined;
+        });
+        const logged = !!usedSessionId;
+        if (!logged) toast?.addToast("Couldn't add this complication: its session log is unavailable or unreadable.", 'error');
+        // "Party learned this" is gated on usedPressed, so only latch it when the
         // entry actually landed — otherwise a DM whose session already ended
-        // would be offered a reveal against a session that never logged it.
-        setCallback({ ...callback, usedPressed: logged, usedMessage: logged ? 'Logged to the running log.' : null });
+        // would be offered to record a lead against a session that never logged it.
+        setCallback({ ...callback, usedSessionId, usedPressed: logged, usedMessage: logged ? 'Logged to the running log.' : null });
     };
 
-    const handleRevealSecret = () => {
-        if (callback.status !== 'result' || callback.secretRevealed) return;
+    // A refused recording keeps the result available to retry and never claims success.
+    const handleRecordSecret = () => {
+        if (!canRecordDiscovery || callback.status !== 'result' || callback.secretRecorded || !callback.usedSessionId) return;
         const secretPiece = callback.material.find(p => p.kind === 'secret');
         if (!secretPiece) return;
-        campaignService.recordPartyLearned(secretPiece.id, campaign.activeSessionId);
-        setCallback({ ...callback, secretRevealed: true });
+        const recorded = campaignService.inDocument(callback.documentId, () => {
+            // A deleted session must not turn this receipt into an outside-session record.
+            const current = campaignService.getActiveCampaign();
+            const logs = current?.sessionLogs;
+            if (!Array.isArray(logs) || logs.findIndex(log => log == null) !== -1
+                || !logs.some(log => log?.id === callback.usedSessionId)) return false;
+            return campaignService.recordPartyLearned(secretPiece.id, callback.usedSessionId);
+        });
+        if (!recorded) {
+            toast?.addToast(RECORD_REFUSED_TOAST, 'error');
+            return;
+        }
+        setCallback({ ...callback, secretRecorded: true });
     };
 
     const spentSecret = callback.status === 'result' ? callback.material.find(p => p.kind === 'secret') : undefined;
 
     return (
         <div className={twMerge(
-            "flex-shrink-0 bg-slate-900 border-l border-slate-800 flex flex-col overflow-y-auto",
-            "w-full md:w-64",
-            mobileTab === 'tools' ? "flex md:flex" : "hidden md:flex"
+            "flex-shrink-0 bg-slate-950/40 border-l border-white/[0.06] flex flex-col overflow-y-auto custom-scrollbar",
+            "w-full @min-[60rem]/runner:w-64",
+            mobileTab === 'tools' ? "flex @min-[60rem]/runner:flex" : "hidden @min-[60rem]/runner:flex"
         )}>
-            <div className="p-3 border-b border-slate-800">
-                <h2 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Quick Tools</h2>
+            <div className="px-3 pt-3 pb-2">
+                <h2 className={RAIL_HEADING}>Quick Tools</h2>
             </div>
 
-            <div className="p-3 space-y-2">
-                <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={onOpenCoach}
-                    className="w-full justify-start"
-                >
-                    <Icons.Coach className="w-4 h-4 mr-2 text-amber-400" />
-                    DM Coach
-                </Button>
+            <div className="px-3 pb-3 space-y-2">
+                {onOpenCoach && (
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={onOpenCoach}
+                        className={TOOL_BUTTON}
+                    >
+                        <Icons.Coach className="w-4 h-4 mr-2 text-amber-300" aria-hidden="true" />
+                        DM Coach
+                    </Button>
+                )}
                 <Button
                     variant="secondary"
                     size="sm"
                     onClick={runCallback}
                     disabled={callback.status === 'loading'}
-                    className="w-full justify-start"
+                    className={TOOL_BUTTON}
                 >
-                    <Icons.Zap className="w-4 h-4 mr-2 text-amber-400" />
+                    <Icons.Zap className="w-4 h-4 mr-2 text-amber-300" aria-hidden="true" />
                     Complicate This
                 </Button>
                 <GmIntrusionButton api={gmIntrusion} />
@@ -254,10 +317,10 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                     <Button
                         variant="secondary"
                         size="sm"
-                        className="w-full justify-start"
+                        className={TOOL_BUTTON}
                         onClick={onOpenCombat}
                     >
-                        <Icons.Combat className="w-4 h-4 mr-2 text-red-400" />
+                        <Icons.Combat className="w-4 h-4 mr-2 text-red-300" aria-hidden="true" />
                         Combat Tracker
                     </Button>
                 )}
@@ -265,11 +328,12 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                     variant="secondary"
                     size="sm"
                     onClick={() => setShowDiceRoller(p => !p)}
-                    className="w-full justify-start"
+                    aria-expanded={showDiceRoller}
+                    className={twMerge(TOOL_BUTTON, showDiceRoller && TOOL_OPEN)}
                 >
-                    <Icons.Dice className="w-4 h-4 mr-2 text-amber-400" />
+                    <Icons.Dice className="w-4 h-4 mr-2 text-amber-300" aria-hidden="true" />
                     Dice Roller
-                    <Icons.ChevronDown className={twMerge("w-3 h-3 ml-auto text-slate-500 transition-transform", showDiceRoller && "rotate-180")} />
+                    <Icons.ChevronDown className={twMerge("w-3.5 h-3.5 ml-auto text-slate-400 transition-transform", showDiceRoller && "rotate-180")} aria-hidden="true" />
                 </Button>
                 {showDiceRoller && (
                     <DiceRoller onLogRoll={(roll) => campaignService.addDiceRollToSession(roll)} />
@@ -279,14 +343,24 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                     variant="secondary"
                     size="sm"
                     onClick={() => setShowQuickNpc(!showQuickNpc)}
-                    className={twMerge(
-                        "w-full justify-start",
-                        showQuickNpc && "bg-emerald-900/40 text-emerald-300 border border-emerald-700/50 hover:bg-emerald-900/50"
-                    )}
+                    aria-expanded={showQuickNpc}
+                    className={twMerge(TOOL_BUTTON, showQuickNpc && TOOL_OPEN)}
                 >
-                    <Icons.UserPlus className="w-4 h-4 mr-2 text-emerald-400" />
+                    <Icons.UserPlus className="w-4 h-4 mr-2 text-amber-300" aria-hidden="true" />
                     Quick NPC
+                    <Icons.ChevronDown className={twMerge("w-3.5 h-3.5 ml-auto text-slate-400 transition-transform", showQuickNpc && "rotate-180")} aria-hidden="true" />
                 </Button>
+                {/* Quick NPC opens right under its button, like the Dice Roller */}
+                {showQuickNpc && (
+                    <QuickNpcGenerator
+                        campaign={campaign}
+                        activeScene={activeScene}
+                        adventure={adventure}
+                        isMockMode={isMockMode}
+                        onNpcSaved={() => setShowQuickNpc(false)}
+                        onNpcCreated={onNpcCreated}
+                    />
+                )}
                 <ExtrasPanel
                     campaign={campaign}
                     activeScene={activeScene}
@@ -299,24 +373,22 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                         variant="secondary"
                         size="sm"
                         onClick={() => setShowSecrets(prev => !prev)}
-                        className={twMerge(
-                            "w-full justify-start",
-                            showSecrets && "bg-amber-900/30 text-amber-300 border border-amber-700/50 hover:bg-amber-900/40"
-                        )}
+                        aria-expanded={showSecrets}
+                        className={twMerge(TOOL_BUTTON, showSecrets && TOOL_OPEN)}
                     >
-                        <Icons.Lock className="w-4 h-4 mr-2 text-amber-400" />
-                        Secrets & Clues
-                        <Icons.ChevronDown className={twMerge("w-3 h-3 ml-auto text-slate-500 transition-transform", showSecrets && "rotate-180")} />
+                        <Icons.Lock className="w-4 h-4 mr-2 text-amber-300" aria-hidden="true" />
+                        Leads & Lore
+                        <Icons.ChevronDown className={twMerge("w-3.5 h-3.5 ml-auto text-slate-400 transition-transform", showSecrets && "rotate-180")} aria-hidden="true" />
                     </Button>
                 )}
             </div>
 
             {/* Callback Machine — zero-prompt reincorporation (P2) */}
             {callback.status !== 'idle' && (
-                <div className="border-t border-slate-800 p-3">
+                <div className="border-t border-white/[0.06] p-3">
                     {callback.status === 'loading' && (
-                        <p className="text-xs text-slate-500 flex items-center gap-2">
-                            <Icons.Loader className="w-3.5 h-3.5 animate-spin" />
+                        <p className="text-xs text-slate-400 flex items-center gap-2">
+                            <Icons.Loader className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                             Sampling the world for something to spend...
                         </p>
                     )}
@@ -324,25 +396,25 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                         <p role="status" className="text-xs text-slate-400 italic">{callback.message}</p>
                     )}
                     {callback.status === 'error' && (
-                        <p role="alert" className="text-xs text-red-400 flex items-start gap-2">
-                            <Icons.AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                        <p role="alert" className="text-xs text-red-300 flex items-start gap-2">
+                            <Icons.AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" aria-hidden="true" />
                             {callback.message}
                         </p>
                     )}
                     {callback.status === 'result' && (
-                        <div className="rounded-md border border-amber-700/40 bg-amber-900/10 p-3 space-y-2">
-                            <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1">
-                                <Icons.Zap className="w-3 h-3" />
+                        <div className="surface-page rounded-xl p-3.5 space-y-2.5">
+                            <h4 className="text-[11px] font-semibold text-amber-300/90 uppercase tracking-[0.16em] flex items-center gap-1.5">
+                                <Icons.Zap className="w-3.5 h-3.5" aria-hidden="true" />
                                 Complication
                             </h4>
-                            <p className="text-sm text-slate-200 leading-relaxed">{callback.complication}</p>
-                            <ul className="space-y-0.5">
+                            <p className="font-serif text-[15px] text-slate-100 leading-relaxed">{callback.complication}</p>
+                            <ul className="space-y-1">
                                 {/* A piece the complication already names outright needs no
                                     restating here — this list calls out what got spent that
                                     isn't otherwise visible in the read-aloud text above. */}
                                 {callback.material.filter(piece => !callback.complication.includes(piece.label)).map(piece => (
-                                    <li key={piece.id} className="text-[11px] text-slate-500">
-                                        <span className="text-slate-300 font-medium">{piece.label}</span>
+                                    <li key={piece.id} className="text-[11px] leading-snug text-slate-400">
+                                        <span className="text-slate-200 font-medium">{piece.label}</span>
                                         {' — '}{piece.reason}
                                     </li>
                                 ))}
@@ -357,20 +429,22 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                                     <Icons.RefreshCw className="w-3.5 h-3.5 mr-1.5" />
                                     Another
                                 </Button>
-                                {callback.usedPressed && spentSecret && (
+                                {/* The tap records the experience without changing prepared text. */}
+                                {canRecordDiscovery && callback.usedPressed && spentSecret && (
                                     <Button
                                         variant="ghost"
                                         size="sm"
-                                        onClick={handleRevealSecret}
-                                        disabled={callback.secretRevealed}
+                                        onClick={handleRecordSecret}
+                                        disabled={callback.secretRecorded}
+                                        title="Records in tonight's session log that the party learned this lead"
                                     >
-                                        <Icons.Eye className="w-3.5 h-3.5 mr-1.5" />
-                                        {callback.secretRevealed ? 'Secret revealed' : 'Mark secret revealed'}
+                                        <Icons.Eye className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                                        {callback.secretRecorded ? 'Recorded as learned' : 'Party learned this'}
                                     </Button>
                                 )}
                             </div>
                             {callback.usedMessage && (
-                                <p className="text-[11px] text-emerald-400">{callback.usedMessage}</p>
+                                <p className="text-[11px] text-green-300">{callback.usedMessage}</p>
                             )}
                         </div>
                     )}
@@ -390,22 +464,11 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                 isMockMode={isMockMode}
             />
 
-            {/* Quick NPC Inline Form */}
-            {showQuickNpc && (
-                <QuickNpcGenerator
-                    campaign={campaign}
-                    activeScene={activeScene}
-                    adventure={adventure}
-                    isMockMode={isMockMode}
-                    onNpcSaved={() => setShowQuickNpc(false)}
-                    onNpcCreated={onNpcCreated}
-                />
-            )}
-
-            {/* Secrets & Clues Panel */}
+            {/* Leads & Lore panel (the Secrets tracker) */}
             {canShowSecretsTracker && showSecrets && (
-                <div className="border-t border-slate-800 flex-shrink-0 max-h-[40vh] overflow-hidden flex flex-col">
+                <div className="border-t border-white/[0.06] flex-shrink-0 max-h-[40vh] overflow-hidden flex flex-col">
                     <SecretsTracker
+                        canRecord={canRecordDiscovery}
                         campaign={campaign}
                         activeSessionId={campaign.activeSessionId}
                         isMockMode={isMockMode}
@@ -414,14 +477,19 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
             )}
 
             {/* Active Plots */}
-            <div className="p-3 border-t border-slate-800">
-                <h3 className="text-xs font-bold text-amber-400 uppercase tracking-wider mb-2">
-                    <Icons.Plot className="w-3 h-3 inline mr-1" />
+            <div className="p-3 border-t border-white/[0.06]">
+                <h3 className={twMerge(RAIL_HEADING, 'mb-2')}>
+                    <Icons.Plot className="w-3.5 h-3.5 text-yellow-300/80" aria-hidden="true" />
                     Active Plots
                 </h3>
-                {sessionLog.relatedPlotIds.length > 0 ? (
+                {activePlotsFromCampaign && plotIds.length > 0 && (
+                    <p className="mb-2 text-[11px] leading-snug text-slate-400">
+                        Nothing was linked to tonight, so these are every thread still open in the campaign.
+                    </p>
+                )}
+                {plotIds.length > 0 ? (
                     <div className="space-y-2">
-                        {sessionLog.relatedPlotIds.map(plotId => {
+                        {plotIds.map(plotId => {
                             const plot = campaign.plots.find(p => p.id === plotId);
                             const status = plotSessionStatus[plotId] || 'unchanged';
                             if (!plot) return null;
@@ -429,21 +497,23 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                             const expired = isPlotClockExpired(clock);
                             const ifIgnored = plot.ifIgnored?.trim();
                             return (
-                                <div key={plot.id} className="border-l-2 border-amber-600/50 pl-2.5 py-1 rounded-r">
+                                <div key={plot.id} className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-2.5">
                                     <button
+                                        type="button"
                                         onClick={() => onCyclePlotStatus(plot.id)}
-                                        className="w-full text-left hover:bg-slate-800/50 rounded transition-colors group"
+                                        aria-label={`${plot.title}: ${PLOT_STATUS_LABEL[status]} tonight — change it`}
+                                        className="w-full text-left rounded-lg -m-1 p-1 hover:bg-white/[0.04] transition-colors group focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
                                     >
-                                        <p className="text-sm text-amber-200 font-medium">{plot.title}</p>
+                                        <p className="font-serif text-sm font-semibold leading-snug text-yellow-200">{plot.title}</p>
                                         {plot.description && (
                                             <p className="text-xs text-slate-400 mt-0.5 line-clamp-2">
                                                 {plot.description.substring(0, 120)}{plot.description.length > 120 ? '...' : ''}
                                             </p>
                                         )}
-                                        <div className="flex items-center justify-between mt-1">
+                                        <div className="flex items-center justify-between mt-1.5">
                                             {plotStatusBadge(status)}
-                                            <span className="text-[10px] text-slate-500 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
-                                                <Icons.RefreshCw className="w-2.5 h-2.5" />
+                                            <span className="text-[10px] text-slate-500 opacity-100 @min-[60rem]/runner:opacity-0 @min-[60rem]/runner:group-hover:opacity-100 @min-[60rem]/runner:group-focus-visible:opacity-100 transition-opacity flex items-center gap-1">
+                                                <Icons.RefreshCw className="w-2.5 h-2.5" aria-hidden="true" />
                                                 Click to cycle
                                             </span>
                                         </div>
@@ -451,15 +521,15 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                                     {/* Pressure (unstructured play): the plot's own move when the
                                         party looks away, and the clock that says when it's due. */}
                                     {ifIgnored && (
-                                        <p className="text-[11px] text-slate-500 italic mt-1 line-clamp-2">
-                                            <span className="not-italic font-semibold text-slate-400 mr-1">If ignored:</span>
+                                        <p className="text-[11px] text-slate-400 italic mt-1.5 line-clamp-2">
+                                            <span className="not-italic font-semibold text-slate-300 mr-1">If ignored:</span>
                                             {ifIgnored}
                                         </p>
                                     )}
                                     {clock && (
-                                        <div className="flex items-center gap-1.5 mt-1">
+                                        <div className="flex items-center gap-1.5 mt-1.5">
                                             <ClockPips clock={clock} label={plot.title} />
-                                            <span className="text-[10px] text-slate-500 font-mono">{clock.filled}/{clock.segments}</span>
+                                            <span className="text-[10px] text-slate-400 font-mono tabular-nums">{clock.filled}/{clock.segments}</span>
                                             {onTickPlotClock && (
                                                 <button
                                                     type="button"
@@ -467,9 +537,9 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                                                     disabled={expired}
                                                     aria-label={`Tick the clock for ${plot.title}`}
                                                     title={expired ? 'The clock has run out' : 'The world moves: tick the clock'}
-                                                    className="p-0.5 rounded text-yellow-400/80 hover:text-yellow-300 hover:bg-yellow-900/30 disabled:opacity-40 disabled:hover:bg-transparent transition-colors"
+                                                    className="flex h-8 w-8 items-center justify-center rounded-md text-yellow-300/90 hover:text-yellow-200 hover:bg-yellow-400/10 disabled:opacity-40 disabled:hover:bg-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
                                                 >
-                                                    <Icons.ChevronRight className="w-3.5 h-3.5" />
+                                                    <Icons.ChevronRight className="w-4 h-4" aria-hidden="true" />
                                                 </button>
                                             )}
                                             {expired && (
@@ -482,15 +552,19 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                         })}
                     </div>
                 ) : (
-                    <p className="text-xs text-slate-600 italic">No plots linked to this session</p>
+                    <p className="text-xs text-slate-400 italic">
+                        {activePlotIds !== undefined
+                            ? 'Nothing is pulling at the party yet. Open a thread in Plots & Arcs when a question starts to itch.'
+                            : 'No plots linked to this session'}
+                    </p>
                 )}
             </div>
 
             {/* Prep Notes */}
             {sessionLog.prepNotes && (
-                <div className="p-3 border-t border-slate-800">
-                    <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Prep Notes</h3>
-                    <p className="text-xs text-slate-400 leading-relaxed whitespace-pre-wrap">{sessionLog.prepNotes}</p>
+                <div className="p-3 border-t border-white/[0.06]">
+                    <h3 className={twMerge(RAIL_HEADING, 'mb-2')}>Prep Notes</h3>
+                    <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap">{sessionLog.prepNotes}</p>
                 </div>
             )}
         </div>

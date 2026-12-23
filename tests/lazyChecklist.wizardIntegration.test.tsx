@@ -24,10 +24,12 @@
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, cleanup, screen, fireEvent, within } from '@testing-library/react';
+import { cleanup, screen, fireEvent, within } from '@testing-library/react';
+import { renderWithConfirm as render } from './helpers/renderWithConfirm';
 import type { Campaign, SessionLog } from '../types/index';
 
 const h = vi.hoisted(() => ({
+  getActiveCampaign: vi.fn(),
   createSessionLog: vi.fn((_newLogData: Omit<SessionLog, 'id'>) => 'sess-new'),
   goLive: vi.fn(),
   hasColdOpenMaterial: vi.fn(() => false),
@@ -37,7 +39,12 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('../services/campaignService', () => ({
-  campaignService: { createSessionLog: h.createSessionLog, goLive: h.goLive },
+  campaignService: {
+    inDocument: <T,>(_id: string, write: () => T) => write(),
+    getActiveCampaign: h.getActiveCampaign,
+    createSessionLog: h.createSessionLog,
+    goLive: h.goLive,
+  },
 }));
 
 vi.mock('../services/aiService', () => ({
@@ -48,6 +55,11 @@ vi.mock('../services/aiService', () => ({
 }));
 
 import { SessionPrepWizard } from '../components/dialogs/SessionPrepWizard';
+import { TEST_TIMEOUT } from './helpers/waits';
+
+// Each test renders the Session Prep wizard: at load ~20 one took 3.4 s of CI's default 5 s a test,
+// so the file's tests get a loaded machine's budget.
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -85,6 +97,7 @@ const campaign = {
       title: 'The steward is an ashling',
       content: 'He burns cold.',
       category: 'secret',
+      isRevealed: false,
       linkedEntityIds: ['npc-auto'],
       createdAt: '2026-01-01T00:00:00.000Z',
     },
@@ -122,6 +135,7 @@ const ALL_LABELS = [
 ];
 
 beforeEach(() => {
+  h.getActiveCampaign.mockReturnValue(campaign);
   h.createSessionLog.mockClear();
   h.goLive.mockClear();
 });
@@ -205,12 +219,12 @@ describe('jumping to a step — only where one exists', () => {
     expect(screen.getByRole('textbox', { name: /add a beat/i })).toBeTruthy();
   });
 
-  it('jumps to Secrets Check when "Secrets and clues" is clicked', () => {
+  it('jumps to Leads for tonight when "Secrets and clues" is clicked', () => {
     renderAtReview({ lazy: true });
     expandChecklist();
     fireEvent.click(checklistScope().getByRole('button', { name: /Secrets and clues/ }));
 
-    expect(screen.getByRole('heading', { name: /^Secrets Check$/i })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /^Leads for tonight$/i })).toBeTruthy();
   });
 
   it('renders those same three rows as plain text, not buttons, when lazy prep is off', () => {
@@ -242,7 +256,7 @@ describe('the checklist mirrors real wizard state', () => {
 
     expect(checklistScope().getByText('1 NPC gathered for tonight.')).toBeTruthy();
     expect(checklistScope().getByText('1 location gathered for tonight.')).toBeTruthy();
-    expect(checklistScope().getByText('1 secret unrevealed, ready to drop in.')).toBeTruthy();
+    expect(checklistScope().getByText('1 lead ready to drop in.')).toBeTruthy();
   });
 
   it('reports beats and selected scenes together once a beat is added', () => {

@@ -20,6 +20,8 @@ export interface StrongStartStylesProps {
   /** Shared latch state across all three styles AND both call sites (lazy Strong Start step, standard Go Live step) — only one of which is ever mounted at a time. */
   phase: 'idle' | 'loading' | 'error';
   onSelectStyle: (style: StrongStartStyle, dormantPiece?: DormantPiece) => void;
+  /** Stops a draft in flight; shown as a Cancel button beside the chips while one is drafting. */
+  onCancel?: () => void;
 }
 
 /**
@@ -40,6 +42,7 @@ export const StrongStartStyles: React.FC<StrongStartStylesProps> = ({
   canDraftColdOpen,
   phase,
   onSelectStyle,
+  onCancel,
 }) => {
   // Sampled once per campaign identity, not re-rolled on every render or on
   // every click — what is shown is exactly what a click on "Reincorporate"
@@ -50,6 +53,9 @@ export const StrongStartStyles: React.FC<StrongStartStylesProps> = ({
   );
 
   const busy = phase === 'loading';
+  // While a draft is on its way every chip is disabled; the sparks breathe so
+  // the wait reads as "working", not "broken".
+  const sparkClass = `mr-1.5 h-4 w-4 ${busy ? 'animate-ember text-amber-300' : ''}`;
 
   return (
     <div>
@@ -61,7 +67,7 @@ export const StrongStartStyles: React.FC<StrongStartStylesProps> = ({
             onClick={() => onSelectStyle('previously-on')}
             disabled={busy}
           >
-            <Icons.Sparkles className="w-4 h-4 mr-1.5" />
+            <Icons.Sparkles className={sparkClass} aria-hidden="true" />
             Draft it from last session
           </Button>
         )}
@@ -71,7 +77,7 @@ export const StrongStartStyles: React.FC<StrongStartStylesProps> = ({
           onClick={() => onSelectStyle('action')}
           disabled={busy}
         >
-          <Icons.Sparkles className="w-4 h-4 mr-1.5" />
+          <Icons.Sparkles className={sparkClass} aria-hidden="true" />
           Drop into action
         </Button>
         {dormantPiece && (
@@ -82,20 +88,25 @@ export const StrongStartStyles: React.FC<StrongStartStylesProps> = ({
             disabled={busy}
             title={dormantPiece.label}
           >
-            <Icons.Sparkles className="w-4 h-4 mr-1.5" />
+            <Icons.Sparkles className={sparkClass} aria-hidden="true" />
             Reincorporate
+          </Button>
+        )}
+        {busy && onCancel && (
+          <Button variant="ghost" size="sm" onClick={onCancel}>
+            Cancel
           </Button>
         )}
       </div>
 
       {!canDraftColdOpen && (
-        <p className="text-xs text-slate-500 italic mt-2">
+        <p className="mt-2 text-xs italic text-slate-400">
           Star a moment at the table or write a recap when the session ends, and this drafts itself.
         </p>
       )}
 
       {phase === 'error' && (
-        <p role="status" className="text-xs text-red-400 mt-2">
+        <p role="status" className="mt-2 text-xs text-red-300">
           That didn't come through. Try it again in a moment.
         </p>
       )}

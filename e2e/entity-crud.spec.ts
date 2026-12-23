@@ -30,6 +30,7 @@ import {
   createCampaign,
   enableMockMode,
   navigateToView,
+  openQuickForm,
 } from './helpers';
 
 // ---------------------------------------------------------------------------
@@ -57,9 +58,7 @@ test.describe('Entity CRUD', () => {
    * (quick-generate) mode.
    */
   async function switchToFormMode(page: Page): Promise<void> {
-    const switchBtn = page.getByRole('button', { name: /switch to form/i });
-    await expect(switchBtn).toBeVisible({ timeout: 5000 });
-    await switchBtn.click();
+    await openQuickForm(page);
   }
 
   /**
@@ -71,7 +70,7 @@ test.describe('Entity CRUD', () => {
     prompt: string,
     generateBtnPattern: RegExp
   ): Promise<void> {
-    const textarea = page.locator('textarea').first();
+    const textarea = page.locator('[data-creation-active-panel="true"] textarea').first();
     await expect(textarea).toBeVisible({ timeout: 5000 });
     await textarea.fill(prompt);
 
@@ -157,7 +156,7 @@ test.describe('Entity CRUD', () => {
 
     // The entity list card should be gone (empty state shown instead)
     await expect(
-      page.locator('main').getByText(/every great story needs its cast/i)
+      page.locator('main').getByText(/^No NPCs yet$/i)
     ).toBeVisible({ timeout: 3000 });
   });
 

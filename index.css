@@ -37,3 +37,53 @@
  */
 @source inline("{text,bg,border,border-l}-{amber,emerald,violet,sky,orange,cyan,rose,teal,yellow,slate,blue,fuchsia}-{300,400,500,700,900}");
 @source inline("{bg,border}-{amber,emerald,violet,sky,orange,cyan,rose,teal,yellow,slate,blue,fuchsia}-{500,700,900}/{10,20,30,40,50,60}");
+
+/*
+ * Shared surface utilities. Screens that also exist in the AI DM app are kept
+ * under the same file names and class names; these definitions give those names
+ * this app's slate and amber look.
+ */
+@theme {
+  --font-display: Georgia, 'Times New Roman', serif;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.22), 0 8px 24px -18px rgb(0 0 0 / 0.5);
+  --shadow-float: 0 2px 6px rgb(0 0 0 / 0.28), 0 20px 50px -24px rgb(0 0 0 / 0.72);
+  --animate-shimmer: shimmer 1.8s linear infinite;
+  --animate-ember: ember 2.4s ease-in-out infinite;
+}
+@keyframes shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+@keyframes ember {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+@utility surface-card {
+  background-color: var(--color-slate-800);
+  border: 1px solid var(--color-slate-700);
+}
+@utility surface-page {
+  background-color: var(--color-slate-900);
+  border: 1px solid var(--color-slate-700);
+}
+@utility surface-inset {
+  background-color: var(--color-slate-950);
+  border: 1px solid var(--color-slate-700);
+}
+@utility surface-glass {
+  background-color: color-mix(in oklab, var(--color-slate-900) 90%, transparent);
+  backdrop-filter: blur(12px);
+}
+@utility bg-gilded {
+  background-color: var(--color-amber-600);
+  color: white;
+}
+@utility rule-gilded {
+  height: 1px;
+  background-image: linear-gradient(90deg, transparent, var(--color-amber-600), transparent);
+}
+@utility shimmer {
+  background-image: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.06) 50%, transparent);
+  background-size: 200% 100%;
+  animation: var(--animate-shimmer);
+}

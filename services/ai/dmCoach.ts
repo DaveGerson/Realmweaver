@@ -120,34 +120,35 @@ function buildFreeformPrompt(config: FreeformTextConfig, prompt: string): string
 
 // --- Generator Functions ---
 
-export const generateNarration = (prompt: string, campaignContext?: string, useLiteModel: boolean = false): Promise<string> => {
+export const generateNarration = (prompt: string, campaignContext?: string, useLiteModel: boolean = false, signal?: AbortSignal): Promise<string> => {
   const tier = useLiteModel ? 'lite' : narrationConfig.defaultTier;
   const fullPrompt = buildFreeformPrompt(narrationConfig, prompt);
-  return generateText(fullPrompt, tier, campaignContext);
+  return generateText(fullPrompt, tier, campaignContext, signal);
 };
 
-export const generateImprovisation = (prompt: string, campaignContext?: string, useLiteModel: boolean = false): Promise<string> => {
+export const generateImprovisation = (prompt: string, campaignContext?: string, useLiteModel: boolean = false, signal?: AbortSignal): Promise<string> => {
   const tier = useLiteModel ? 'lite' : improvisationConfig.defaultTier;
   const fullPrompt = buildFreeformPrompt(improvisationConfig, prompt);
-  return generateText(fullPrompt, tier, campaignContext);
+  return generateText(fullPrompt, tier, campaignContext, signal);
 };
 
-export const generateRollableTable = (prompt: string, campaignContext?: string, useLiteModel: boolean = false): Promise<RollableTable> => {
+export const generateRollableTable = (prompt: string, campaignContext?: string, useLiteModel: boolean = false, signal?: AbortSignal): Promise<RollableTable> => {
   const modelName = useLiteModel ? 'lite' : 'standard';
   const instructions = `You are a creative Dungeon Master. Based on the campaign context and the user's prompt, generate a custom rollable table for a tabletop RPG. The table should be thematic and provide interesting, varied outcomes. The roll ranges should be contiguous and cover the full range of a standard die (like d4, d6, d8, d10, d12, or d20).`;
-  return generateWithSchema(prompt, rollableTableSchema, instructions, {}, modelName, campaignContext);
+  return generateWithSchema(prompt, rollableTableSchema, instructions, {}, modelName, campaignContext, signal);
 };
 
-export const generateEnhancedText = (prompt: string, campaignContext?: string): Promise<string> => {
+export const generateEnhancedText = (prompt: string, campaignContext?: string, signal?: AbortSignal): Promise<string> => {
   const tier = enhancedTextConfig.defaultTier;
   const fullPrompt = buildFreeformPrompt(enhancedTextConfig, prompt);
-  return generateText(fullPrompt, tier, campaignContext);
+  return generateText(fullPrompt, tier, campaignContext, signal);
 };
 
 export const generateSessionRecap = async (
     sessionNotes: string,
     plotSummaries: string,
-    campaignContext?: string
+    campaignContext?: string,
+    signal?: AbortSignal
 ): Promise<SessionRecapResult> => {
     const modelName = 'standard';
     const instructions = `You are an expert Game Master's assistant. Your task is to generate a structured session recap from the DM's running notes.
@@ -163,7 +164,7 @@ Active plot threads for context:
 ${plotSummaries}`;
 
     const prompt = `Here are the session notes to recap:\n\n${sessionNotes}`;
-    return generateWithSchema(prompt, sessionRecapSchema, instructions, {}, modelName, campaignContext);
+    return generateWithSchema(prompt, sessionRecapSchema, instructions, {}, modelName, campaignContext, signal);
 };
 
 /**
@@ -582,7 +583,7 @@ export const generateStrongStart = async (request: StrongStartRequest, signal?: 
   return result.trim();
 };
 
-export const analyzeSessionNotes = async (notes: string, knownEntityNames: string[], campaignContext?: string): Promise<{entries: {content: string, relatedEntityNames: string[]}[]}> => {
+export const analyzeSessionNotes = async (notes: string, knownEntityNames: string[], campaignContext?: string, signal?: AbortSignal): Promise<{entries: {content: string, relatedEntityNames: string[]}[]}> => {
     const modelName = 'standard';
     const instructions = `You are an expert Game Master's assistant. Your task is to process raw session notes into structured log entries.
 
@@ -593,7 +594,7 @@ export const analyzeSessionNotes = async (notes: string, knownEntityNames: strin
 
     Only list entities from the provided list in the 'relatedEntityNames' field.`;
 
-    return generateWithSchema(notes, sessionAnalysisSchema, instructions, {}, modelName, campaignContext);
+    return generateWithSchema(notes, sessionAnalysisSchema, instructions, {}, modelName, campaignContext, signal);
 }
 
 // ---------------------------------------------------------------------------

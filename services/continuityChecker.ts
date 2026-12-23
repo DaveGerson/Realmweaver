@@ -214,7 +214,7 @@ function checkBrokenReferences(campaign: Campaign, makeId: MakeId): ContinuityIs
         description: `"${secret.title}" points at a secret (ID: ${secret.revealsSecretId.slice(0, 8)}…) that no longer exists.`,
         entityIds: [secret.id],
         entityTypes: ['secret'],
-        suggestedFix: 'Open the secrets tracker and clear or reassign "Supports revelation" on this entry.',
+        suggestedFix: 'Open Leads & Lore and clear or reassign "Supports revelation" on this entry.',
       });
     }
   }
@@ -585,7 +585,7 @@ function checkMysteryEdges(campaign: Campaign, makeId: MakeId): ContinuityIssue[
           description: `"${secret.title}" is an unrevealed revelation with no clues pointing at it. Nothing in the campaign can lead the party to it.`,
           entityIds: [secret.id],
           entityTypes: ['secret'],
-          suggestedFix: 'Open the secrets tracker and set "Supports revelation" to this entry on at least one clue.',
+          suggestedFix: 'Open Leads & Lore and set "Supports revelation" to this entry on at least one clue.',
         });
       } else if (secret.isVital) {
         // three-clue (warning) — zero inbound is deliberately excluded above

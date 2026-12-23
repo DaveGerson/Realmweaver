@@ -1,23 +1,15 @@
 
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { Icons } from '@/components/common/Icons';
-import { getMatchingEngine } from '@/services/linking/engineRegistry';
-import { expandAmbiguousMatch } from '@/services/linking/matchingEngine';
+import { Button } from '@/components/common/Button';
+import { findLinkSuggestions, type LinkSuggestion } from '@/components/common/linkSuggestions';
 import type { EntityCandidate } from '@/services/linking/matchingEngine';
 import { getEntityTypeConfig } from '@/utils/entityUtils';
 import type { QuickCardEntityType } from './EntityQuickCard';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-interface Suggestion {
-  entityId: string;
-  entityType: string;
-  entityName: string;
-  actionLabel: string;
-  /** Number of entities sharing the matched name; > 1 means ambiguous. */
-  sharedNameCount: number;
-}
-
+/** Props for {@link LinkSuggestionsPanel}. */
 export interface LinkSuggestionsPanelProps {
   textFields: string[];
   linkedNpcIds?: string[];
@@ -33,8 +25,6 @@ export interface LinkSuggestionsPanelProps {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const CONFIDENCE_THRESHOLD = 0.5;
-
 // Module-level stable identity so the `dismissedIds` default doesn't defeat
 // the suggestions useMemo below: a fresh `new Set()` created inline as a
 // default parameter gets a NEW identity on every render, which never equals
@@ -43,22 +33,73 @@ const CONFIDENCE_THRESHOLD = 0.5;
 // matches × textLength) matching engine — on every render (finding #50).
 const EMPTY_SET: Set<string> = new Set();
 
-function getActionLabel(entityType: string): string {
-  switch (entityType) {
-    case 'npc':      return 'Add NPC';
-    case 'location': return 'Set Location';
-    case 'faction':  return 'Link Faction';
-    default:         return 'Link';
-  }
-}
-
 function getEntityTypeColor(entityType: string): string {
   const config = getEntityTypeConfig(entityType);
   return config ? config.color : 'slate';
 }
 
+function SuggestionRow({ suggestion, onAccept, onDismiss }: {
+  suggestion: LinkSuggestion;
+  onAccept: LinkSuggestionsPanelProps['onAccept'];
+  onDismiss: LinkSuggestionsPanelProps['onDismiss'];
+}) {
+  const color = getEntityTypeColor(suggestion.entityType);
+  const isAmbiguous = suggestion.sharedNameCount > 1;
+  const ambiguityDetail = isAmbiguous
+    ? ` (${suggestion.sharedNameCount} entities share this name)`
+    : '';
+  return (
+    <div
+      className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-xs ${
+        isAmbiguous ? 'rounded-lg border border-amber-400/25 bg-amber-400/[0.05] px-2.5 py-2' : ''
+      }`}
+    >
+      <span className={`min-w-0 flex-1 basis-32 font-medium text-${color}-300 [overflow-wrap:anywhere]`}>
+        {suggestion.displayName}
+        <span className="ml-1.5 text-slate-400 font-normal">
+          ({suggestion.actionLabel})
+        </span>
+        {isAmbiguous && (
+          <span
+            className="ml-1.5 text-amber-300 font-normal"
+            title={`${suggestion.sharedNameCount} entities share this name — check you're linking the right one`}
+          >
+            · ambiguous ({suggestion.sharedNameCount} share this name)
+          </span>
+        )}
+      </span>
+      {/* Quiet actions: the gold fill stays with the page's one primary action. */}
+      <span className="flex items-center gap-1.5 flex-shrink-0">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => onAccept(suggestion.entityId, suggestion.actionLabel)}
+          aria-label={`${suggestion.actionLabel}: ${suggestion.displayName}${ambiguityDetail}`}
+        >
+          <Icons.Plus className="w-3 h-3 mr-1" aria-hidden="true" />
+          Add
+        </Button>
+        {onDismiss && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => onDismiss(suggestion.entityId)}
+            aria-label={`Dismiss suggestion: ${suggestion.displayName}${ambiguityDetail}`}
+            className="font-medium text-slate-400"
+          >
+            Dismiss
+          </Button>
+        )}
+      </span>
+    </div>
+  );
+}
+
 // ─── Component ────────────────────────────────────────────────────────────────
 
+/** Collapsible review panel listing unlinked entity mentions with individual accept/dismiss actions. */
 export const LinkSuggestionsPanel: React.FC<LinkSuggestionsPanelProps> = ({
   textFields,
   linkedNpcIds = [],
@@ -72,127 +113,64 @@ export const LinkSuggestionsPanel: React.FC<LinkSuggestionsPanelProps> = ({
   dismissedIds = EMPTY_SET,
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
+  const bodyId = useId();
+  const combinedText = textFields.filter(Boolean).join(' ');
+  const linkedNpcKey = linkedNpcIds.join('\x00');
+  const mentionedKey = mentionedEntityIds.join('\x00');
 
-  const suggestions = useMemo<Suggestion[]>(() => {
-    const combinedText = textFields.filter(Boolean).join(' ');
-    if (!combinedText.trim() || allCandidates.length === 0) return [];
-
-    const engine = getMatchingEngine();
-    // Ambiguous spans (two NPCs both named "Marcus") become one suggestion
-    // per candidate, flagged, so the GM picks rather than array order.
-    const matches = engine.findMatches(combinedText, allCandidates).flatMap(expandAmbiguousMatch);
-
-    const seen = new Set<string>();
-    const results: Suggestion[] = [];
-
-    for (const match of matches) {
-      if (match.confidence < CONFIDENCE_THRESHOLD) continue;
-      if (seen.has(match.entityId)) continue;
-      if (dismissedIds.has(match.entityId)) continue;
-
-      // Filter out already-linked entities
-      if (match.entityType === 'npc' && linkedNpcIds.includes(match.entityId)) continue;
-      if (match.entityType === 'location' && linkedLocationId === match.entityId) continue;
-      if (match.entityType === 'faction' && linkedFactionId === match.entityId) continue;
-      if (mentionedEntityIds.includes(match.entityId)) continue;
-
-      seen.add(match.entityId);
-      results.push({
-        entityId: match.entityId,
-        entityType: match.entityType,
-        entityName: match.entityName,
-        actionLabel: getActionLabel(match.entityType),
-        sharedNameCount: match.ambiguous ? (match.candidates?.length ?? 1) : 1,
-      });
-    }
-
-    return results;
-  }, [
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    textFields.join('\x00'),
-    allCandidates,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    linkedNpcIds.join(','),
-    linkedLocationId,
-    linkedFactionId,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    mentionedEntityIds.join(','),
-    dismissedIds,
-  ]);
+  const suggestions = useMemo(
+    () => findLinkSuggestions(combinedText, allCandidates, {
+      npcIds: linkedNpcKey ? linkedNpcKey.split('\x00') : [],
+      locationId: linkedLocationId,
+      factionId: linkedFactionId,
+      mentionedIds: mentionedKey ? mentionedKey.split('\x00') : [],
+    }, dismissedIds),
+    [combinedText, allCandidates, linkedNpcKey, linkedLocationId, linkedFactionId, mentionedKey, dismissedIds],
+  );
 
   if (suggestions.length === 0) return null;
 
+  const hasAmbiguous = suggestions.some(s => s.sharedNameCount > 1);
+
   return (
-    <div className="rounded-md border border-slate-700/50 overflow-hidden">
+    <div className="rounded-xl border border-white/[0.07] bg-white/[0.025]">
       {/* ── Collapsible Header ──────────────────────────────────────────────── */}
       <button
         type="button"
         onClick={() => setIsExpanded(prev => !prev)}
-        className="w-full flex items-center justify-between px-3 py-2 bg-slate-800/50 hover:bg-slate-800 transition-colors text-left"
+        className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 pointer-coarse:min-h-11 hover:bg-white/[0.03] transition-colors text-left focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400/70 ${isExpanded ? 'rounded-t-xl' : 'rounded-xl'}`}
         aria-expanded={isExpanded}
-        aria-controls="link-suggestions-body"
+        aria-controls={isExpanded ? bodyId : undefined}
       >
-        <span className="flex items-center gap-2 text-xs font-medium text-slate-300">
-          <Icons.Sparkles className="w-3.5 h-3.5 text-amber-400" />
-          Link Suggestions
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium text-slate-300">
+          <Icons.Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+          <span>Link Suggestions</span>
+          {hasAmbiguous && (
+            <span className="font-normal text-amber-300">· Check shared names</span>
+          )}
         </span>
-        <span className="flex items-center gap-2">
-          <span className="bg-amber-600 text-white text-xs font-semibold px-1.5 py-0.5 rounded-full leading-none">
+        <span className="flex items-center gap-2 shrink-0">
+          <span className="bg-amber-400 text-slate-950 text-xs font-semibold px-1.5 py-0.5 rounded-full leading-none">
             {suggestions.length}
           </span>
           <Icons.ChevronDown
             className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`}
+            aria-hidden="true"
           />
         </span>
       </button>
 
       {/* ── Body ────────────────────────────────────────────────────────────── */}
       {isExpanded && (
-        <div id="link-suggestions-body" className="bg-slate-900/50 p-3 space-y-2">
-          {suggestions.map(suggestion => {
-            const color = getEntityTypeColor(suggestion.entityType);
-            return (
-              <div
-                key={suggestion.entityId}
-                className="flex items-center justify-between gap-3 text-xs"
-              >
-                <span className={`font-medium text-${color}-300 truncate`}>
-                  {suggestion.entityName}
-                  <span className="ml-1.5 text-slate-500 font-normal">
-                    ({suggestion.actionLabel})
-                  </span>
-                  {suggestion.sharedNameCount > 1 && (
-                    <span
-                      className="ml-1.5 text-amber-500/80 font-normal"
-                      title={`${suggestion.sharedNameCount} entities share this name — check you're linking the right one`}
-                    >
-                      · ambiguous
-                    </span>
-                  )}
-                </span>
-                <span className="flex items-center gap-1.5 flex-shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onAccept(suggestion.entityId, suggestion.actionLabel)}
-                    className="bg-amber-600 hover:bg-amber-500 text-white text-xs rounded px-2 py-0.5 transition-colors"
-                    aria-label={`${suggestion.actionLabel}: ${suggestion.entityName}`}
-                  >
-                    +Add
-                  </button>
-                  {onDismiss && (
-                    <button
-                      type="button"
-                      onClick={() => onDismiss(suggestion.entityId)}
-                      className="text-slate-500 hover:text-slate-300 text-xs transition-colors px-1 py-0.5"
-                      aria-label={`Dismiss suggestion: ${suggestion.entityName}`}
-                    >
-                      Dismiss
-                    </button>
-                  )}
-                </span>
-              </div>
-            );
-          })}
+        <div id={bodyId} className="border-t border-white/[0.06] p-3 space-y-2">
+          {suggestions.map(suggestion => (
+            <SuggestionRow
+              key={suggestion.entityId}
+              suggestion={suggestion}
+              onAccept={onAccept}
+              onDismiss={onDismiss}
+            />
+          ))}
         </div>
       )}
     </div>

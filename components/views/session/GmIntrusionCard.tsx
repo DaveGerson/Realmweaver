@@ -116,9 +116,9 @@ export const GmIntrusionButton: React.FC<{ api: GmIntrusionApi }> = ({ api }) =>
         size="sm"
         onClick={api.run}
         disabled={api.phase.status === 'loading'}
-        className="w-full justify-start"
+        className="w-full justify-start h-10 md:h-9"
     >
-        <Icons.Sparkles className="w-4 h-4 mr-2 text-amber-400" />
+        <Icons.Sparkles className="w-4 h-4 mr-2 text-amber-300" aria-hidden="true" />
         GM Intrusion
     </Button>
 );
@@ -128,39 +128,39 @@ export const GmIntrusionResult: React.FC<{ api: GmIntrusionApi }> = ({ api }) =>
     if (phase.status === 'idle') return null;
 
     return (
-        <div className="border-t border-slate-800 p-3">
+        <div className="border-t border-white/[0.06] p-3">
             {phase.status === 'loading' && (
-                <p className="text-xs text-slate-500 flex items-center gap-2">
-                    <Icons.Loader className="w-3.5 h-3.5 animate-spin" />
+                <p className="text-xs text-slate-400 flex items-center gap-2">
+                    <Icons.Loader className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                     Reaching for a twist...
                 </p>
             )}
             {phase.status === 'error' && (
-                <p role="alert" className="text-xs text-red-400 flex items-start gap-2">
-                    <Icons.AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                <p role="alert" className="text-xs text-red-300 flex items-start gap-2">
+                    <Icons.AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" aria-hidden="true" />
                     {phase.message}
                 </p>
             )}
             {phase.status === 'result' && (
-                <div className="rounded-md border border-amber-700/40 bg-amber-900/10 p-3 space-y-2">
-                    <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1">
-                        <Icons.Sparkles className="w-3 h-3" />
+                <div className="surface-page rounded-xl p-3.5 space-y-2.5">
+                    <h4 className="text-[11px] font-semibold text-amber-300/90 uppercase tracking-[0.16em] flex items-center gap-1.5">
+                        <Icons.Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                         GM Intrusion
                     </h4>
-                    <p className="text-sm text-slate-200 leading-relaxed">{phase.complication}</p>
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <p className="font-serif text-[15px] text-slate-100 leading-relaxed">{phase.complication}</p>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
                         {/* Named per tool: Complicate This's own Use It / Another can sit right beside these. */}
-                        <Button variant="secondary" size="sm" onClick={useIt} aria-label="Use it — this intrusion">
-                            <Icons.Check className="w-3.5 h-3.5 mr-1.5" />
+                        <Button variant="secondary" size="sm" onClick={useIt} aria-label="Use it — this intrusion" className="h-9">
+                            <Icons.Check className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
                             Use It
                         </Button>
-                        <Button variant="ghost" size="sm" onClick={run} aria-label="Another intrusion">
-                            <Icons.RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                        <Button variant="ghost" size="sm" onClick={run} aria-label="Another intrusion" className="h-9">
+                            <Icons.RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
                             Another
                         </Button>
                     </div>
                     {phase.usedMessage && (
-                        <p className="text-[11px] text-emerald-400">{phase.usedMessage}</p>
+                        <p className="text-[11px] text-green-300">{phase.usedMessage}</p>
                     )}
                 </div>
             )}

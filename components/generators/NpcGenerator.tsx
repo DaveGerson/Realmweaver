@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type { NPC, Faction } from '@/types/index';
 import { generateNpc } from '@/services/aiService';
 import { NpcEditor } from '@/components/editors/NpcEditor';
 import { createDefaultNpc } from '@/utils/entityUtils';
-import { QuickGeneratorForm, GeneratorSelectField } from '@/components/generators/QuickGeneratorForm';
+import { QuickGeneratorForm, GeneratorSelectField, recordOptions } from '@/components/generators/QuickGeneratorForm';
 
 interface NpcGeneratorProps {
   onNpcCreated: (npc: Omit<NPC, 'id'>) => void;
@@ -44,11 +44,16 @@ export const NpcGenerator: React.FC<NpcGeneratorProps> = ({
 }) => {
   const [cr, setCr] = useState('');
   const [alignment, setAlignment] = useState('');
+  const [factionId, setFactionId] = useState('');
+
+  const factionOptions = useMemo(() => recordOptions(factions), [factions]);
+  const selectedFaction = factionId ? factions.find((f) => f.id === factionId) : undefined;
 
   const buildFullPrompt = (prompt: string): string => {
     const parts: string[] = [];
     if (cr) parts.push(`[CR ${cr}]`);
     if (alignment) parts.push(`[${alignment}]`);
+    if (selectedFaction) parts.push(`[Faction: ${selectedFaction.name}]`);
     if (prompt.trim()) parts.push(prompt.trim());
     return parts.join(' ');
   };
@@ -69,9 +74,10 @@ export const NpcGenerator: React.FC<NpcGeneratorProps> = ({
       onReset={() => {
         setCr('');
         setAlignment('');
+        setFactionId('');
       }}
       renderExtraFields={(isLoading) => (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <GeneratorSelectField
             label="Challenge Rating"
             value={cr}
@@ -88,11 +94,21 @@ export const NpcGenerator: React.FC<NpcGeneratorProps> = ({
             anyLabel="Any Alignment"
             disabled={isLoading}
           />
+          {factions.length > 0 && (
+            <GeneratorSelectField
+              label="Faction"
+              value={selectedFaction?.id ?? ''}
+              onChange={setFactionId}
+              options={factionOptions}
+              anyLabel="No Faction"
+              disabled={isLoading}
+            />
+          )}
         </div>
       )}
       generate={(fullPrompt, signal) => generateNpc(fullPrompt, isMockMode, campaignContext, signal)}
-      onGenerated={(npcData) => onNpcCreated({ ...npcData, factionId: undefined })}
-      chatInitialData={createDefaultNpc()}
+      onGenerated={(npcData) => onNpcCreated({ ...npcData, factionId: selectedFaction?.id })}
+      chatInitialData={{ ...createDefaultNpc(), factionId: selectedFaction?.id }}
       onChatEntityCreated={(data) => {
         const { id, ...npcData } = data;
         onNpcCreated(npcData);
@@ -100,11 +116,13 @@ export const NpcGenerator: React.FC<NpcGeneratorProps> = ({
       renderChatPreview={(data, onUpdate) => (
         <NpcEditor
           npc={{ ...data, id: 'preview' }}
+          isPreview
           factions={factions}
           allNpcs={allNpcs}
           onUpdate={(_, updates) => onUpdate(updates)}
           onDelete={() => {}}
           isMockMode={isMockMode}
+          campaignContext={campaignContext}
         />
       )}
     />

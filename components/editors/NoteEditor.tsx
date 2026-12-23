@@ -5,7 +5,9 @@ import type { Note } from '../../types/index';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
-import { AiTextarea } from '../common/Textarea';
+import { PageTitle } from '../common/PageHeader';
+import { AiTextarea, inputBaseClasses } from '../common/Textarea';
+import { fieldLabelClasses } from '../common/fieldStyles';
 import { RegenerateButton } from '../common/RegenerateButton';
 import { buildEntityContext } from '../../utils/entityUtils';
 import { BacklinksPanel } from '../common/BacklinksPanel';
@@ -49,6 +51,11 @@ const SaveStatusIndicator: React.FC = () => {
 // ─── Props ────────────────────────────────────────────────────────────────────
 
 interface NoteEditorProps {
+  /**
+   * Rendered as the live preview of an unsaved draft: no page header and no
+   * Delete. The synthetic `id: 'preview'` counts too.
+   */
+  isPreview?: boolean;
   note: Note;
   onUpdate: (id: string, updatedData: Partial<Note>) => void;
   onDelete: (id: string) => void;
@@ -59,7 +66,8 @@ interface NoteEditorProps {
 
 // ─── Editor ───────────────────────────────────────────────────────────────────
 
-export const NoteEditor: React.FC<NoteEditorProps> = ({ note, onUpdate, onDelete, isMockMode, campaignContext, onNavigate }) => {
+export const NoteEditor: React.FC<NoteEditorProps> = ({ note, onUpdate, onDelete, isMockMode, campaignContext, onNavigate, isPreview = false }) => {
+  const isDraftPreview = isPreview || note.id === 'preview';
   const [formData, setFormData] = useState(note);
   const { confirm } = useConfirmDialog();
 
@@ -125,46 +133,45 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({ note, onUpdate, onDelete
 
   return (
     <div className="p-6 md:p-8 h-full overflow-y-auto custom-scrollbar space-y-8 animate-fade-in">
-      <header className="flex justify-between items-start">
-        <div className="space-y-1">
-          <div className="flex items-center gap-3 text-amber-400">
-            <Icons.Notes className="w-8 h-8" />
-            <h1 className="text-3xl font-bold font-serif text-slate-100">Campaign Note</h1>
+      {!isDraftPreview && (
+        <header className="flex flex-wrap justify-between items-start gap-x-4 gap-y-3">
+          <div className="min-w-0 space-y-1">
+            <PageTitle eyebrow="Campaign note" icon="Notes" title={formData.title || 'Untitled note'} />
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <p className="text-xs text-slate-500">Last modified: {new Date(note.lastModified).toLocaleString()}</p>
+              <SaveStatusIndicator />
+            </div>
           </div>
-          <div className="flex items-center gap-3">
-            <p className="text-xs text-slate-500">Last modified: {new Date(note.lastModified).toLocaleString()}</p>
-            <SaveStatusIndicator />
-          </div>
-        </div>
-        <Button variant="danger" size="sm" onClick={handleDelete}>
-          <Icons.Trash className="w-3.5 h-3.5 mr-2" />
-          Delete Note
-        </Button>
-      </header>
+          <Button variant="danger" size="sm" onClick={handleDelete}>
+            <Icons.Trash className="w-3.5 h-3.5 mr-2" />
+            Delete Note
+          </Button>
+        </header>
+      )}
 
-      <div className="space-y-6 bg-slate-900/50 p-6 rounded-xl border border-slate-800/50">
+      <div className="space-y-6 bg-slate-900/55 p-4 sm:p-6 rounded-2xl border border-white/[0.06] shadow-card">
         <div>
-          <label className="block text-sm font-medium text-slate-400 mb-1.5">Title</label>
+          <label className={`${fieldLabelClasses} mb-1.5`}>Title</label>
           <input
             type="text"
             name="title"
             value={formData.title}
             onChange={handleChange}
             onBlur={handleBlur}
-            className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all font-semibold text-lg placeholder:text-slate-600"
+            className={`${inputBaseClasses} w-full px-3 py-2 text-lg font-semibold`}
             placeholder="Note Title..."
           />
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-slate-400 mb-1.5">Tags (comma separated)</label>
+          <label className={`${fieldLabelClasses} mb-1.5`}>Tags (comma separated)</label>
           <input
             type="text"
             name="tags"
             value={formData.tags.join(', ')}
             onChange={handleTagsChange}
             onBlur={handleBlur}
-            className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all text-sm placeholder:text-slate-600"
+            className={`${inputBaseClasses} w-full px-3 py-2 text-sm`}
             placeholder="e.g. Plot, Idea, ToDo"
           />
         </div>
@@ -177,7 +184,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({ note, onUpdate, onDelete
           onBlur={handleBlur}
           rows={15}
           placeholder="Write your notes here..."
-          regenerateButton={<RegenerateButton fieldName="content" currentValue={formData.content} entityType="Note" entityContext={noteEntityContext} onRegenerate={handleFieldRegenerate('content')} isMockMode={isMockMode} campaignContext={campaignContext} />}
+          regenerateButton={<RegenerateButton entityId={note.id} fieldName="content" currentValue={formData.content} entityType="Note" entityContext={noteEntityContext} onRegenerate={handleFieldRegenerate('content')} isMockMode={isMockMode} campaignContext={campaignContext} />}
         />
       </div>
 

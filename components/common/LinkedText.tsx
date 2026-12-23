@@ -91,12 +91,12 @@ export function getCampaignLinkCandidates(campaign: Campaign | undefined): Entit
   if (cached) return cached;
 
   const out: EntityCandidate[] = [];
-  for (const e of campaign.npcs ?? []) out.push({ id: e.id, name: e.name, type: 'npc', aliases: e.aliases });
-  for (const e of campaign.locations ?? []) out.push({ id: e.id, name: e.name, type: 'location', aliases: e.aliases });
-  for (const e of campaign.factions ?? []) out.push({ id: e.id, name: e.name, type: 'faction', aliases: e.aliases });
-  for (const e of campaign.items ?? []) out.push({ id: e.id, name: e.name, type: 'item', aliases: e.aliases });
+  for (const e of campaign.npcs ?? []) out.push({ id: e.id, name: e.name, type: 'npc', ...(e.aliases?.length ? { aliases: e.aliases } : {}) });
+  for (const e of campaign.locations ?? []) out.push({ id: e.id, name: e.name, type: 'location', ...(e.aliases?.length ? { aliases: e.aliases } : {}) });
+  for (const e of campaign.factions ?? []) out.push({ id: e.id, name: e.name, type: 'faction', ...(e.aliases?.length ? { aliases: e.aliases } : {}) });
+  for (const e of campaign.items ?? []) out.push({ id: e.id, name: e.name, type: 'item', ...(e.aliases?.length ? { aliases: e.aliases } : {}) });
   for (const e of campaign.adventures ?? []) out.push({ id: e.id, name: e.title, type: 'adventure' });
-  for (const e of campaign.articles ?? []) out.push({ id: e.id, name: e.title, type: 'article', aliases: e.aliases });
+  for (const e of campaign.articles ?? []) out.push({ id: e.id, name: e.title, type: 'article', ...(e.aliases?.length ? { aliases: e.aliases } : {}) });
   for (const e of campaign.plots ?? []) out.push({ id: e.id, name: e.title, type: 'plot' });
 
   candidateCache.set(campaign, out);

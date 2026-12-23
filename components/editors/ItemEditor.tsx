@@ -1,16 +1,24 @@
 
-import React, { useState, useEffect, useRef, useSyncExternalStore } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useSyncExternalStore, useId } from 'react';
 import { reconcileEntityFormData } from '../../utils/formReconciliation';
-import type { Item, ItemRarity, ItemType } from '../../types/index';
+import type { Campaign, Item, ItemHolderKind, ItemRarity, ItemType, ItemMechanics5e } from '../../types/index';
+import { readItemMechanics } from '../../utils/mechanicsReaders';
+import { useDebouncedFieldCommit } from '../../hooks/useDebouncedFieldCommit';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
-import { AiTextarea, inputBaseClasses } from '../common/Textarea';
+import { PageTitle } from '../common/PageHeader';
+import { AiTextarea, inputBaseClasses, textareaBaseClasses } from '../common/Textarea';
+import { fieldLabelClasses } from '../common/fieldStyles';
 import { RegenerateButton } from '../common/RegenerateButton';
 import { buildEntityContext } from '../../utils/entityUtils';
 import { BacklinksPanel } from '../common/BacklinksPanel';
 import { campaignService } from '@/services/campaignService';
+import type { FillItemMechanicsResult } from '@/services/aiService';
 import type { QuickCardEntityType } from '../common/EntityQuickCard';
+import { EntityAliasesField } from './EntityAliasesField';
+import { ItemHolderPicker } from './item/ItemHolderPicker';
+import { ItemMechanicsSection, patchItemMechanics } from './item/ItemMechanicsSection';
 
 // ─── Save Status Indicator ────────────────────────────────────────────────────
 
@@ -54,7 +62,14 @@ const itemTypeOptions: ItemType[] = ['weapon', 'armor', 'potion', 'scroll', 'won
 // ─── Props ────────────────────────────────────────────────────────────────────
 
 interface ItemEditorProps {
+  /**
+   * Rendered as the live preview of an unsaved draft (chat generator, generator
+   * preview dialogs, RealmChat): no page header and no Delete. The synthetic
+   * `id: 'preview'` those previews use counts too.
+   */
+  isPreview?: boolean;
   item: Item;
+  campaign?: Campaign;
   onUpdate: (id: string, updatedData: Partial<Item>) => void;
   onDelete: (id: string) => void;
   isMockMode: boolean;
@@ -62,11 +77,59 @@ interface ItemEditorProps {
   onNavigate?: (entityType: QuickCardEntityType, entityId: string) => void;
 }
 
+/** The item page's top: its title, save state and Delete. */
+function ItemPageHeader({ title, onDelete }: { title: string; onDelete: () => void }) {
+  return (
+    <header className="flex flex-wrap justify-between items-start gap-x-4 gap-y-3">
+      <div className="space-y-1">
+        <PageTitle eyebrow="Item" icon="Items" title={title} />
+        <SaveStatusIndicator />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="danger" size="sm" onClick={onDelete}>
+          <Icons.Trash className="w-3.5 h-3.5 mr-2" />
+          Delete Item
+        </Button>
+      </div>
+    </header>
+  );
+}
+
 // ─── Editor ───────────────────────────────────────────────────────────────────
 
-export const ItemEditor: React.FC<ItemEditorProps> = ({ item, onUpdate, onDelete, isMockMode, campaignContext, onNavigate }) => {
+/** One item's page: its details, rules and holder. Text saves on blur; choices save at once. */
+export const ItemEditor: React.FC<ItemEditorProps> = ({ item, campaign, onUpdate, onDelete, isMockMode, campaignContext, onNavigate, isPreview = false }) => {
+  const isDraftPreview = isPreview || item.id === 'preview';
   const [formData, setFormData] = useState(item);
   const { confirm } = useConfirmDialog();
+  const fieldIds = useId();
+  const fieldId = (field: string) => `${fieldIds}-${field}`;
+  const { commit: commitMechanicsField, flush: flushMechanicsField } = useDebouncedFieldCommit<Item>(
+    item.id,
+    onUpdate,
+  );
+
+  const parsedMechanics = useMemo(() => readItemMechanics(formData.mechanics), [formData.mechanics]);
+
+  const handlePatchMechanics = (patch: Partial<ItemMechanics5e>, immediate = false) => {
+    const nextMechanics = patchItemMechanics(parsedMechanics, patch);
+    setFormData(prev => ({ ...prev, mechanics: nextMechanics }));
+    if (immediate) {
+      onUpdate(item.id, { mechanics: nextMechanics });
+    } else {
+      commitMechanicsField('mechanics', nextMechanics);
+    }
+  };
+
+  const handleApplyFilledMechanics = (filled: FillItemMechanicsResult) => {
+    const updates: Partial<Item> = {};
+    if (filled.attunement !== undefined) updates.attunement = filled.attunement;
+    if (filled.attunementBy !== undefined) updates.attunementBy = filled.attunementBy;
+    if (filled.mechanics !== undefined) updates.mechanics = filled.mechanics;
+    if (Object.keys(updates).length === 0) return;
+    setFormData(prev => ({ ...prev, ...updates }));
+    onUpdate(item.id, updates);
+  };
 
   // Tracks the last `item` prop we've reconciled against, so incoming prop
   // updates can be merged field-by-field instead of overwriting formData wholesale.
@@ -86,8 +149,15 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({ item, onUpdate, onDelete
   };
 
   const handleBlur = (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    if (formData[e.target.name as keyof Item] !== item[e.target.name as keyof Item]) {
-      onUpdate(item.id, { [e.target.name]: e.target.value });
+    const field = e.target.name as keyof Item;
+    const raw = e.target.value;
+    const normalized =
+      field === 'attunementBy' || field === 'hidden' || field === 'weight' || field === 'value'
+        ? raw.trim() || undefined
+        : raw;
+    if (normalized !== item[field]) {
+      setFormData(prev => ({ ...prev, [field]: normalized }));
+      onUpdate(item.id, { [field]: normalized });
     }
   };
 
@@ -98,15 +168,23 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({ item, onUpdate, onDelete
   };
 
   const handleItemTypeChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const value = e.target.value as ItemType;
+    const value = (e.target.value || undefined) as ItemType | undefined;
     setFormData(prev => ({ ...prev, itemType: value }));
     onUpdate(item.id, { itemType: value });
   };
 
   const handleAttunementToggle = () => {
     const newValue = !formData.attunement;
-    setFormData(prev => ({ ...prev, attunement: newValue }));
-    onUpdate(item.id, { attunement: newValue });
+    const updates: Partial<Item> = newValue
+      ? { attunement: true }
+      : { attunement: false, attunementBy: undefined };
+    setFormData(prev => ({ ...prev, ...updates }));
+    onUpdate(item.id, updates);
+  };
+
+  const handleHolderChange = (holderId: string | undefined, holderKind: ItemHolderKind | undefined) => {
+    setFormData(prev => ({ ...prev, holderId, holderKind }));
+    onUpdate(item.id, { holderId, holderKind });
   };
 
   const handleDelete = async () => {
@@ -124,42 +202,33 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({ item, onUpdate, onDelete
   const itemEntityContext = buildEntityContext('item', formData);
 
   return (
-    <div className="p-6 md:p-8 h-full overflow-y-auto custom-scrollbar space-y-8 animate-fade-in">
-      <header className="flex justify-between items-start">
-        <div className="space-y-1">
-          <div className="flex items-center gap-3 text-amber-400">
-            <Icons.Items className="w-8 h-8" />
-            <h1 className="text-3xl font-bold font-serif text-slate-100">Item Editor</h1>
-          </div>
-          <SaveStatusIndicator />
-        </div>
-        <Button variant="danger" size="sm" onClick={handleDelete}>
-          <Icons.Trash className="w-3.5 h-3.5 mr-2" />
-          Delete Item
-        </Button>
-      </header>
+    <div className={isDraftPreview ? 'h-full overflow-y-auto custom-scrollbar px-4 py-4 sm:px-5' : 'p-4 sm:p-6 md:p-8 h-full overflow-y-auto custom-scrollbar space-y-8 animate-fade-in'}>
+      {!isDraftPreview && (
+        <ItemPageHeader title={formData.name || 'Unnamed item'} onDelete={handleDelete} />
+      )}
 
-      <div className="space-y-6 bg-slate-900/50 p-6 rounded-xl border border-slate-800/50">
+      {/* In a draft preview the host (chat generator, preview dialog) is the frame. */}
+      <div className={isDraftPreview ? '@container space-y-6' : '@container space-y-6 bg-slate-900/55 p-4 sm:p-6 rounded-2xl border border-white/[0.06] shadow-card'}>
         {/* Name + Rarity */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 @xl:grid-cols-2 gap-6">
           <div>
-            <label className="block text-sm font-medium text-slate-400 mb-1.5">Item Name</label>
+            <label className={`${fieldLabelClasses} mb-1.5`}>Item Name</label>
             <input
               type="text"
               name="name"
               value={formData.name}
               onChange={handleChange}
               onBlur={handleBlur}
-              className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all placeholder:text-slate-600"
+              className={`${inputBaseClasses} w-full px-3 py-2`}
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-400 mb-1.5">Rarity</label>
+            <label className={`${fieldLabelClasses} mb-1.5`}>Rarity</label>
             <select
               name="rarity"
               value={formData.rarity}
               onChange={handleRarityChange}
-              className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all capitalize"
+              className={`${inputBaseClasses} w-full px-3 py-2 capitalize`}
             >
               {rarityOptions.map(r => (
                 <option key={r} value={r} className="capitalize">{r}</option>
@@ -168,14 +237,25 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({ item, onUpdate, onDelete
           </div>
         </div>
 
-        {/* Item Type + Attunement + Weight + Value */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <EntityAliasesField
+          entityId={item.id}
+          primaryName={formData.name}
+          aliases={formData.aliases}
+          onChange={(next) => {
+            setFormData((prev) => ({ ...prev, aliases: next }));
+            onUpdate(item.id, { aliases: next });
+          }}
+        />
+
+        {/* Item Type + Attunement + Weight + Value — sized by the panel, not the
+            viewport, so the row also fits the narrow chat-preview column. */}
+        <div className="grid grid-cols-1 @sm:grid-cols-2 @3xl:grid-cols-4 gap-4">
           <div>
-            <label className="block text-sm font-medium text-slate-400 mb-1.5">Item Type</label>
+            <label className={`${fieldLabelClasses} mb-1.5`}>Item Type</label>
             <select
               value={formData.itemType ?? ''}
               onChange={handleItemTypeChange}
-              className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all capitalize"
+              className={`${inputBaseClasses} w-full px-3 py-2 capitalize`}
             >
               <option value="">-- Select --</option>
               {itemTypeOptions.map(t => (
@@ -185,7 +265,7 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({ item, onUpdate, onDelete
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-400 mb-1.5">Weight</label>
+            <label className={`${fieldLabelClasses} mb-1.5`}>Weight</label>
             <input
               type="text"
               name="weight"
@@ -198,7 +278,7 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({ item, onUpdate, onDelete
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-400 mb-1.5">Value</label>
+            <label className={`${fieldLabelClasses} mb-1.5`}>Value</label>
             <input
               type="text"
               name="value"
@@ -211,14 +291,14 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({ item, onUpdate, onDelete
           </div>
 
           <div className="flex flex-col justify-end">
-            <label className="block text-sm font-medium text-slate-400 mb-2">Requires Attunement</label>
+            <label className={`${fieldLabelClasses} mb-1.5`}>Requires Attunement</label>
             <button
               type="button"
               onClick={handleAttunementToggle}
-              className={`flex items-center gap-2 px-3 py-2 rounded-md border text-sm font-medium transition-colors ${
+              className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-sm font-medium transition-colors ${
                 formData.attunement
-                  ? 'bg-amber-900/50 border-amber-600 text-amber-300'
-                  : 'bg-slate-950 border-slate-700 text-slate-400 hover:border-slate-500'
+                  ? 'bg-amber-400/[0.08] border-amber-300/40 text-amber-100'
+                  : 'bg-slate-950/70 border-white/10 text-slate-400 hover:border-white/[0.16] hover:text-slate-200'
               }`}
             >
               {formData.attunement ? (
@@ -230,6 +310,34 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({ item, onUpdate, onDelete
           </div>
         </div>
 
+        {/* Attunement Requirement + Starting Placement */}
+        <div className="grid grid-cols-1 @xl:grid-cols-2 gap-4">
+          {formData.attunement && (
+            <div>
+              <label htmlFor={fieldId('attunement-by')} className={`${fieldLabelClasses} mb-1.5`}>
+                Attunement Requirement
+              </label>
+              <input
+                id={fieldId('attunement-by')}
+                type="text"
+                name="attunementBy"
+                value={formData.attunementBy ?? ''}
+                onChange={handleChange}
+                onBlur={handleBlur}
+                placeholder="e.g. by a spellcaster"
+                className={`${inputBaseClasses} w-full px-3 py-2 text-sm`}
+              />
+            </div>
+          )}
+          <ItemHolderPicker
+            id={fieldId('holder')}
+            holderId={formData.holderId}
+            holderKind={formData.holderKind}
+            campaign={campaign}
+            onChange={handleHolderChange}
+          />
+        </div>
+
         {/* Description */}
         <AiTextarea
           label="Description"
@@ -239,7 +347,7 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({ item, onUpdate, onDelete
           onBlur={handleBlur}
           rows={4}
           placeholder="A detailed description of the item's appearance and history."
-          regenerateButton={<RegenerateButton fieldName="description" currentValue={formData.description} entityType="Item" entityContext={itemEntityContext} onRegenerate={handleFieldRegenerate('description')} isMockMode={isMockMode} campaignContext={campaignContext} />}
+          regenerateButton={<RegenerateButton entityId={item.id} fieldName="description" currentValue={formData.description} entityType="Item" entityContext={itemEntityContext} onRegenerate={handleFieldRegenerate('description')} isMockMode={isMockMode} campaignContext={campaignContext} />}
         />
 
         {/* Properties & Abilities */}
@@ -251,11 +359,48 @@ export const ItemEditor: React.FC<ItemEditorProps> = ({ item, onUpdate, onDelete
           onBlur={handleBlur}
           rows={4}
           placeholder="The item's mechanical properties, abilities, and rules for use."
-          regenerateButton={<RegenerateButton fieldName="properties" currentValue={formData.properties} entityType="Item" entityContext={itemEntityContext} onRegenerate={handleFieldRegenerate('properties')} isMockMode={isMockMode} campaignContext={campaignContext} />}
+          regenerateButton={<RegenerateButton entityId={item.id} fieldName="properties" currentValue={formData.properties} entityType="Item" entityContext={itemEntityContext} onRegenerate={handleFieldRegenerate('properties')} isMockMode={isMockMode} campaignContext={campaignContext} />}
         />
 
-        {/* Backlinks Panel */}
-        <BacklinksPanel entityId={item.id} entityType="item" onNavigate={onNavigate} />
+        {/* What it hides — GM-only secret nature, never sent to players */}
+        <div className="rounded-xl border border-amber-400/20 bg-amber-950/[0.12] p-4 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor={fieldId('hidden')} className={`${fieldLabelClasses} flex items-center gap-1.5 text-amber-200`}>
+              <Icons.Lock className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+              What it hides
+            </label>
+            <span className="text-[11px] text-amber-200/75">GM only — never shown to players</span>
+          </div>
+          <textarea
+            id={fieldId('hidden')}
+            name="hidden"
+            rows={3}
+            value={formData.hidden ?? ''}
+            onChange={handleChange}
+            onBlur={handleBlur}
+            placeholder="Secret curse, true identity, latent power, or hidden cost..."
+            className={`${textareaBaseClasses} w-full px-3 py-2 text-sm`}
+          />
+        </div>
+
+        {/* Structured 5.5e Item Mechanics (`rw.item-5e/1`) */}
+        <ItemMechanicsSection
+          item={formData}
+          fieldId={fieldId}
+          parsedMechanics={parsedMechanics}
+          rarity={formData.rarity}
+          attunement={Boolean(formData.attunement)}
+          attunementBy={formData.attunementBy}
+          properties={formData.properties}
+          isMockMode={isMockMode}
+          campaignContext={campaignContext}
+          onPatchMechanics={handlePatchMechanics}
+          onFlushMechanics={flushMechanicsField}
+          onApplyFilledMechanics={handleApplyFilledMechanics}
+        />
+
+        {/* Backlinks Panel — nothing can reference an unsaved draft yet */}
+        {!isDraftPreview && <BacklinksPanel entityId={item.id} entityType="item" onNavigate={onNavigate} />}
       </div>
     </div>
   );

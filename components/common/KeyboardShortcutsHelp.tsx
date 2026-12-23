@@ -17,12 +17,12 @@ export const KeyboardShortcutsHelp: React.FC<KeyboardShortcutsHelpProps> = ({ is
       onClose={onClose}
       ariaLabel="Keyboard shortcuts"
     >
-      <div className="w-72 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl overflow-hidden">
+      <div className="w-80 bg-slate-900/95 backdrop-blur-xl border border-white/10 rounded-2xl shadow-float overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-700">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.07]">
           <div className="flex items-center gap-2">
             <Icons.Keyboard className="w-4 h-4 text-amber-400" />
-            <span className="text-sm font-semibold text-slate-100">Keyboard Shortcuts</span>
+            <span className="font-serif text-[15px] font-semibold text-slate-50">Keyboard Shortcuts</span>
           </div>
           <Button
             variant="icon"
@@ -42,7 +42,7 @@ export const KeyboardShortcutsHelp: React.FC<KeyboardShortcutsHelpProps> = ({ is
               className="flex items-center justify-between px-4 py-2"
             >
               <span className="text-sm text-slate-300">{shortcut.description}</span>
-              <kbd className="ml-3 flex-shrink-0 inline-flex items-center px-2 py-0.5 rounded border border-slate-600 bg-slate-800 text-slate-300 text-xs font-mono">
+              <kbd className="ml-3 flex-shrink-0 inline-flex items-center px-2 py-0.5 rounded-md border border-white/10 bg-white/[0.05] text-amber-100 text-xs font-mono shadow-[inset_0_-1px_0_rgb(0_0_0/0.4)]">
                 {formatShortcut(shortcut)}
               </kbd>
             </li>
@@ -50,7 +50,7 @@ export const KeyboardShortcutsHelp: React.FC<KeyboardShortcutsHelpProps> = ({ is
         </ul>
 
         {/* Footer note */}
-        <div className="px-4 py-2 border-t border-slate-800">
+        <div className="px-4 py-2.5 border-t border-white/[0.06] bg-slate-950/40">
           <p className="text-xs text-slate-500">Shortcuts are suppressed when typing in inputs.</p>
         </div>
       </div>

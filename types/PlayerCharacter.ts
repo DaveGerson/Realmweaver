@@ -60,6 +60,8 @@ export interface StoryTie {
   sharedWithDm: boolean;
   /** ID-BEARING: any record of this campaign. Deleting it clears the link and keeps the tie. */
   localEntityId?: string;
+  /** A link into the AI DM app's lore graph. Carried unchanged; nothing in this app follows it. */
+  loreRef?: { snapshotHash: string; entityId: string };
 }
 
 /** A character's structured story. */

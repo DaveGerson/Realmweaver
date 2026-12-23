@@ -35,26 +35,27 @@
  *    `looseEnds` is byte-identical to what it would have been without the
  *    feature, and the manual "Add a loose end" field keeps working before and
  *    after a click. A DM who presses it has the merged text persisted through
- *    the existing `updateSessionLog` call at Save & End.
+ *    the guarded `endSession` call at Save & End.
  *
- * 5. **Only the loose ends change.** Beat titles go to `looseEnds` and nothing
- *    else; `recap` and `playerRecap` stay as they were.
+ * 5. **Never leaks to the players.** Beat titles are the GM's prep. They go to
+ *    `looseEnds` and to nothing else — never into `recap`, and above all never
+ *    into `playerRecap`, the one field written to be handed to the table.
  */
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, fireEvent } from '@testing-library/react';
 import type { Campaign, SessionLog, Beat } from '../types/index';
+import type { campaignService } from '../services/campaignService';
+import { ConfirmDialogProvider } from '../hooks/useConfirmDialog';
 import { ToastProvider } from '../hooks/useToast';
 
 const h = vi.hoisted(() => ({
-  updateSessionLog: vi.fn(),
-  endSession: vi.fn(),
+  endSession: vi.fn<typeof campaignService.endSession>(() => true),
 }));
 
 vi.mock('@/services/campaignService', () => ({
   campaignService: {
-    updateSessionLog: h.updateSessionLog,
     endSession: h.endSession,
   },
 }));
@@ -64,6 +65,11 @@ vi.mock('@/services/aiService', () => ({
 }));
 
 import { SessionEndWizard } from '../components/dialogs/SessionEndWizard';
+import { TEST_TIMEOUT } from './helpers/waits';
+
+// Each test renders the Session End wizard: on a loaded machine one passed CI's default 5 s a test
+// (5.1 s at load ~20).
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 // --- Fixture -------------------------------------------------------------
 
@@ -107,13 +113,15 @@ const makeLog = (over: Partial<SessionLog> = {}): SessionLog => ({
 const renderWizard = (log: SessionLog = makeLog()) =>
   render(
     <ToastProvider>
-      <SessionEndWizard
-        campaign={campaign}
-        sessionLog={log}
-        isMockMode={true}
-        onComplete={() => {}}
-        onCancel={() => {}}
-      />
+      <ConfirmDialogProvider>
+        <SessionEndWizard
+          campaign={campaign}
+          sessionLog={log}
+          isMockMode={true}
+          onComplete={() => {}}
+          onCancel={() => {}}
+        />
+      </ConfirmDialogProvider>
     </ToastProvider>
   );
 
@@ -128,11 +136,10 @@ const queryCarryButton = () => screen.queryByRole('button', { name: /unfinished 
 const saveAndEnd = () => {
   fireEvent.click(screen.getByRole('button', { name: /Save & End/i }));
   fireEvent.click(screen.getByRole('button', { name: /^End Session$/i }));
-  return h.updateSessionLog.mock.calls[0][1] as Partial<SessionLog>;
+  return h.endSession.mock.calls[0][0]!.wrapUp!;
 };
 
 beforeEach(() => {
-  h.updateSessionLog.mockClear();
   h.endSession.mockClear();
 });
 
@@ -300,7 +307,7 @@ describe('SessionEndWizard — carry-forward is purely additive', () => {
     expect(h.endSession).toHaveBeenCalled();
   });
 
-  it('persists the merged text through the existing updateSessionLog call', () => {
+  it('persists the merged text together with the session close', () => {
     renderWizard(makeLog({ looseEnds: 'The regent still watches the harbour.' }));
     gotoLooseEnds();
     fireEvent.click(carryButton());
@@ -310,8 +317,8 @@ describe('SessionEndWizard — carry-forward is purely additive', () => {
     expect(payload.looseEnds).toBe(
       `The regent still watches the harbour.\n${OPEN_BEAT_A}\n${OPEN_BEAT_B}`
     );
-    expect(h.updateSessionLog).toHaveBeenCalledTimes(1);
-    expect(h.updateSessionLog.mock.calls[0][0]).toBe('sess-1');
+    expect(h.endSession).toHaveBeenCalledTimes(1);
+    expect(h.endSession.mock.calls[0][0]!.sessionId).toBe('sess-1');
   });
 
   it('leaves the manual "Add a loose end" field working afterwards', () => {
@@ -330,7 +337,7 @@ describe('SessionEndWizard — carry-forward is purely additive', () => {
   });
 });
 
-describe('SessionEndWizard — carrying beats only changes the loose ends', () => {
+describe('SessionEndWizard — unfinished beats never reach the players', () => {
   it('writes the beat titles to looseEnds and to nothing else', () => {
     renderWizard(makeLog({ recap: 'The party lost the ledger.', playerRecap: 'You lost the ledger.' }));
     gotoLooseEnds();

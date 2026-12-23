@@ -6,6 +6,7 @@ import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
 import { ENTITY_TYPE_CONFIG } from '../../utils/entityUtils';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
+import { StartTableDialog, type NewTable } from '../dialogs/StartTableDialog';
 import { isPlayableSession } from '@/utils/partyKnowledge';
 
 interface CrossCampaignDashboardProps {
@@ -15,6 +16,8 @@ interface CrossCampaignDashboardProps {
   onCreateCampaign: () => void;
   onDuplicateCampaign: (id: string) => void;
   onDeleteCampaign: (id: string) => void;
+  /** Runs the same campaign for another group, from its preparation. */
+  onStartTable: (id: string, table: NewTable) => void;
 }
 
 // --- Helpers ---
@@ -73,10 +76,11 @@ interface CampaignCardProps {
   campaign: Campaign;
   onSwitch: () => void;
   onDuplicate: () => void;
+  onStartTable: () => void;
   onDelete: () => void;
 }
 
-const CampaignCard: React.FC<CampaignCardProps> = ({ campaign, onSwitch, onDuplicate, onDelete }) => {
+const CampaignCard: React.FC<CampaignCardProps> = ({ campaign, onSwitch, onDuplicate, onStartTable, onDelete }) => {
   const { confirm } = useConfirmDialog();
 
   const dmStyle: DmStyle = campaign.dmStyle ?? 'standard';
@@ -112,6 +116,22 @@ const CampaignCard: React.FC<CampaignCardProps> = ({ campaign, onSwitch, onDupli
         {/* Setting */}
         {settingLabel && (
           <p className="text-sm text-slate-400 line-clamp-1 mb-3">{settingLabel}</p>
+        )}
+
+        {(campaign.tableRun?.scheduleLabel || campaign.tableRun?.divergedFromModule) && (
+          <div className="mb-3 flex flex-wrap gap-1.5 text-xs text-slate-300">
+            {campaign.tableRun.scheduleLabel && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-slate-600 px-2 py-0.5">
+                <Icons.PlayerCharacters className="h-3 w-3" aria-hidden="true" />
+                {campaign.tableRun.scheduleLabel}
+              </span>
+            )}
+            {campaign.tableRun.divergedFromModule && (
+              <span className="rounded-full border border-slate-600 px-2 py-0.5" title={campaign.tableRun.divergenceNote}>
+                Off the written path
+              </span>
+            )}
+          </div>
         )}
 
         {/* Entity count badges — colors derived from ENTITY_TYPE_CONFIG */}
@@ -157,7 +177,7 @@ const CampaignCard: React.FC<CampaignCardProps> = ({ campaign, onSwitch, onDupli
       </div>
 
       {/* Card footer — actions */}
-      <div className="px-4 py-3 border-t border-slate-700 flex items-center gap-2">
+      <div className="px-4 py-3 border-t border-slate-700 flex flex-wrap items-center gap-2">
         <Button
           variant="primary"
           size="sm"
@@ -177,6 +197,17 @@ const CampaignCard: React.FC<CampaignCardProps> = ({ campaign, onSwitch, onDupli
         >
           <Icons.Duplicate className="w-3.5 h-3.5" />
           <span className="hidden sm:inline ml-1.5">Duplicate</span>
+        </Button>
+
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={onStartTable}
+          title="Run this campaign for another group"
+          aria-label={`Start another table of ${campaign.title}`}
+        >
+          <Icons.PlayerCharacters className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline ml-1.5">New table</span>
         </Button>
 
         <Button
@@ -220,7 +251,9 @@ export const CrossCampaignDashboard: React.FC<CrossCampaignDashboardProps> = ({
   onCreateCampaign,
   onDuplicateCampaign,
   onDeleteCampaign,
+  onStartTable,
 }) => {
+  const [tableFor, setTableFor] = useState<Campaign | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
 
   // Sort: put campaigns with more recent session activity first.
@@ -285,6 +318,7 @@ export const CrossCampaignDashboard: React.FC<CrossCampaignDashboardProps> = ({
               campaign={campaign}
               onSwitch={() => onSwitchCampaign(campaign.id)}
               onDuplicate={() => onDuplicateCampaign(campaign.id)}
+              onStartTable={() => setTableFor(campaign)}
               onDelete={() => onDeleteCampaign(campaign.id)}
             />
           ))}
@@ -298,6 +332,13 @@ export const CrossCampaignDashboard: React.FC<CrossCampaignDashboardProps> = ({
           <p className="text-slate-500 text-sm mt-2">No campaigns match "{searchTerm.trim()}".</p>
         )}
       </div>
+      {tableFor && (
+        <StartTableDialog
+          campaign={tableFor}
+          onClose={() => setTableFor(null)}
+          onStart={table => { onStartTable(tableFor.id, table); setTableFor(null); }}
+        />
+      )}
     </div>
   );
 };

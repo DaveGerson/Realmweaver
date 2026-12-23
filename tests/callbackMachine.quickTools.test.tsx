@@ -37,11 +37,14 @@
  *    actually landed: `addAutoEvent` reports false when no session is live,
  *    and in that case the DM is not told it was logged and can try again.
  *
- * 6. **A spent secret can be flipped in one tap.** When — and only when — the
- *    sample included a secret, using the complication offers a mark-revealed
- *    control for that secret. One tap reveals it against the live session; a
- *    second tap does nothing, because it is already revealed. A sample with no
- *    secret in it never shows the control.
+ * 6. **A spent lead is "Party learned this", in one tap** .
+ *    When — and only when — the sample included a secret, using the
+ *    complication offers "Party learned this" for it, titled "Records in
+ *    tonight's session log that the party learned this lead". One tap records
+ *    it against the session where "Use It" succeeded (`recordPartyLearned`, which writes the
+ *    lead into that same session's log) and the control reads
+ *    "Recorded as learned"; a second tap does nothing. A sample with no secret
+ *    in it never shows the control.
  *
  * 7. **"Another" resamples.** The second action clears the card and runs the
  *    whole thing again — a fresh sample, a fresh generation — and is itself
@@ -55,7 +58,7 @@
  *    alert, writes nothing to the store, and leaves the button usable.
  *
  * 10. **It is GM-private.** The only store writes this flow can make are the
- *     `coach-used` running-log entry and the secret reveal. Nothing here
+ *     `coach-used` running-log entry and the lead recorded as learned. Nothing here
  *     touches a recap, least of all the player-facing one.
  *
  * 11. Slate/amber only — indigo belongs to RealmChat.
@@ -67,12 +70,19 @@ import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/re
 import type { Campaign, SessionLog, Scene, Adventure } from '../types/index';
 import { ToastProvider } from '../hooks/useToast';
 import { ConfirmDialogProvider } from '../hooks/useConfirmDialog';
+import { TEST_TIMEOUT } from './helpers/waits';
+
+// Each test renders the quick tools: at load ~20 one took 2.7 s, over half of CI's default 5 s a
+// test, so the file's tests get a loaded machine's budget.
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 const h = vi.hoisted(() => ({
   generateCallbackComplication: vi.fn(),
   buildCampaignContext: vi.fn((_options: Record<string, unknown>) => 'COACH-CONTEXT'),
   addAutoEvent: vi.fn((_type: string, _content: string) => true),
-  recordPartyLearned: vi.fn(),
+  recordPartyLearned: vi.fn(() => true),
+  getActiveCampaign: vi.fn(),
+  inDocument: vi.fn(<T,>(_id: string, write: () => T): T => write()),
   addDiceRollToSession: vi.fn(),
   createNpc: vi.fn(),
   updateNpc: vi.fn(),
@@ -95,8 +105,10 @@ vi.mock('@/services/contextBuilder', () => ({ buildCampaignContext: h.buildCampa
 
 vi.mock('@/services/campaignService', () => ({
   campaignService: {
+    inDocument: h.inDocument,
     addAutoEvent: h.addAutoEvent,
     recordPartyLearned: h.recordPartyLearned,
+    getActiveCampaign: h.getActiveCampaign,
     addDiceRollToSession: h.addDiceRollToSession,
     createNpc: h.createNpc,
     updateNpc: h.updateNpc,
@@ -187,7 +199,10 @@ function makeCampaign(over: Record<string, unknown> = {}): Campaign {
       session({
         id: 's1',
         sessionDate: '2026-01-01',
-        structuredNotes: [{ id: 'n1', timestamp: '2026-01-01T20:00:00.000Z', content: 'Serah bargained.', taggedEntityIds: ['npc-serah'] }],
+        structuredNotes: [{
+          id: 'n1', type: 'npc-appearance', timestamp: '2026-01-01T20:00:00.000Z',
+          content: 'Serah bargained.', taggedEntityIds: ['npc-serah'],
+        }],
       }),
       LIVE_SESSION,
     ],
@@ -200,6 +215,7 @@ function makeCampaign(over: Record<string, unknown> = {}): Campaign {
         title: 'The Ashen Key',
         content: 'The clerk keeps it.',
         category: 'secret',
+        isRevealed: false,
         createdAt: '2026-01-01',
         linkedEntityIds: ['npc-here'],
       },
@@ -210,9 +226,9 @@ function makeCampaign(over: Record<string, unknown> = {}): Campaign {
   } as unknown as Campaign;
 }
 
-function renderPanel(over: { campaign?: Campaign; sessionLog?: SessionLog; activeScene?: Scene | null; isMockMode?: boolean } = {}) {
+function panelTree(over: { campaign?: Campaign; sessionLog?: SessionLog; activeScene?: Scene | null; isMockMode?: boolean; canRecordDiscovery?: boolean } = {}) {
   const campaign = over.campaign ?? makeCampaign();
-  return render(
+  return (
     <ToastProvider>
       <ConfirmDialogProvider>
         <QuickToolsPanel
@@ -226,6 +242,7 @@ function renderPanel(over: { campaign?: Campaign; sessionLog?: SessionLog; activ
           mobileTab="tools"
           canShowCombatTracker
           canShowSecretsTracker
+          canRecordDiscovery={over.canRecordDiscovery}
           onOpenCoach={() => {}}
           onOpenCombat={() => {}}
           onCyclePlotStatus={() => {}}
@@ -235,9 +252,17 @@ function renderPanel(over: { campaign?: Campaign; sessionLog?: SessionLog; activ
   );
 }
 
+function renderPanel(over: Parameters<typeof panelTree>[0] = {}) {
+  return render(panelTree(over));
+}
+
 const complicateButton = () => screen.getByRole('button', { name: /complicate this/i });
 const useItButton = () => screen.getByRole('button', { name: /use it/i });
 const anotherButton = () => screen.getByRole('button', { name: /another/i });
+/** "Party learned this" (; it read "Mark secret revealed" before). */
+const LEARNED = /party learned this/i;
+const RECORDED = /recorded as learned/i;
+const TAP_TITLE = "Records in tonight's session log that the party learned this lead";
 
 /** A promise the test resolves by hand, for pinning the in-flight state. */
 function deferred<T>() {
@@ -251,6 +276,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.buildCampaignContext.mockReturnValue('COACH-CONTEXT');
   h.addAutoEvent.mockReturnValue(true);
+  h.recordPartyLearned.mockReturnValue(true);
+  h.getActiveCampaign.mockReturnValue(makeCampaign());
   h.generateCallbackComplication.mockResolvedValue(COMPLICATION);
   vi.spyOn(Math, 'random').mockReturnValue(0);
 });
@@ -464,41 +491,81 @@ describe('Use It logs the complication, once', () => {
   });
 });
 
-// --- 6. the secret flip ---------------------------------------------------
+// --- 6. "Party learned this" ---------------------------------------------
 
-describe('a spent secret can be flipped in one tap', () => {
-  it('offers the flip after the complication is used', async () => {
+describe('a spent lead is "Party learned this", in one tap', () => {
+  it('a refused recording keeps the result and retry control without claiming success', async () => {
+    h.recordPartyLearned.mockReturnValueOnce(false);
     renderPanel();
     fireEvent.click(complicateButton());
     await screen.findByText(COMPLICATION);
-    expect(screen.queryByRole('button', { name: /reveal/i })).toBeNull();
-
     fireEvent.click(useItButton());
-    expect(await screen.findByRole('button', { name: /reveal/i })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: LEARNED }));
+    expect(await screen.findByText("Couldn't record it: that session log's entries can't be read.")).toBeTruthy();
+    expect(screen.getByText(COMPLICATION)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: RECORDED })).toBeNull();
+    expect((screen.getByRole('button', { name: LEARNED }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: LEARNED }));
+    expect(await screen.findByRole('button', { name: RECORDED })).toBeTruthy();
+    expect(h.recordPartyLearned).toHaveBeenCalledTimes(2);
   });
 
-  it('reveals the sampled secret against the live session', async () => {
-    renderPanel();
+  it('an answer arriving after a document switch keeps its original document for both writes', async () => {
+    const answer = deferred<string>();
+    h.generateCallbackComplication.mockReturnValueOnce(answer.promise);
+    const view = renderPanel();
     fireEvent.click(complicateButton());
+    view.rerender(panelTree({ campaign: makeCampaign({ id: 'camp-2', activeSessionId: 'other-session' }) }));
+    answer.resolve(COMPLICATION);
     await screen.findByText(COMPLICATION);
     fireEvent.click(useItButton());
-
-    const flip = await screen.findByRole('button', { name: /reveal/i });
-    fireEvent.click(flip);
-    await waitFor(() => expect(h.recordPartyLearned).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByRole('button', { name: LEARNED }));
+    expect(h.inDocument.mock.calls.map(call => call[0])).toEqual(['camp-1', 'camp-1']);
     expect(h.recordPartyLearned).toHaveBeenCalledWith('sec-key', 's2');
   });
 
-  it('does not reveal twice', async () => {
+  it('offers "Party learned this" after the complication is used, saying what it records', async () => {
+    renderPanel();
+    fireEvent.click(complicateButton());
+    await screen.findByText(COMPLICATION);
+    expect(screen.queryByRole('button', { name: LEARNED })).toBeNull();
+
+    fireEvent.click(useItButton());
+    const tap = await screen.findByRole('button', { name: LEARNED });
+    expect(tap.textContent).toBe('Party learned this');
+    expect(tap.getAttribute('title')).toBe(TAP_TITLE);
+    expect((tap as HTMLButtonElement).disabled).toBe(false);
+    // The old words are gone: nothing on the card says "reveal".
+    expect(screen.queryByRole('button', { name: /reveal/i })).toBeNull();
+  });
+
+  it('records the sampled lead against the used session, then reads "Recorded as learned"', async () => {
     renderPanel();
     fireEvent.click(complicateButton());
     await screen.findByText(COMPLICATION);
     fireEvent.click(useItButton());
 
-    const flip = await screen.findByRole('button', { name: /reveal/i });
-    fireEvent.click(flip);
+    const tap = await screen.findByRole('button', { name: LEARNED });
+    fireEvent.click(tap);
     await waitFor(() => expect(h.recordPartyLearned).toHaveBeenCalledTimes(1));
-    fireEvent.click(flip);
+    expect(h.recordPartyLearned).toHaveBeenCalledWith('sec-key', 's2');
+    const done = await screen.findByRole('button', { name: RECORDED });
+    expect(done.textContent).toBe('Recorded as learned');
+    expect((done as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: LEARNED })).toBeNull();
+  });
+
+  it('does not record twice', async () => {
+    renderPanel();
+    fireEvent.click(complicateButton());
+    await screen.findByText(COMPLICATION);
+    fireEvent.click(useItButton());
+
+    const tap = await screen.findByRole('button', { name: LEARNED });
+    fireEvent.click(tap);
+    await waitFor(() => expect(h.recordPartyLearned).toHaveBeenCalledTimes(1));
+    fireEvent.click(tap);
+    fireEvent.click(screen.getByRole('button', { name: RECORDED }));
     expect(h.recordPartyLearned).toHaveBeenCalledTimes(1);
   });
 
@@ -513,7 +580,7 @@ describe('a spent secret can be flipped in one tap', () => {
 
     fireEvent.click(useItButton());
     await waitFor(() => expect(h.addAutoEvent).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole('button', { name: /reveal/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: LEARNED })).toBeNull();
   });
 });
 
@@ -550,20 +617,24 @@ describe('Another resamples and regenerates', () => {
     await screen.findByText('Take three.');
   });
 
-  it('starts the log-and-reveal actions over for the new complication', async () => {
+  it('starts the log and "Party learned this" actions over for the new complication', async () => {
     renderPanel();
     fireEvent.click(complicateButton());
     await screen.findByText(COMPLICATION);
     fireEvent.click(useItButton());
     await waitFor(() => expect(h.addAutoEvent).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByRole('button', { name: LEARNED }));
+    await screen.findByRole('button', { name: RECORDED });
 
     h.generateCallbackComplication.mockResolvedValue('A second, entirely different problem.');
     fireEvent.click(anotherButton());
     await screen.findByText('A second, entirely different problem.');
 
     expect(screen.queryByText(/logged/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: RECORDED })).toBeNull();
     fireEvent.click(useItButton());
     await waitFor(() => expect(h.addAutoEvent).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('button', { name: LEARNED })).toBeTruthy();
   });
 });
 
@@ -625,14 +696,14 @@ describe('a failed generation says so and changes nothing', () => {
 // --- 10 & 11. GM-private, and on-theme ------------------------------------
 
 describe('GM-private, slate and amber', () => {
-  it('never writes anything but the running-log entry and the reveal', async () => {
+  it('never writes anything but the running-log entry and the lead recorded as learned', async () => {
     renderPanel();
     fireEvent.click(complicateButton());
     await screen.findByText(COMPLICATION);
     fireEvent.click(useItButton());
     await waitFor(() => expect(h.addAutoEvent).toHaveBeenCalledTimes(1));
-    const flip = await screen.findByRole('button', { name: /reveal/i });
-    fireEvent.click(flip);
+    const tap = await screen.findByRole('button', { name: LEARNED });
+    fireEvent.click(tap);
     await waitFor(() => expect(h.recordPartyLearned).toHaveBeenCalledTimes(1));
 
     expect(h.updateSessionLog).not.toHaveBeenCalled();
@@ -645,7 +716,19 @@ describe('GM-private, slate and amber', () => {
     fireEvent.click(complicateButton());
     await screen.findByText(COMPLICATION);
     fireEvent.click(useItButton());
-    await screen.findByRole('button', { name: /reveal/i });
+    await screen.findByRole('button', { name: LEARNED });
     expect(container.innerHTML).not.toMatch(/indigo/);
   });
+});
+
+
+it('keeps game-copy learning actions unavailable in both Leads & Lore and a used callback', async () => {
+  renderPanel({ canRecordDiscovery: false });
+  fireEvent.click(complicateButton());
+  await screen.findByText(COMPLICATION);
+  fireEvent.click(useItButton());
+  expect(screen.queryByRole('button', { name: LEARNED })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Leads & Lore/i }));
+  expect(screen.queryByRole('button', { name: LEARNED })).toBeNull();
+  expect(h.recordPartyLearned).not.toHaveBeenCalled();
 });

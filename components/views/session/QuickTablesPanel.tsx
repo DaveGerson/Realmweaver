@@ -56,11 +56,12 @@ export const QuickTablesPanel: React.FC = () => {
                 variant="secondary"
                 size="sm"
                 onClick={() => setExpanded((prev) => !prev)}
-                className="w-full justify-start"
+                aria-expanded={expanded}
+                className={twMerge('w-full justify-start h-10 md:h-9', expanded && 'border-amber-300/40 bg-white/[0.1]')}
             >
-                <Icons.List className="w-4 h-4 mr-2 text-amber-400" />
+                <Icons.List className="w-4 h-4 mr-2 text-amber-300" aria-hidden="true" />
                 Quick Tables
-                <Icons.ChevronDown className={twMerge('w-3 h-3 ml-auto text-slate-500 transition-transform', expanded && 'rotate-180')} />
+                <Icons.ChevronDown className={twMerge('w-3.5 h-3.5 ml-auto text-slate-400 transition-transform', expanded && 'rotate-180')} aria-hidden="true" />
             </Button>
 
             {expanded && (
@@ -71,25 +72,25 @@ export const QuickTablesPanel: React.FC = () => {
                                 key={table.title}
                                 type="button"
                                 onClick={() => handleRoll(table)}
-                                className="w-full flex items-center justify-between gap-2 text-xs px-2 py-1.5 rounded-md bg-slate-800 border border-slate-700 hover:bg-slate-700/60 text-left transition-colors"
+                                className="w-full min-h-10 md:min-h-9 flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded-lg border border-white/[0.07] bg-white/[0.025] hover:bg-white/[0.06] hover:border-white/[0.12] text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
                             >
                                 <span className="text-slate-200 truncate">{table.title}</span>
-                                <span className="text-slate-500 font-mono flex-shrink-0">{table.dieType}</span>
+                                <span className="text-slate-400 font-mono flex-shrink-0">{table.dieType}</span>
                             </button>
                         ))}
                     </div>
 
                     {lastRoll && (
-                        <div className="rounded-md border border-amber-700/40 bg-amber-900/10 p-2.5 space-y-1.5">
+                        <div className="surface-page rounded-xl p-3 space-y-2" aria-live="polite">
                             <div className="flex items-center justify-between gap-2">
-                                <span className="text-[11px] font-bold text-amber-400 uppercase tracking-wider truncate">
+                                <span className="text-[11px] font-semibold text-amber-300/90 uppercase tracking-[0.14em] truncate">
                                     {lastRoll.table.title}
                                 </span>
-                                <span className="text-[11px] text-slate-500 font-mono flex-shrink-0">rolled {lastRoll.roll}</span>
+                                <span className="text-[11px] text-slate-400 font-mono tabular-nums flex-shrink-0">rolled {lastRoll.roll}</span>
                             </div>
-                            <p className="text-sm text-slate-200 leading-relaxed">{lastRoll.entry.result}</p>
-                            <Button variant="secondary" size="sm" onClick={handleLogIt} disabled={logged}>
-                                <Icons.Check className="w-3.5 h-3.5 mr-1.5" />
+                            <p className="font-serif text-[15px] text-slate-100 leading-relaxed">{lastRoll.entry.result}</p>
+                            <Button variant="secondary" size="sm" onClick={handleLogIt} disabled={logged} className="h-9">
+                                <Icons.Check className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
                                 {logged ? 'Logged' : 'Log it'}
                             </Button>
                         </div>

@@ -1,9 +1,11 @@
+
 // components/views/TonightsTable.tsx
 //
 // Tonight's Table (design: docs/design/storyteller-first-design.md, P1) — the
 // story-first campaign home. It answers "what matters tonight?" instead of
-// "what data exists?", with zero clicks and zero upkeep: four derived panels
-// over shipped campaign data, and one button into the Session Prep Wizard.
+// "what data exists?", leading with the recap and populated story signals,
+// then gathering missing material into one invitation and keeping session
+// and play routes close at hand.
 //
 // Copy rules (docs/design/schema-presentation-guide.md): second person,
 // present tense, plain verbs, no data-modeling words, no exclamation marks, no
@@ -14,8 +16,11 @@
 import React, { Suspense, useMemo, useState } from 'react';
 import type { Campaign } from '../../types/index';
 import { Button } from '../common/Button';
+import { Icons } from '../common/Icons';
+import { PageHeader } from '../common/PageHeader';
 import { ENTITY_TYPE_CONFIG } from '../../utils/entityUtils';
 import {
+  type NpcLastAppearance,
   getLastCompletedSession,
   getPlayedSessionsInOrder,
   deriveNpcLastAppearances,
@@ -46,9 +51,11 @@ export interface TonightsTableProps {
   onGoLive: (sessionLogId: string) => void;
   /**
    * The near-zero-prep on-ramp (docs/design/unstructured-play.md): start a
-   * freeform session with no wizard at all. The button is hidden when absent.
+   * freeform live session in the Session Runner with no wizard at all. Hidden when absent.
    */
   onQuickStart?: () => void;
+  /** Opens the starter wizard again. Offered while the campaign is empty. Hidden when absent. */
+  onDraftStarter?: () => void;
   /**
    * Routed straight through to the Session Prep Wizard's cold-open action.
    * Optional (default `false`, the real provider path) so a pre-existing
@@ -58,20 +65,14 @@ export interface TonightsTableProps {
   isMockMode?: boolean;
 }
 
-/**
- * Resolves a secret's linked id to a display name, wherever it lives — a
- * secret can point at an NPC, a location, a faction, an item, or a plot.
- */
-function resolveLinkedEntityName(campaign: Campaign, id: string): string | null {
-  return (
-    campaign.npcs.find((n) => n.id === id)?.name ??
-    campaign.locations.find((l) => l.id === id)?.name ??
-    campaign.factions.find((f) => f.id === id)?.name ??
-    campaign.items.find((i) => i.id === id)?.name ??
-    (campaign.plots ?? []).find((p) => p.id === id)?.title ??
-    null
-  );
-}
+/** The shared look of every populated story panel on this screen. */
+const PANEL = 'surface-card rounded-xl p-4 md:p-5 space-y-3';
+/** Panel headings: small letter-spaced caps with a quiet icon. */
+const PANEL_HEADING = 'flex items-center gap-2 text-[11px] font-semibold text-amber-300/90 uppercase tracking-[0.18em]';
+/** A clickable row inside a panel. */
+const ROW = 'w-full text-left px-3 py-2.5 rounded-lg border border-transparent bg-white/[0.025] hover:bg-white/[0.06] hover:border-white/[0.06] transition-colors';
+/** The recap is the lead narrative, set apart from the smaller story signals. */
+const RECAP_PANEL = 'surface-page rounded-2xl p-5 md:p-7 space-y-3';
 
 /** A starred running-log entry (P4's "engraved moment"), tied back to its session. */
 interface EngravedMoment {
@@ -92,9 +93,8 @@ interface EngravedMoment {
  *
  * Deliberately re-walked here rather than shared with
  * `services/ai/dmCoach.ts`'s cold-open walker (which caps at the five most
- * recent, newest first, for the prompt) — both derive from
- * `getPlayedSessionsInOrder`, but hoisting one shared walker belongs in
- * `utils/storyDerivations.ts`, outside this lane's file allowlist.
+ * recent, newest first, for the prompt). Both derive from
+ * `getPlayedSessionsInOrder`, but use different order and filtering rules.
  */
 function deriveEngravedMoments(campaign: Campaign): EngravedMoment[] {
   const moments: EngravedMoment[] = [];
@@ -113,7 +113,52 @@ function deriveEngravedMoments(campaign: Campaign): EngravedMoment[] {
   return moments;
 }
 
-export const TonightsTable: React.FC<TonightsTableProps> = ({ campaign, onNavigate, onGoLive, onQuickStart, isMockMode = false }) => {
+function OffstagePanel({ offstage, onNavigate }: {
+  offstage: NpcLastAppearance[];
+  onNavigate: TonightsTableProps['onNavigate'];
+}) {
+  const npcAccent = ENTITY_TYPE_CONFIG.npc.color;
+  return (
+    <section role="region" aria-labelledby="tt-offstage" className={PANEL}>
+      <h2 id="tt-offstage" className={PANEL_HEADING}>
+        <Icons.NPCs className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+        Who's been offstage
+      </h2>
+      <p className="mb-2 text-xs text-slate-400">Last seen uses logged entrances and confirmed appearances. Older sessions may have only a plan.</p>
+      <ul className="space-y-1.5">
+        {offstage.map((appearance) => (
+          <li key={appearance.npcId}>
+            <button
+              onClick={() => onNavigate('npc', appearance.npcId)}
+              className={ROW}
+            >
+              <span className={`block font-serif font-semibold text-${npcAccent}-300`}>{appearance.npcName}</span>
+              <span className="block text-xs text-slate-500">{formatLastSeenLabel(appearance)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function holdsRecap(session: ReturnType<typeof getLastCompletedSession>): boolean {
+  return !!session && !!((session.recap ?? '').trim() || (session.looseEnds ?? '').trim());
+}
+
+/** The starter wizard again, for a campaign with nobody, nowhere and nothing planned. */
+function DraftStarterOffer({ campaign, onDraftStarter }: Pick<TonightsTableProps, 'campaign' | 'onDraftStarter'>) {
+  const isEmpty = campaign.npcs.length + campaign.locations.length + campaign.adventures.length === 0;
+  if (!onDraftStarter || !isEmpty) return null;
+  return (
+    <Button variant="secondary" size="sm" onClick={onDraftStarter}>
+      Draft a starting cast
+    </Button>
+  );
+}
+
+/** Tonight's Table: what matters tonight, read from what the GM has already written. */
+export const TonightsTable: React.FC<TonightsTableProps> = ({ campaign, onNavigate, onGoLive, onQuickStart, onDraftStarter, isMockMode = false }) => {
   const [isPrepOpen, setIsPrepOpen] = useState(false);
 
   const lastCompleted = useMemo(() => getLastCompletedSession(campaign), [campaign]);
@@ -125,8 +170,10 @@ export const TonightsTable: React.FC<TonightsTableProps> = ({ campaign, onNaviga
   );
   const loadedGuns = useMemo(() => deriveLoadedGuns(campaign), [campaign]);
   const moments = useMemo(() => deriveEngravedMoments(campaign), [campaign]);
+  const hasStorySignals = openThreads.length > 0 || offstage.length > 0 || spotlight.length > 0 || loadedGuns.length > 0 || moments.length > 0;
+  const hasRecap = holdsRecap(lastCompleted);
 
-  // Same live-session check the Session Manager's "Prepare Session" button
+  // Same live-session check the Session Timeline's "Prepare Session" button
   // uses: prefer the explicit activeSessionId, fall back to status==='active'.
   const liveSession = campaign.activeSessionId
     ? campaign.sessionLogs?.find((s) => s.id === campaign.activeSessionId)
@@ -134,7 +181,6 @@ export const TonightsTable: React.FC<TonightsTableProps> = ({ campaign, onNaviga
   const isSessionLive = !!liveSession;
 
   const plotAccent = ENTITY_TYPE_CONFIG.plot.color;
-  const npcAccent = ENTITY_TYPE_CONFIG.npc.color;
   const sessionLogAccent = ENTITY_TYPE_CONFIG['session-log'].color;
   const pcAccent = ENTITY_TYPE_CONFIG['player-character'].color;
 
@@ -144,57 +190,70 @@ export const TonightsTable: React.FC<TonightsTableProps> = ({ campaign, onNaviga
   };
 
   return (
-    <div className="p-6 md:p-8 h-full overflow-y-auto custom-scrollbar space-y-8 animate-fade-in">
-      <header>
-        <h1 className="text-3xl font-bold font-serif text-slate-100">Tonight's Table</h1>
-        <p className="text-slate-400">Everything the table is waiting on, gathered in one place.</p>
-      </header>
+    <div className="p-6 md:p-10 h-full overflow-y-auto custom-scrollbar space-y-8 animate-fade-in max-w-[1400px] mx-auto">
+      <div className="space-y-5">
+        <PageHeader
+          eyebrow={
+            campaign.tableRun?.scheduleLabel
+              ? `${campaign.title} · ${campaign.tableRun.scheduleLabel}`
+              : campaign.title
+          }
+          icon="Tonight"
+          title="Tonight's Table"
+          description="Everything the table is waiting on, gathered in one place."
+          actions={
+            <>
+              {onQuickStart && (
+                <Button
+                  variant="secondary"
+                  onClick={onQuickStart}
+                  disabled={isSessionLive}
+                  title={isSessionLive ? 'A session is already live' : 'No prep tonight? Open a freeform session and run it live.'}
+                >
+                  <Icons.Live className="w-4 h-4 mr-2" aria-hidden="true" />
+                  Start a live session
+                </Button>
+              )}
+              <Button
+                onClick={() => setIsPrepOpen(true)}
+                disabled={isSessionLive}
+                title={isSessionLive ? 'A session is already live' : undefined}
+              >
+                <Icons.Sparkles className="w-4 h-4 mr-2" aria-hidden="true" />
+                Prep tonight's session
+              </Button>
+            </>
+          }
+        />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Previously on */}
-        <section
-          role="region"
-          aria-labelledby="tt-previously-on"
-          className="bg-slate-800/60 border border-slate-700 rounded-xl p-5 space-y-3"
-        >
-          <h2 id="tt-previously-on" className="text-sm font-bold text-slate-300 uppercase tracking-wider">
-            Previously on
-          </h2>
-          {!lastCompleted ? (
-            <p className="text-sm text-slate-400 italic">
-              Your table hasn't sat down yet. Prep tonight's session and the story starts here.
-            </p>
-          ) : !(lastCompleted.recap ?? '').trim() && !(lastCompleted.looseEnds ?? '').trim() ? (
-            <p className="text-sm text-slate-400 italic">
-              Last session ended without a word written down. Jot the recap in the session log and it will greet you here next time.
-            </p>
-          ) : (
+      </div>
+
+      <div className="space-y-5">
+        {/* The recap and opening stay first and read like story, not another dashboard card. */}
+        {hasRecap && lastCompleted && (
+          <section role="region" aria-labelledby="tt-previously-on" className={RECAP_PANEL}>
+            <h2 id="tt-previously-on" className="text-[11px] font-semibold uppercase tracking-[0.18em] text-amber-300/90">
+              Previously on
+            </h2>
             <div className="space-y-2">
-              <p className="text-xs font-semibold text-amber-300/80 uppercase tracking-wide">{lastCompleted.title}</p>
+              <p className="font-serif text-lg font-semibold text-slate-100">{lastCompleted.title}</p>
               {(lastCompleted.recap ?? '').trim() && (
-                <p className="text-sm text-slate-200 whitespace-pre-wrap">{lastCompleted.recap}</p>
+                <p className="font-serif text-base leading-relaxed text-slate-100 whitespace-pre-wrap">{lastCompleted.recap}</p>
               )}
               {(lastCompleted.looseEnds ?? '').trim() && (
-                <p className="text-sm text-slate-400 whitespace-pre-wrap">{lastCompleted.looseEnds}</p>
+                <p className="text-sm leading-relaxed text-slate-300 whitespace-pre-wrap">{lastCompleted.looseEnds}</p>
               )}
             </div>
-          )}
-        </section>
+          </section>
+        )}
 
-        {/* Open threads */}
-        <section
-          role="region"
-          aria-labelledby="tt-open-threads"
-          className="bg-slate-800/60 border border-slate-700 rounded-xl p-5 space-y-3"
-        >
-          <h2 id="tt-open-threads" className="text-sm font-bold text-slate-300 uppercase tracking-wider">
-            Open threads
-          </h2>
-          {openThreads.length === 0 ? (
-            <p className="text-sm text-slate-400 italic">
-              Nothing is pulling at the party yet. Open a thread when a question starts to itch.
-            </p>
-          ) : (
+        {/* Populated signals lead; missing categories are gathered into one invitation below. */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 md:gap-5">
+          {openThreads.length > 0 && <section role="region" aria-labelledby="tt-open-threads" className={PANEL}>
+            <h2 id="tt-open-threads" className={PANEL_HEADING}>
+              <Icons.Plot className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+              Open threads
+            </h2>
             <ul className="space-y-1.5">
               {openThreads.map((thread) => {
                 // Pressure (unstructured play): the plot's countdown and its
@@ -206,9 +265,9 @@ export const TonightsTable: React.FC<TonightsTableProps> = ({ campaign, onNaviga
                   <li key={thread.plotId}>
                     <button
                       onClick={() => onNavigate('plot', thread.plotId)}
-                      className="w-full text-left px-3 py-2 rounded-lg bg-slate-900/40 hover:bg-slate-900 transition-colors"
+                      className={ROW}
                     >
-                      <span className={`block font-medium text-${plotAccent}-400`}>{thread.plotTitle}</span>
+                      <span className={`block font-serif font-semibold text-${plotAccent}-400`}>{thread.plotTitle}</span>
                       <span className="block text-xs text-slate-500">{formatThreadAgeLabel(thread)}</span>
                       {clock && (
                         <span className="flex items-center gap-1.5 mt-1">
@@ -227,59 +286,23 @@ export const TonightsTable: React.FC<TonightsTableProps> = ({ campaign, onNaviga
                 );
               })}
             </ul>
-          )}
-        </section>
+          </section>}
 
-        {/* Who's been offstage */}
-        <section
-          role="region"
-          aria-labelledby="tt-offstage"
-          className="bg-slate-800/60 border border-slate-700 rounded-xl p-5 space-y-3"
-        >
-          <h2 id="tt-offstage" className="text-sm font-bold text-slate-300 uppercase tracking-wider">
-            Who's been offstage
-          </h2>
-          {offstage.length === 0 ? (
-            <p className="text-sm text-slate-400 italic">No one lives here yet. Who does the party meet first?</p>
-          ) : (
-            <ul className="space-y-1.5">
-              {offstage.map((appearance) => (
-                <li key={appearance.npcId}>
-                  <button
-                    onClick={() => onNavigate('npc', appearance.npcId)}
-                    className="w-full text-left px-3 py-2 rounded-lg bg-slate-900/40 hover:bg-slate-900 transition-colors"
-                  >
-                    <span className={`block font-medium text-${npcAccent}-400`}>{appearance.npcName}</span>
-                    <span className="block text-xs text-slate-500">{formatLastSeenLabel(appearance)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+          {offstage.length > 0 && <OffstagePanel offstage={offstage} onNavigate={onNavigate} />}
 
-        {/* Spotlight — "review the characters": who has been quiet, read off the running logs */}
-        <section
-          role="region"
-          aria-labelledby="tt-spotlight"
-          className="bg-slate-800/60 border border-slate-700 rounded-xl p-5 space-y-3"
-        >
-          <h2 id="tt-spotlight" className="text-sm font-bold text-slate-300 uppercase tracking-wider">
-            Spotlight
-          </h2>
-          {spotlight.length === 0 ? (
-            <p className="text-sm text-slate-400 italic">
-              Bring in your players' characters and this shows who has been waiting for their moment.
-            </p>
-          ) : (
+          {spotlight.length > 0 && <section role="region" aria-labelledby="tt-spotlight" className={PANEL}>
+            <h2 id="tt-spotlight" className={PANEL_HEADING}>
+              <Icons.PlayerCharacters className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+              Spotlight
+            </h2>
             <ul className="space-y-1.5">
               {spotlight.map((entry) => (
                 <li key={entry.pcId}>
                   <button
                     onClick={() => onNavigate('player-character', entry.pcId)}
-                    className="w-full text-left px-3 py-2 rounded-lg bg-slate-900/40 hover:bg-slate-900 transition-colors"
+                    className={ROW}
                   >
-                    <span className={`block font-medium text-${pcAccent}-400`}>
+                    <span className={`block font-serif font-semibold text-${pcAccent}-300`}>
                       {entry.pcName}
                       {entry.playerName && <span className="text-xs text-slate-500 font-normal"> · {entry.playerName}</span>}
                     </span>
@@ -288,90 +311,74 @@ export const TonightsTable: React.FC<TonightsTableProps> = ({ campaign, onNaviga
                 </li>
               ))}
             </ul>
-          )}
-        </section>
+          </section>}
 
-        {/* Loaded guns */}
-        <section
-          role="region"
-          aria-labelledby="tt-loaded-guns"
-          className="bg-slate-800/60 border border-slate-700 rounded-xl p-5 space-y-3"
-        >
-          <h2 id="tt-loaded-guns" className="text-sm font-bold text-slate-300 uppercase tracking-wider">
-            Loaded guns
-          </h2>
-          {loadedGuns.length === 0 ? (
-            <p className="text-sm text-slate-400 italic">
-              Nothing is primed yet. Plant a secret near someone the party is about to meet.
-            </p>
-          ) : (
+          {loadedGuns.length > 0 && <section role="region" aria-labelledby="tt-loaded-guns" className={PANEL}>
+            <h2 id="tt-loaded-guns" className={PANEL_HEADING}>
+              <Icons.Target className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+              Loaded guns
+            </h2>
             <ul className="space-y-2">
               {loadedGuns.map((gun) => {
-                const names = gun.triggeringEntityIds
-                  .map((id) => resolveLinkedEntityName(campaign, id))
-                  .filter((n): n is string => !!n);
+                const names = gun.triggeringEntities.map(entity => entity.name).filter(Boolean);
                 return (
-                  <li key={gun.secretId} className="px-3 py-2 rounded-lg bg-slate-900/40">
-                    <p className="font-medium text-slate-200">{gun.secretTitle}</p>
+                  <li key={gun.secretId} className="px-3 py-2.5 rounded-lg bg-white/[0.025] border border-white/[0.04]">
+                    <p className="font-serif font-semibold text-slate-100">{gun.secretTitle}</p>
                     {names.length > 0 && <p className="text-xs text-slate-500">Points at {names.join(', ')}</p>}
                   </li>
                 );
               })}
             </ul>
-          )}
-        </section>
-      </div>
+          </section>}
 
-      {/* Moments — the campaign's emotional spine (P4): every star, oldest first, uncapped. */}
-      <section
-        role="region"
-        aria-labelledby="tt-moments"
-        className="bg-slate-800/60 border border-slate-700 rounded-xl p-5 space-y-3"
-      >
-        <h2 id="tt-moments" className="text-sm font-bold text-slate-300 uppercase tracking-wider">
-          Moments
-        </h2>
-        {moments.length === 0 ? (
-          <p className="text-sm text-slate-400 italic">Star a moment during play and it lands here.</p>
-        ) : (
+
+          {!hasStorySignals && (
+            <section aria-labelledby="tt-first-material" className="surface-card rounded-xl p-4 md:p-5 lg:col-span-2">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
+                  <h2 id="tt-first-material" className="font-serif text-lg font-semibold text-slate-100">Give the story another thread to follow</h2>
+                  <p className="mt-1 text-sm leading-relaxed text-slate-300">
+                    Create a face in NPCs, a plot in Plots &amp; Arcs, or a clue in Leads &amp; Lore. Party &amp; Characters holds the heroes; starred moments appear here as you play.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2 sm:flex-shrink-0">
+                  <DraftStarterOffer campaign={campaign} onDraftStarter={onDraftStarter} />
+                  <Button variant="ghost" size="sm" onClick={() => setIsPrepOpen(true)} disabled={isSessionLive}>
+                    Shape tonight's session
+                  </Button>
+                  {onQuickStart && (
+                    <Button variant="ghost" size="sm" onClick={onQuickStart} disabled={isSessionLive}>
+                      Start live
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </section>
+          )}
+        </div>
+
+        {/* Moments — the campaign's emotional spine: every star, oldest first, uncapped. */}
+        {moments.length > 0 && <section role="region" aria-labelledby="tt-moments" className={PANEL}>
+          <h2 id="tt-moments" className={PANEL_HEADING}>
+            <Icons.Star className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+            Moments
+          </h2>
           <ul className="space-y-1.5">
             {moments.map((moment) => (
               <li key={`${moment.sessionId}-${moment.entryId}`}>
                 <button
                   onClick={() => onNavigate('session-log', moment.sessionId)}
-                  className="w-full text-left px-3 py-2 rounded-lg bg-slate-900/40 hover:bg-slate-900 transition-colors"
+                  className={ROW}
                 >
                   <span className={`block text-xs font-semibold uppercase tracking-wide text-${sessionLogAccent}-400`}>
                     {moment.sessionTitle}
                   </span>
-                  <span className="block text-sm text-slate-200">{moment.content}</span>
+                  <span className="mt-0.5 block font-serif text-[15px] leading-relaxed text-slate-100">{moment.content}</span>
                 </button>
               </li>
             ))}
           </ul>
-        )}
-      </section>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          onClick={() => setIsPrepOpen(true)}
-          disabled={isSessionLive}
-          title={isSessionLive ? 'A session is already live' : undefined}
-          size="lg"
-        >
-          Prep tonight's session
-        </Button>
-        {onQuickStart && (
-          <Button
-            variant="secondary"
-            size="lg"
-            onClick={onQuickStart}
-            disabled={isSessionLive}
-            title={isSessionLive ? 'A session is already live' : 'No prep tonight? Go straight to the table.'}
-          >
-            Just start playing
-          </Button>
-        )}
+        </section>}
       </div>
 
       {isPrepOpen && (

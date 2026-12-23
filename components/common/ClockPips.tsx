@@ -62,7 +62,10 @@ export const ClockPips: React.FC<ClockPipsProps> = ({ clock, size = 'sm', onSetF
                         aria-label={`${prefix}segment ${index} of ${segments}`}
                         aria-pressed={isFilled}
                         title={isLastFilled ? 'Empty this segment' : `Fill the clock to ${index}`}
-                        className={twMerge(pipClasses, 'hover:border-yellow-300 focus:outline-none focus:ring-2 focus:ring-yellow-500/50')}
+                        className={twMerge(
+                            pipClasses,
+                            'hover:border-yellow-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900'
+                        )}
                     />
                 );
             })}

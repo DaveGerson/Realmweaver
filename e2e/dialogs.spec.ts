@@ -192,11 +192,11 @@ test.describe('Dialogs and Wizards', () => {
 
       // Create a quick-plan session and go live
       await navigateToView(page, 'Session Timeline');
-      await expect(page.getByRole('heading', { name: /session manager/i })).toBeVisible({ timeout: 5000 });
+      await expect(page.getByRole('heading', { name: 'Session Timeline' })).toBeVisible({ timeout: 5000 });
 
       await page.getByRole('button', { name: /quick plan/i }).click();
 
-      const goLiveBtn = page.getByRole('button', { name: /go live/i });
+      const goLiveBtn = page.getByRole('button', { name: /run as human dm/i });
       await expect(goLiveBtn).toBeVisible({ timeout: 8000 });
       await goLiveBtn.click();
 

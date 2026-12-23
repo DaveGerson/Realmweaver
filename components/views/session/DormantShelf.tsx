@@ -29,7 +29,7 @@ import { buildCampaignContext } from '@/services/contextBuilder';
 
 const BUCKET_LABELS: Record<DormantKind, string> = {
     npc: 'Offstage cast',
-    secret: 'Unrevealed secrets',
+    secret: 'Leads not yet learned',
     plot: 'Stalled threads',
     scene: 'Unused scenes',
 };
@@ -115,53 +115,55 @@ export const DormantShelf: React.FC<DormantShelfProps> = ({
     };
 
     return (
-        <div className="border-t border-slate-800">
+        <div className="border-t border-white/[0.06]">
             <button
                 type="button"
                 onClick={() => setExpanded((prev) => !prev)}
                 aria-expanded={expanded}
-                className="w-full flex items-center gap-2 px-3 py-2.5 text-xs font-bold text-slate-400 hover:text-slate-200 uppercase tracking-wider transition-colors"
+                className="w-full min-h-11 flex items-center gap-2 px-3 py-2.5 text-left text-[11px] font-semibold text-slate-400 hover:text-slate-200 uppercase tracking-[0.18em] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400/70"
             >
-                <Icons.FolderOpen className="w-3.5 h-3.5" />
+                <Icons.FolderOpen className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
                 Browse dormant material
-                <Icons.ChevronDown className={twMerge('w-3 h-3 ml-auto transition-transform', expanded && 'rotate-180')} />
+                <Icons.ChevronDown className={twMerge('w-3.5 h-3.5 ml-auto flex-shrink-0 transition-transform', expanded && 'rotate-180')} aria-hidden="true" />
             </button>
 
             {expanded && (
                 <div className="px-3 pb-3 space-y-3">
                     {nonEmptyKinds.length === 0 && (
-                        <p role="status" className="text-xs text-slate-500 italic">
+                        <p role="status" className="text-xs text-slate-400 italic">
                             Nothing dormant to browse yet — maybe it's time to write something new.
                         </p>
                     )}
 
                     {nonEmptyKinds.map((kind) => (
                         <div key={kind}>
-                            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                            <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-[0.14em] mb-1.5">
                                 {BUCKET_LABELS[kind]}
                             </p>
                             <ul className="space-y-1">
                                 {pools[kind].map((piece) => (
+                                    // The piece gets the column's full width; Spend this sits under it.
                                     <li
                                         key={piece.id}
-                                        className="flex items-start justify-between gap-2 bg-slate-800/60 rounded-md px-2 py-1.5"
+                                        className="flex flex-col items-start gap-0.5 rounded-lg border border-white/[0.06] bg-white/[0.025] px-2.5 py-2"
                                     >
-                                        <div className="min-w-0">
-                                            <p className="text-xs text-slate-200 font-medium truncate">{piece.label}</p>
-                                            <p className="text-[11px] text-slate-500">{piece.reason}</p>
-                                        </div>
+                                        <p className="text-xs text-slate-100 font-medium leading-snug break-words">{piece.label}</p>
+                                        <p className="text-[11px] leading-snug text-slate-400">{piece.reason}</p>
                                         <Button
                                             variant="ghost"
                                             size="sm"
                                             onClick={() => handleSpend(piece)}
                                             disabled={spend.status === 'loading'}
-                                            className="flex-shrink-0"
+                                            className="-ml-2 mt-0.5 h-8 text-xs text-slate-300 hover:text-amber-200"
                                             aria-label={`Spend this: ${piece.label}`}
                                         >
                                             {spend.status === 'loading' && spend.pieceId === piece.id ? (
-                                                <Icons.Loader className="w-3.5 h-3.5 animate-spin" />
+                                                <Icons.Loader className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                                             ) : (
-                                                'Spend this'
+                                                <>
+                                                    <Icons.Zap className="w-3.5 h-3.5 mr-1 text-amber-300" aria-hidden="true" />
+                                                    Spend this
+                                                </>
                                             )}
                                         </Button>
                                     </li>
@@ -171,26 +173,26 @@ export const DormantShelf: React.FC<DormantShelfProps> = ({
                     ))}
 
                     {spend.status === 'error' && (
-                        <p role="alert" className="text-xs text-red-400 flex items-start gap-2">
-                            <Icons.AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                        <p role="alert" className="text-xs text-red-300 flex items-start gap-2">
+                            <Icons.AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" aria-hidden="true" />
                             {spend.message}
                         </p>
                     )}
 
                     {spend.status === 'result' && (
-                        <div className="rounded-md border border-amber-700/40 bg-amber-900/10 p-3 space-y-2">
-                            <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1">
-                                <Icons.Zap className="w-3 h-3" />
+                        <div className="surface-page rounded-xl p-3.5 space-y-2.5">
+                            <h4 className="text-[11px] font-semibold text-amber-300/90 uppercase tracking-[0.16em] flex items-center gap-1.5">
+                                <Icons.Zap className="w-3.5 h-3.5" aria-hidden="true" />
                                 Complication
                             </h4>
-                            <p className="text-sm text-slate-200 leading-relaxed">{spend.complication}</p>
+                            <p className="font-serif text-[15px] text-slate-100 leading-relaxed">{spend.complication}</p>
                             {/* Named per tool: Complicate This's own Use It can be on screen at the same time. */}
-                            <Button variant="secondary" size="sm" onClick={handleUseIt} aria-label="Use it — from the shelf">
-                                <Icons.Check className="w-3.5 h-3.5 mr-1.5" />
+                            <Button variant="secondary" size="sm" onClick={handleUseIt} aria-label="Use it — from the shelf" className="h-9">
+                                <Icons.Check className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
                                 Use It
                             </Button>
                             {spend.usedMessage && (
-                                <p className="text-[11px] text-emerald-400">{spend.usedMessage}</p>
+                                <p className="text-[11px] text-green-300">{spend.usedMessage}</p>
                             )}
                         </div>
                     )}

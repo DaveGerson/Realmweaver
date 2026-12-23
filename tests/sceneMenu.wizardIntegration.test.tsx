@@ -25,10 +25,12 @@
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, cleanup, screen, fireEvent, within, waitFor, act } from '@testing-library/react';
+import { cleanup, screen, fireEvent, within, waitFor, act } from '@testing-library/react';
+import { renderWithConfirm as render } from './helpers/renderWithConfirm';
 import type { Campaign, SessionLog, Beat } from '../types/index';
 
 const h = vi.hoisted(() => ({
+  getActiveCampaign: vi.fn(),
   createSessionLog: vi.fn((_newLogData: Omit<SessionLog, 'id'>) => 'sess-new'),
   goLive: vi.fn(),
   hasColdOpenMaterial: vi.fn(() => false),
@@ -42,7 +44,12 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('../services/campaignService', () => ({
-  campaignService: { createSessionLog: h.createSessionLog, goLive: h.goLive },
+  campaignService: {
+    inDocument: <T,>(_id: string, write: () => T) => write(),
+    getActiveCampaign: h.getActiveCampaign,
+    createSessionLog: h.createSessionLog,
+    goLive: h.goLive,
+  },
 }));
 
 vi.mock('../services/aiService', () => ({
@@ -53,6 +60,11 @@ vi.mock('../services/aiService', () => ({
 }));
 
 import { SessionPrepWizard } from '../components/dialogs/SessionPrepWizard';
+import { TEST_TIMEOUT } from './helpers/waits';
+
+// Each test renders the Session Prep wizard: on a loaded machine one passed CI's default 5 s a test
+// (5.4 s at load ~20).
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -102,6 +114,7 @@ const pressGoLive = () => {
 };
 
 beforeEach(() => {
+  h.getActiveCampaign.mockReturnValue(campaign);
   h.createSessionLog.mockClear();
   h.goLive.mockClear();
   h.generateSceneMenu.mockClear();

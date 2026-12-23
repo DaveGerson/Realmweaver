@@ -16,6 +16,17 @@ import type { DmStyle } from './CampaignSetting';
 
 export type SettingType = 'custom' | 'official';
 
+/** The group a copy of a campaign is run for, when the same campaign has more than one. */
+export interface TableRunMetadata {
+  /** Who runs this table. Files from the AI DM app can say `ai-dm`; here a person always does. */
+  mode: 'human' | 'ai-dm';
+  /** When this group plays, in the GM's words. */
+  scheduleLabel?: string;
+  /** This group has left the written story. */
+  divergedFromModule?: boolean;
+  divergenceNote?: string;
+}
+
 export interface Campaign {
   id: string;
   title: string;
@@ -41,5 +52,7 @@ export interface Campaign {
   featureOverrides?: Record<string, boolean>; // Per-feature manual overrides (bypasses dmStyle)
   wizardDismissed?: boolean; // Set to true when the First Campaign Wizard has been dismissed or completed
   styleProfile?: string; // AI-generated description of the DM's writing voice and style
+  /** Which group this copy is for. Non-id-bearing; absent on a campaign with one table. */
+  tableRun?: TableRunMetadata;
   gcpApiKey?: string; // Optional GCP API key for real-time audio transcription in Session Logs
 }

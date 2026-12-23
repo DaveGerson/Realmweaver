@@ -24,22 +24,31 @@
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, cleanup, screen, fireEvent, within } from '@testing-library/react';
+import { cleanup, screen, fireEvent, within } from '@testing-library/react';
+import { renderWithConfirm as render } from '../helpers/renderWithConfirm';
 import type { Campaign, SessionLog } from '../../types/index';
 
 const h = vi.hoisted(() => ({
+    getActiveCampaign: vi.fn(),
     createSessionLog: vi.fn((_newLogData: Omit<SessionLog, 'id'>) => 'sess-new'),
     goLive: vi.fn(),
 }));
 
 vi.mock('../../services/campaignService', () => ({
     campaignService: {
+        inDocument: <T,>(_id: string, write: () => T) => write(),
+        getActiveCampaign: h.getActiveCampaign,
         createSessionLog: h.createSessionLog,
         goLive: h.goLive,
     },
 }));
 
 import { SessionPrepWizard } from '../../components/dialogs/SessionPrepWizard';
+import { TEST_TIMEOUT } from '../helpers/waits';
+
+// Each test renders the Session Prep wizard: at load ~20 one took 4.8 s of CI's default 5 s a test,
+// so the file's tests get a loaded machine's budget.
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 const scene = {
     id: 'scene-1',
@@ -70,6 +79,7 @@ const campaign = {
 } as unknown as Campaign;
 
 beforeEach(() => {
+    h.getActiveCampaign.mockReturnValue(campaign);
     h.createSessionLog.mockClear();
     h.goLive.mockClear();
 });

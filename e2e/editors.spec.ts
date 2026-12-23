@@ -22,6 +22,7 @@ import {
   createCampaign,
   enableMockMode,
   navigateToView,
+  openQuickForm,
 } from './helpers';
 
 test.describe('Entity Editors', () => {
@@ -41,9 +42,7 @@ test.describe('Entity Editors', () => {
   // -------------------------------------------------------------------------
 
   async function switchToFormMode(page: Page): Promise<void> {
-    const switchBtn = page.getByRole('button', { name: /switch to form/i });
-    await expect(switchBtn).toBeVisible({ timeout: 5000 });
-    await switchBtn.click();
+    await openQuickForm(page);
   }
 
   async function quickGenerate(
@@ -51,7 +50,7 @@ test.describe('Entity Editors', () => {
     prompt: string,
     generateBtnPattern: RegExp
   ): Promise<void> {
-    const textarea = page.locator('textarea').first();
+    const textarea = page.locator('[data-creation-active-panel="true"] textarea').first();
     await expect(textarea).toBeVisible({ timeout: 5000 });
     await textarea.fill(prompt);
 
@@ -312,13 +311,14 @@ test.describe('Entity Editors', () => {
       await navigateToView(page, 'Plots & Arcs');
 
       // Create a plot first
+      await page.getByRole('button', { name: 'Start a plot arc', exact: true }).click();
       const titleInput = page.getByPlaceholder(/the return of the lich king/i);
       await expect(titleInput).toBeVisible({ timeout: 5000 });
       await titleInput.fill('The Rising Darkness');
       await page.getByRole('button', { name: /create plot/i }).click();
 
       // Click the plot card to open editor
-      await page.locator('main').getByText('The Rising Darkness').click();
+      await page.locator('main').getByText('The Rising Darkness').first().click();
 
       // Title input in editor
       const plotTitle = page.locator('input[name="title"]');
@@ -335,12 +335,14 @@ test.describe('Entity Editors', () => {
     test('Plot Editor status can be changed', async ({ page }) => {
       await navigateToView(page, 'Plots & Arcs');
 
+      await page.getByRole('button', { name: 'Start a plot arc', exact: true }).click();
+
       const titleInput = page.getByPlaceholder(/the return of the lich king/i);
       await expect(titleInput).toBeVisible({ timeout: 5000 });
       await titleInput.fill('Dormant Arc');
       await page.getByRole('button', { name: /create plot/i }).click();
 
-      await page.locator('main').getByText('Dormant Arc').click();
+      await page.locator('main').getByText('Dormant Arc').first().click();
 
       const statusSelect = page.locator('select[name="status"]');
       await expect(statusSelect).toBeVisible({ timeout: 5000 });
@@ -363,14 +365,14 @@ test.describe('Entity Editors', () => {
   // =========================================================================
 
   test.describe('Session Log Editor', () => {
-    test('Session Log Editor has Go Live button', async ({ page }) => {
+    test('Session Log Editor has Run as human DM button', async ({ page }) => {
       await navigateToView(page, 'Session Timeline');
 
       // Create a quick plan session
       await page.getByRole('button', { name: /quick plan/i }).click();
 
-      // The session log editor should show with a "Go Live" button
-      const goLiveBtn = page.getByRole('button', { name: /go live/i });
+      // The session log editor should show with a "Run as human DM" button
+      const goLiveBtn = page.getByRole('button', { name: /run as human dm/i });
       await expect(goLiveBtn).toBeVisible({ timeout: 8000 });
 
       await page.screenshot({ path: 'e2e/screenshots/session-log-editor-go-live.png' });

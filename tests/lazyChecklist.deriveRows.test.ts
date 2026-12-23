@@ -153,7 +153,7 @@ describe('deriveLazyChecklistRows — every row in its unfilled state', () => {
   });
 
   it('secrets and clues: nothing unrevealed', () => {
-    expect(rowById(deriveLazyChecklistRows(EMPTY), 'secrets-and-clues').detail).toBe('Nothing unrevealed to glance at yet.');
+    expect(rowById(deriveLazyChecklistRows(EMPTY), 'secrets-and-clues').detail).toBe('No leads for tonight yet.');
   });
 
   it('fantastic locations: none gathered', () => {
@@ -200,12 +200,12 @@ describe('deriveLazyChecklistRows — every row in its filled state', () => {
   });
 
   it('secrets and clues: counts the unrevealed roster', () => {
-    expect(rowById(deriveLazyChecklistRows(FILLED), 'secrets-and-clues').detail).toBe('3 secrets unrevealed, ready to drop in.');
+    expect(rowById(deriveLazyChecklistRows(FILLED), 'secrets-and-clues').detail).toBe('3 leads ready to drop in.');
   });
 
   it('secrets and clues: singular reads naturally', () => {
     const rows = deriveLazyChecklistRows({ ...EMPTY, unrevealedSecretsCount: 1 });
-    expect(rowById(rows, 'secrets-and-clues').detail).toBe('1 secret unrevealed, ready to drop in.');
+    expect(rowById(rows, 'secrets-and-clues').detail).toBe('1 lead ready to drop in.');
   });
 
   it('fantastic locations: counts gathered locations', () => {

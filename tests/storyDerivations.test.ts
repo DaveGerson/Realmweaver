@@ -17,9 +17,8 @@
  * 2. "Previously on" reads from the newest completed session. A live session
  *    is skipped, because nobody has written its recap yet.
  *
- * 3. An NPC was on stage in a session when the running log tagged them, when
- *    the session planned them by name, or when a scene the session planned
- *    features them. Every NPC in the campaign gets an answer: the session they
+ * 3. Count an NPC appearance only when the running log recorded an entrance
+ *    or the GM confirmed it. Every NPC in the campaign gets the session they
  *    were last on stage in, and how many played sessions have passed since
  *    (zero means the most recent one). The list is ranked most-offstage first;
  *    an NPC who has never been on stage ranks after every NPC who has, because
@@ -43,19 +42,21 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import type { Campaign, SessionLog } from '../types/index';
+import type { Campaign, Secret, SessionLog } from '../types/index';
 import {
   getPlayedSessionsInOrder,
   getLastCompletedSession,
   getSessionAppearanceIds,
   getSessionOnStageIds,
   deriveNpcLastAppearances,
+  countPcSpotlightInSession,
+  derivePcSpotlight,
   derivePlotThreadAges,
   deriveLoadedGuns,
+  leadsForTonight,
   formatLastSeenLabel,
   formatThreadAgeLabel,
 } from '../utils/storyDerivations';
-import { learnedLog } from './helpers/partyKnowledge';
 
 // --- fixtures -------------------------------------------------------------
 
@@ -105,9 +106,9 @@ function makeCampaign(over: Record<string, unknown> = {}): Campaign {
 const EMPTY = makeCampaign();
 
 // A three-session campaign used by several suites below.
-//   s1 (played, oldest) — Serah tagged in the running log
-//   s2 (played)         — Brannock planned by name
-//   s3 (played, newest) — scene-1 planned, which features Torvald
+//   s1 (played, oldest) — Serah appears in the running log
+//   s2 (played)         — Brannock walks on stage
+//   s3 (played, newest) — Torvald confirmed at wrap-up
 // Ivet has never been on stage.
 const scene1 = { id: 'scene-1', title: 'The Ashen Gate', npcIds: ['npc-torvald'], locationId: 'loc-gate' };
 const scene2 = { id: 'scene-2', title: 'The Salt Stair', npcIds: ['npc-ivet'], locationId: 'loc-stair' };
@@ -122,9 +123,9 @@ const played = makeCampaign({
   locations: [{ id: 'loc-gate', name: 'The Ashen Gate' }, { id: 'loc-stair', name: 'The Salt Stair' }],
   adventures: [{ id: 'adv-1', title: 'Salt & Ruin', scenes: [scene1, scene2] }],
   sessionLogs: [
-    session({ id: 's1', title: 'The Drowned Gate', sessionDate: '2026-01-01', structuredNotes: [note('n1', ['npc-serah'])] }),
-    session({ id: 's2', title: 'The Salt Stair', sessionDate: '2026-02-01', plannedNpcIds: ['npc-brannock'] }),
-    session({ id: 's3', title: 'The Ashen Vault', sessionDate: '2026-03-01', plannedSceneIds: ['scene-1'] }),
+    session({ id: 's1', title: 'The Drowned Gate', sessionDate: '2026-01-01', structuredNotes: [{ ...note('n1', ['npc-serah']), type: 'npc-appearance' }] }),
+    session({ id: 's2', title: 'The Salt Stair', sessionDate: '2026-02-01', structuredNotes: [{ ...note('n2', ['npc-brannock']), type: 'scene-transition', content: 'Brannock enters the scene' }] }),
+    session({ id: 's3', title: 'The Ashen Vault', sessionDate: '2026-03-01', plannedSceneIds: ['scene-1'], structuredNotes: [{ ...note('n3', ['npc-torvald']), type: 'npc-appearance' }] }),
   ],
 });
 
@@ -214,16 +215,68 @@ describe('getLastCompletedSession — the one the recap comes from', () => {
 
 // --- 3. who was on stage --------------------------------------------------
 
-describe('getSessionAppearanceIds — the three ways an NPC gets on stage', () => {
-  it('unions tagged log entries, planned names, and planned scenes', () => {
+describe('getSessionAppearanceIds — logged appearances', () => {
+
+  it('keeps linked GM notes useful for leads without treating mentions, plans, or a seeded stage as appearances', () => {
     const s = session({
       id: 's',
-      structuredNotes: [note('n1', ['npc-serah']), note('n2', ['npc-serah', 'loc-gate'])],
+      structuredNotes: [
+        note('n1', ['npc-serah']),
+        { ...note('n2', ['npc-brannock']), type: 'scene-transition', content: 'Brannock leaves the scene' },
+        { ...note('n3', ['npc-ivet']), type: 'manual', content: 'Ivet enters the scene' },
+      ],
       plannedNpcIds: ['npc-brannock'],
       plannedSceneIds: ['scene-1'],
+      stage: { npcIds: ['npc-torvald'] },
     });
-    const ids = getSessionAppearanceIds(played, s);
-    expect(Array.from(ids).sort()).toEqual(['loc-gate', 'npc-brannock', 'npc-serah', 'npc-torvald'].sort());
+    expect(getSessionAppearanceIds(played, s).size).toBe(0);
+    expect(getSessionOnStageIds(played, s).has('npc-serah')).toBe(true);
+    expect(getSessionOnStageIds(played, s).has('npc-torvald')).toBe(false);
+  });
+
+  it('keeps a confirmed NPC separate from PCs sharing their first name or ID', () => {
+    const log = session({
+      id: 'past',
+      structuredNotes: [{ ...note('confirmed', ['shared']), type: 'npc-appearance', content: 'Mara Flint appeared during this session.' }],
+    });
+    const campaign = makeCampaign({
+      npcs: [{ id: 'shared', name: 'Mara Flint' }],
+      playerCharacters: [
+        { id: 'hero', characterSocial: { characterName: 'Mara Vale' } },
+        { id: 'shared', characterSocial: { characterName: 'Fen Torch' } },
+      ],
+      sessionLogs: [log],
+    });
+    expect(getSessionAppearanceIds(campaign, log)).toEqual(new Set(['shared']));
+    expect(derivePcSpotlight(campaign).map(pc => pc.lastSpotlight)).toEqual([null, null]);
+
+    log.structuredNotes.push(
+      { ...note('created', []), type: 'npc-created', content: 'NPC created: Mara Flint' },
+      { ...note('enter', ['shared']), type: 'scene-transition', content: 'Mara Flint enters the scene' },
+      { ...note('exit', ['shared']), type: 'scene-transition', content: 'Mara Flint leaves the scene' },
+      { ...note('party', ['shared']), type: 'manual', content: 'Mara Vale steered the boat.' },
+    );
+    expect(Object.fromEntries(countPcSpotlightInSession(campaign, log))).toEqual({ hero: 1, shared: 1 });
+  });
+
+  it('retains confirmed appearances through recasts and deletion of the original scene', () => {
+    const saved = session({
+      id: 'past',
+      plannedSceneIds: ['scene-1'],
+      structuredNotes: [{ ...note('confirmed', ['npc-torvald']), type: 'npc-appearance' }],
+    });
+    for (const scenes of [[scene1], [{ ...scene1, npcIds: ['npc-ivet'] }], []]) {
+      const campaign = makeCampaign({ ...played, sessionLogs: [saved], adventures: [{ id: 'a', scenes }] });
+      expect(deriveNpcLastAppearances(campaign).filter(row => row.lastSeen).map(row => row.npcId)).toEqual(['npc-torvald']);
+      expect([...getSessionOnStageIds(campaign, saved)]).toEqual(['npc-torvald']);
+    }
+  });
+
+  it('describes an entrance recorded during active play as happening this session', () => {
+    const live = session({ ...played.sessionLogs[1], status: 'active' });
+    const [brannock] = deriveNpcLastAppearances({ ...played, sessionLogs: [live] });
+    expect(brannock.npcId).toBe('npc-brannock');
+    expect(formatLastSeenLabel(brannock)).toBe('Seen this session');
   });
 
   it('survives a session missing the optional arrays entirely', () => {
@@ -245,7 +298,7 @@ describe('getSessionAppearanceIds — the three ways an NPC gets on stage', () =
 describe('getSessionOnStageIds — the wider net secrets are checked against', () => {
   it('adds planned locations, related threads, and each planned scene\'s place', () => {
     const s = session({
-      id: 's',
+      id: 's', status: 'planned',
       structuredNotes: [note('n1', ['npc-serah'])],
       plannedNpcIds: ['npc-brannock'],
       plannedLocationIds: ['loc-stair'],
@@ -258,7 +311,7 @@ describe('getSessionOnStageIds — the wider net secrets are checked against', (
   });
 
   it('is a superset of the appearance ids', () => {
-    const s = session({ id: 's', plannedSceneIds: ['scene-1'] });
+    const s = played.sessionLogs[2];
     const appearance = getSessionAppearanceIds(played, s);
     const stage = getSessionOnStageIds(played, s);
     for (const id of appearance) expect(stage.has(id)).toBe(true);
@@ -300,7 +353,7 @@ describe('deriveNpcLastAppearances — who the story has stopped looking at', ()
   it('breaks equal absence by name', () => {
     const campaign = makeCampaign({
       npcs: [{ id: 'b', name: 'Brannock' }, { id: 'a', name: 'Alder' }, { id: 'c', name: 'Cressa' }],
-      sessionLogs: [session({ id: 's1', structuredNotes: [note('n', ['a', 'b', 'c'])] })],
+      sessionLogs: [session({ id: 's1', structuredNotes: [{ ...note('n', ['a', 'b', 'c']), type: 'npc-appearance' }] })],
     });
     expect(deriveNpcLastAppearances(campaign).map(a => a.npcId)).toEqual(['a', 'b', 'c']);
   });
@@ -329,7 +382,7 @@ describe('deriveNpcLastAppearances — who the story has stopped looking at', ()
     const campaign = makeCampaign({
       npcs: [{ id: 'npc-serah', name: 'Serah' }],
       locations: [{ id: 'loc-gate', name: 'The Ashen Gate' }],
-      sessionLogs: [session({ id: 's1', structuredNotes: [note('n', ['loc-gate', 'plot-crown'])] })],
+      sessionLogs: [session({ id: 's1', structuredNotes: [{ ...note('n', ['loc-gate', 'plot-crown']), type: 'npc-appearance' }] })],
     });
     const result = deriveNpcLastAppearances(campaign);
     expect(result).toHaveLength(1);
@@ -421,6 +474,7 @@ function secret(over: Record<string, unknown> & { id: string; title: string }) {
   return {
     content: 'Something nobody has said out loud.',
     category: 'secret',
+    isRevealed: false,
     linkedEntityIds: [],
     createdAt: '2026-01-01T00:00:00.000Z',
     ...over,
@@ -437,12 +491,14 @@ const primed = makeCampaign({
   plots: [{ id: 'plot-crown', title: 'The Crown Beneath', status: 'active', description: '', relatedEntityIds: [] }],
   adventures: [{ id: 'adv-1', title: 'Salt & Ruin', scenes: [scene1] }],
   sessionLogs: [
-    session({ id: 'past', sessionDate: '2026-01-01', status: 'completed', structuredNotes: [note('n', ['npc-brannock'])] }),
+    session({ id: 'past', sessionDate: '2026-01-01', status: 'completed', structuredNotes: [note('n', ['npc-brannock']), {
+      id: 'learned-seal', type: 'discovery', timestamp: '2026-01-01T20:00:00Z',
+      content: 'Party learned: The seal was already broken', taggedEntityIds: ['sec-spent'],
+    }] }),
     session({
       id: 'next', sessionDate: '2026-04-01', status: 'planned',
       plannedNpcIds: ['npc-serah'], plannedLocationIds: ['loc-gate'], relatedPlotIds: ['plot-crown'],
     }),
-    learnedLog('sec-spent'),
   ],
   secrets: [
     secret({ id: 'sec-serah', title: 'Serah sold the seal', linkedEntityIds: ['npc-serah'] }),
@@ -451,7 +507,7 @@ const primed = makeCampaign({
     secret({ id: 'sec-crown', title: 'The crown was never buried', linkedEntityIds: ['plot-crown'] }),
     secret({ id: 'sec-ivet', title: 'Ivet is waiting somewhere else', linkedEntityIds: ['npc-ivet'] }),
     secret({ id: 'sec-loose', title: 'A secret linked to nobody', linkedEntityIds: [] }),
-    secret({ id: 'sec-spent', title: 'The seal was already broken', linkedEntityIds: ['npc-serah'] }),
+    secret({ id: 'sec-spent', title: 'The seal was already broken', linkedEntityIds: ['npc-serah'], isRevealed: true }),
   ],
 });
 
@@ -553,12 +609,97 @@ describe('deriveLoadedGuns — what is primed and pointing at tonight', () => {
 
 // --- 7. the wording -------------------------------------------------------
 
+// what the party learned is read
+// through the session logs: a current discovery entry.
+// A lead learned by an entry is no loaded gun; opaque imported flags establish no learning.
+const learnedEntry = (secretId: string) => ({
+  id: `tap-${secretId}`, timestamp: '2026-01-01T21:00:00.000Z', content: 'Party learned: a lead',
+  taggedEntityIds: [secretId], type: 'discovery' as const,
+});
+
+describe('deriveLoadedGuns reads what the party learned through the session logs', () => {
+  it('a lead learned by its entry alone is no loaded gun; a "true" mark still is one', () => {
+    const campaign = makeCampaign({
+      ...primed,
+      sessionLogs: [
+        { ...primed.sessionLogs[0], structuredNotes: [...primed.sessionLogs[0].structuredNotes, learnedEntry('sec-serah')] },
+        primed.sessionLogs[1],
+      ],
+      secrets: primed.secrets!.map(s => (s.id === 'sec-gate' ? { ...s, isRevealed: 'true' } : s)),
+    });
+    const ids = deriveLoadedGuns(campaign).map(g => g.secretId);
+    expect(ids).not.toContain('sec-serah');
+    expect(ids).toContain('sec-gate');
+    expect(ids).not.toContain('sec-spent');
+  });
+});
+
+describe('leadsForTonight — the prep wizard\u2019s "Leads for tonight" and the prep sheet', () => {
+  const tonight = makeCampaign({
+    ...primed,
+    sessionLogs: [
+      { ...primed.sessionLogs[0], structuredNotes: [...primed.sessionLogs[0].structuredNotes, learnedEntry('sec-brannock'), learnedEntry('sec-loose-learned')] },
+      primed.sessionLogs[1],
+    ],
+    secrets: [
+      ...primed.secrets!,
+      secret({ id: 'sec-loose-learned', title: 'An unlinked lead the party learned', linkedEntityIds: [] }),
+      secret({ id: 'sec-hand-edited', title: 'A hand-edited mark', linkedEntityIds: [], isRevealed: 'true' }),
+    ],
+  });
+
+  it('with tonight\u2019s roster: the leads tied to it, then the unlinked ones, none of them learned', () => {
+    const { tied, anyScene } = leadsForTonight(tonight, ['npc-serah', 'npc-brannock', 'loc-gate']);
+    expect(tied.map(s => s.id)).toEqual(['sec-serah', 'sec-gate']);
+    expect(anyScene.map(s => s.id)).toEqual(['sec-loose', 'sec-hand-edited']);
+  });
+
+  it('with no roster: every lead not learned, once, and nothing for any scene', () => {
+    const { tied, anyScene } = leadsForTonight(tonight, []);
+    expect(tied.map(s => s.id)).toEqual([
+      'sec-serah', 'sec-gate', 'sec-crown', 'sec-ivet', 'sec-loose', 'sec-hand-edited',
+    ]);
+    expect(anyScene).toEqual([]);
+  });
+});
+
+// the
+// "Outside a session" log a tap made while no session was live is never played, never the last
+// completed session and never upcoming. Each reader matches status exactly.
+describe('the "Outside a session" log is never a session', () => {
+  const outside = session({
+    id: 'outside', title: 'Outside a session', status: 'outside-session', sessionDate: '',
+    structuredNotes: [note('o1', ['npc-ivet'])], plannedNpcIds: ['npc-ivet'],
+  });
+  const withOutside = makeCampaign({
+    ...primed,
+    sessionLogs: [outside, ...primed.sessionLogs, { ...outside, id: 'outside-late', sessionDate: '2026-09-01' }],
+  });
+
+  it('is not played and not the last completed session', () => {
+    expect(getPlayedSessionsInOrder(withOutside).map(s => s.id)).toEqual(['past']);
+    expect(getLastCompletedSession(withOutside)?.id).toBe('past');
+    expect(getPlayedSessionsInOrder(makeCampaign({ sessionLogs: [outside] }))).toEqual([]);
+    expect(getLastCompletedSession(makeCampaign({ sessionLogs: [outside] }))).toBeNull();
+  });
+
+  it('puts no one on stage for tonight: its planned or tagged NPC primes no loaded gun', () => {
+    expect(deriveLoadedGuns(withOutside).map(g => g.secretId)).toEqual(deriveLoadedGuns(primed).map(g => g.secretId));
+    expect(deriveLoadedGuns(withOutside).some(g => g.secretId === 'sec-ivet')).toBe(false);
+  });
+
+  it('adds nothing to an NPC’s last appearance', () => {
+    const ivet = deriveNpcLastAppearances(withOutside).find(row => row.npcId === 'npc-ivet');
+    expect(ivet?.lastSeen).toBeNull();
+  });
+});
+
 describe('formatLastSeenLabel — one wording for an absence, everywhere', () => {
   const ref = { id: 's', title: 'The Ashen Vault', sessionDate: '2026-03-01', ordinal: 3 };
 
   it('says the table has not met them yet', () => {
     expect(formatLastSeenLabel({ npcId: 'n', npcName: 'Ivet', lastSeen: null, sessionsSinceSeen: null }))
-      .toBe("Hasn't stepped on stage yet");
+      .toBe('No appearance logged');
   });
 
   it('says last session for the most recent one', () => {

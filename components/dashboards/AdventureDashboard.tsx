@@ -1,5 +1,5 @@
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useRovingTabIndex, type RovingProps } from '../../hooks/useRovingTabIndex';
 import { useIncrementalList } from '../../hooks/useIncrementalList';
 import { IncrementalListFooter } from '../common/IncrementalListFooter';
@@ -8,9 +8,17 @@ import type { Adventure, AdventureForBatchAdd, Campaign } from '../../types/inde
 import { AdventureGenerator } from '../generators/AdventureGenerator';
 import { EntityChatGenerator } from '../generators/EntityChatGenerator';
 import { AdventureEditor } from '../editors/AdventureEditor';
+import { Button } from '../common/Button';
 import { Icons } from '../common/Icons';
+import { inputBaseClasses } from '../common/Textarea';
 import { EntityCreationPanel } from '../common/EntityCreationPanel';
+import { DashboardCreateShortcut } from '../common/DashboardCreationWorkspace';
+import { DashboardFrame } from './DashboardFrame';
 import { createDefaultAdventure } from '../../utils/entityUtils';
+
+const AddSavedModuleDialog = React.lazy(() =>
+  import('../dialogs/AddSavedModuleDialog').then(module => ({ default: module.AddSavedModuleDialog })),
+);
 
 /** Returns a Tailwind color class for a completeness dot given a percentage 0-100. */
 function completenessColor(pct: number): string {
@@ -53,20 +61,20 @@ const AdventureCard = React.memo(function AdventureCard({ adv, index, onSelectAd
   return (
     <button
       onClick={() => onSelectAdventure(adv.id)}
-      className="card-parchment relative p-4 rounded-lg border border-slate-800 border-l-4 border-l-orange-500 text-left hover:border-slate-700 hover:border-l-orange-400 transition-all space-y-2"
+      className="card-parchment relative p-4 rounded-xl border border-white/[0.07] border-l-2 border-l-orange-400/80 text-left shadow-card hover:-translate-y-0.5 hover:border-white/[0.12] hover:border-l-orange-300 transition-all space-y-2"
       {...getRovingProps(index)}
     >
       <span className={`absolute top-2 right-2 w-1.5 h-1.5 rounded-full ${completenessColor(pct)}`} title={`${pct}% complete`} />
-      <h3 className="font-semibold text-orange-400 leading-tight pr-4">{adv.title}</h3>
+      <h3 className="font-serif text-[17px] font-semibold text-orange-200 leading-snug pr-4">{adv.title}</h3>
       {hookSnippet && (
         <p className="text-xs text-slate-400 leading-relaxed">{hookSnippet}</p>
       )}
       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-        <span className="text-[10px] bg-slate-700/60 text-slate-300 border border-slate-600/30 rounded-full px-2 py-0.5">
+        <span className="rounded-full border border-white/10 bg-slate-900 px-2 py-0.5 text-xs text-slate-300">
           Lvl {adv.level}
         </span>
         {totalScenes > 0 && (
-          <span className="text-[10px] bg-orange-900/40 text-orange-300 border border-orange-500/30 rounded-full px-2 py-0.5">
+          <span className="rounded-full border border-orange-500/30 bg-slate-900 px-2 py-0.5 text-xs text-orange-300">
             {completedScenes}/{totalScenes} scenes ({completionPct}%)
           </span>
         )}
@@ -76,15 +84,33 @@ const AdventureCard = React.memo(function AdventureCard({ adv, index, onSelectAd
 });
 
 interface AdventureDashboardProps {
+  campaign?: Campaign;
   adventures: Adventure[];
+  /** The GM's other campaigns, which a module can be copied from. */
+  otherCampaigns?: Campaign[];
   onAdventureCreated: (data: AdventureForBatchAdd) => void;
   onSelectAdventure: (id: string) => void;
+  onAddToast?: (message: string, variant?: 'success' | 'error' | 'info') => void;
   isMockMode: boolean;
   isOfficialSetting?: boolean;
   campaignContext?: string;
 }
 
-export const AdventureDashboard: React.FC<AdventureDashboardProps> = ({ adventures, onAdventureCreated, onSelectAdventure, isMockMode, isOfficialSetting, campaignContext }) => {
+/** Browse adventures and review draft scenes against the current campaign. */
+export const AdventureDashboard: React.FC<AdventureDashboardProps> = ({
+  campaign,
+  adventures,
+  otherCampaigns = [],
+  onAdventureCreated,
+  onSelectAdventure,
+  onAddToast,
+  isMockMode,
+  isOfficialSetting,
+  campaignContext,
+}) => {
+  const [addModuleOpenForId, setAddModuleOpenForId] = useState<string | null>(null);
+  const canReuseModule = Boolean(campaign && otherCampaigns.length);
+  const addModuleOpen = canReuseModule && addModuleOpenForId === campaign?.id;
 
   // Normalize: adventure uses `title`, hook needs `name`
   const normalizedAdventures = useMemo(
@@ -135,88 +161,130 @@ export const AdventureDashboard: React.FC<AdventureDashboardProps> = ({ adventur
   };
 
   return (
-    <div className="p-6 md:p-8 h-full overflow-y-auto custom-scrollbar space-y-8 animate-fade-in">
-      {/* Creation Area */}
-      <EntityCreationPanel
-        entityLabel="Adventure"
-        chatPanel={
-          <EntityChatGenerator
-            entityType="adventure"
-            isMockMode={isMockMode}
-            campaignContext={campaignContext}
-            onEntityCreated={handleAdventureCreated}
-            initialData={createDefaultAdventure()}
-            promptChips={ADVENTURE_PROMPT_CHIPS}
-            renderPreview={(data, onUpdate) => (
-              <AdventureEditor
-                adventure={{ ...data, id: 'preview' }}
-                campaign={previewCampaign}
-                onUpdate={(_, updates) => onUpdate(updates)}
-                isMockMode={isMockMode}
-                campaignContext={campaignContext}
-              />
-            )}
-          />
-        }
-        formPanel={
-          <AdventureGenerator
-            onAdventureCreated={onAdventureCreated}
-            isMockMode={isMockMode}
-            isOfficialSetting={isOfficialSetting}
-            campaignContext={campaignContext}
-          />
-        }
-      />
-
-      {/* Entity List */}
-      <div>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-          <h2 className="text-2xl font-bold font-serif text-slate-200">Existing Adventures ({adventures.length})</h2>
-          <div className="relative max-w-xs w-full sm:w-auto">
-            <Icons.Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-              placeholder="Search adventures..."
-              className="w-full bg-slate-800 border border-slate-700 rounded-md pl-9 pr-3 py-2 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-amber-500 focus:border-amber-500"
-            />
+    <DashboardFrame
+      eyebrow="Story"
+      icon="Adventures"
+      title="Adventures"
+      description="Arcs of play, each a handful of scenes you can run in any order."
+      createLabel="Create an adventure"
+      list={
+        <div>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <h2 className="text-2xl font-semibold font-serif text-slate-100">Existing Adventures ({adventures.length})</h2>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 w-full sm:w-auto">
+              {canReuseModule && (
+                <Button
+                  variant="secondary"
+                  onClick={() => setAddModuleOpenForId(campaign!.id)}
+                >
+                  <Icons.BookCopy className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                  Add a saved module
+                </Button>
+              )}
+              <div className="relative w-full sm:max-w-xs">
+                <Icons.Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" aria-hidden="true" />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={e => setSearchTerm(e.target.value)}
+                  placeholder="Search adventures..."
+                  aria-label="Search adventures"
+                  className={`${inputBaseClasses} w-full pl-9 pr-3 py-2 text-sm`}
+                />
+              </div>
+            </div>
           </div>
+          {addModuleOpen && campaign && (
+            <React.Suspense fallback={<p role="status" className="mb-4 text-sm text-slate-300">Opening saved modules…</p>}>
+              <AddSavedModuleDialog
+                campaign={campaign}
+                sources={otherCampaigns}
+                onClose={() => setAddModuleOpenForId(null)}
+                onAdded={adventureIds => {
+                  const count = adventureIds.length;
+                  onAddToast?.(
+                    count === 1
+                      ? 'Added 1 saved module and its linked preparation.'
+                      : `Added ${count} saved modules and their linked preparation.`,
+                    'success',
+                  );
+                  if (count === 1) {
+                    onSelectAdventure(adventureIds[0]);
+                  }
+                }}
+              />
+            </React.Suspense>
+          )}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {incremental.visibleItems.map((adv, index) => (
+              <AdventureCard
+                key={adv.id}
+                adv={adv}
+                index={index}
+                onSelectAdventure={onSelectAdventure}
+                getRovingProps={getRovingProps}
+              />
+            ))}
+            {filteredAdventures.length === 0 && adventures.length > 0 && (
+              <div className="md:col-span-2 xl:col-span-3 text-center py-10">
+                <Icons.Search className="w-10 h-10 mx-auto mb-3 text-slate-700" />
+                <p className="text-slate-400">No adventures match "{searchTerm}"</p>
+              </div>
+            )}
+            {adventures.length === 0 && (
+              <div className="md:col-span-2 xl:col-span-3 text-center py-16">
+                <Icons.Adventures className="w-16 h-16 mx-auto mb-4 text-slate-700" aria-hidden="true" />
+                <p className="text-lg font-serif text-slate-300 mb-2">No adventures yet</p>
+                <p className="text-sm text-slate-400">Draft an adventure and add scenes when you are ready.</p>
+                <DashboardCreateShortcut label="Create your first adventure" />
+              </div>
+            )}
+          </div>
+          <IncrementalListFooter
+            hasMore={incremental.hasMore}
+            remaining={incremental.remaining}
+            visibleCount={incremental.visibleCount}
+            totalCount={incremental.totalCount}
+            showMore={incremental.showMore}
+            sentinelRef={incremental.sentinelRef}
+            noun="adventures"
+          />
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {incremental.visibleItems.map((adv, index) => (
-            <AdventureCard
-              key={adv.id}
-              adv={adv}
-              index={index}
-              onSelectAdventure={onSelectAdventure}
-              getRovingProps={getRovingProps}
+      }
+      create={
+        <EntityCreationPanel
+          entityLabel="Adventure"
+          chatPanel={
+            <EntityChatGenerator
+              entityType="adventure"
+              isMockMode={isMockMode}
+              campaignContext={campaignContext}
+              onEntityCreated={handleAdventureCreated}
+              initialData={createDefaultAdventure()}
+              promptChips={ADVENTURE_PROMPT_CHIPS}
+              renderPreview={(data, onUpdate) => (
+                <AdventureEditor
+                  isPreview
+                  adventure={{ ...data, id: 'preview' }}
+                  campaign={campaign ?? previewCampaign}
+                  onUpdate={(_, updates) => onUpdate(updates)}
+                  isMockMode={isMockMode}
+                  campaignContext={campaignContext}
+                />
+              )}
             />
-          ))}
-          {filteredAdventures.length === 0 && adventures.length > 0 && (
-            <div className="md:col-span-2 xl:col-span-3 text-center py-10">
-              <Icons.Search className="w-10 h-10 mx-auto mb-3 text-slate-700" />
-              <p className="text-slate-400">No adventures match "{searchTerm}"</p>
-            </div>
-          )}
-          {adventures.length === 0 && (
-            <div className="md:col-span-2 xl:col-span-3 text-center py-16">
-              <Icons.Adventures className="w-16 h-16 mx-auto mb-4 text-slate-700" />
-              <p className="text-lg font-serif text-slate-400 mb-2">The quest begins with a single scene</p>
-              <p className="text-sm text-slate-600">Use the generator to create your first adventure with hooks, scenes, and encounters.</p>
-            </div>
-          )}
-        </div>
-        <IncrementalListFooter
-          hasMore={incremental.hasMore}
-          remaining={incremental.remaining}
-          visibleCount={incremental.visibleCount}
-          totalCount={incremental.totalCount}
-          showMore={incremental.showMore}
-          sentinelRef={incremental.sentinelRef}
-          noun="adventures"
+          }
+          formPanel={
+            <AdventureGenerator
+              campaign={campaign}
+              onAdventureCreated={onAdventureCreated}
+              isMockMode={isMockMode}
+              isOfficialSetting={isOfficialSetting}
+              campaignContext={campaignContext}
+            />
+          }
         />
-      </div>
-    </div>
+      }
+    />
   );
 };

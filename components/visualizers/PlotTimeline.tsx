@@ -21,16 +21,16 @@ function sortedSessions(sessionLogs: SessionLog[]): SessionLog[] {
   });
 }
 
-// Six rotating accent colors, expressed as Tailwind-safe inline style hex values
-// so we don't need arbitrary Tailwind classes.
-const PLOT_COLORS = [
-  { line: '#f59e0b', badge: 'bg-amber-500',   text: 'text-amber-300',   border: 'border-amber-500' },
-  { line: '#10b981', badge: 'bg-emerald-500',  text: 'text-emerald-300', border: 'border-emerald-500' },
-  { line: '#8b5cf6', badge: 'bg-violet-500',   text: 'text-violet-300',  border: 'border-violet-500' },
-  { line: '#38bdf8', badge: 'bg-sky-500',      text: 'text-sky-300',     border: 'border-sky-500' },
-  { line: '#f43f5e', badge: 'bg-rose-500',     text: 'text-rose-300',    border: 'border-rose-500' },
-  { line: '#06b6d4', badge: 'bg-cyan-500',     text: 'text-cyan-300',    border: 'border-cyan-500' },
-];
+// Every row is a plot, so every row wears the plot accent (yellow, per
+// ENTITY_TYPE_CONFIG) — the old rotation through emerald / violet / sky / rose
+// read as locations, factions, items and sessions. The track is a hairline;
+// the stretch where the plot was in play is a soft yellow bar. Static classes.
+const ROW_SWATCH = 'bg-yellow-400/80';
+const ROW_TRACK = 'bg-white/[0.08]';
+const ROW_ACTIVE = 'bg-yellow-400/55';
+const GRIDLINE_B = 'border-b border-white/[0.06]';
+const GRIDLINE_R = 'border-r border-white/[0.06]';
+const FOCUS_RING_INSET = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400/70';
 
 // Returns the PlotSessionStatus recorded for a given plot in a given session,
 // or null if the session has no record of this plot.
@@ -72,68 +72,25 @@ interface TooltipState {
 }
 
 // ---- Status indicator sub-component ----
+// Semantic, calm: green = the plot moved, gold = stalled, a grey ring =
+// mentioned but unchanged, a faint ring = not mentioned, a green check =
+// resolved. The legend below uses the same classes.
+const STATUS_DOT_CLASSES = {
+  none: 'inline-block w-3 h-3 rounded-full border border-slate-600 bg-slate-900',
+  advanced: 'inline-block w-3.5 h-3.5 rounded-full bg-green-400',
+  stalled: 'inline-block w-3.5 h-3.5 rounded-full bg-amber-400',
+  unchanged: 'inline-block w-3.5 h-3.5 rounded-full border-2 border-slate-400 bg-slate-900',
+} as const;
+const RESOLVED_CHECK_CLASSES = 'w-3.5 h-3.5 text-green-400';
+
 interface StatusDotProps {
   status: PlotSessionStatus | 'resolved' | null;
-  color: string;
   label: string;
   onMouseEnter: (e: React.MouseEvent) => void;
   onMouseLeave: () => void;
 }
 
-const StatusDot: React.FC<StatusDotProps> = ({ status, color, label, onMouseEnter, onMouseLeave }) => {
-  if (status === null) {
-    // Hollow dim circle: plot not mentioned this session
-    return (
-      <span
-        onMouseEnter={onMouseEnter}
-        onMouseLeave={onMouseLeave}
-        aria-label={label}
-        role="img"
-        className="w-3 h-3 rounded-full border border-slate-600 bg-transparent flex-shrink-0 cursor-default"
-        style={{ display: 'inline-block' }}
-      />
-    );
-  }
-
-  if (status === 'advanced') {
-    return (
-      <span
-        onMouseEnter={onMouseEnter}
-        onMouseLeave={onMouseLeave}
-        aria-label={label}
-        role="img"
-        className="w-3.5 h-3.5 rounded-full flex-shrink-0 cursor-default"
-        style={{ backgroundColor: '#22c55e', display: 'inline-block' }}
-      />
-    );
-  }
-
-  if (status === 'stalled') {
-    return (
-      <span
-        onMouseEnter={onMouseEnter}
-        onMouseLeave={onMouseLeave}
-        aria-label={label}
-        role="img"
-        className="w-3.5 h-3.5 rounded-full flex-shrink-0 cursor-default"
-        style={{ backgroundColor: '#f59e0b', display: 'inline-block' }}
-      />
-    );
-  }
-
-  if (status === 'unchanged') {
-    return (
-      <span
-        onMouseEnter={onMouseEnter}
-        onMouseLeave={onMouseLeave}
-        aria-label={label}
-        role="img"
-        className="w-3.5 h-3.5 rounded-full border-2 bg-transparent flex-shrink-0 cursor-default"
-        style={{ borderColor: '#6b7280', display: 'inline-block' }}
-      />
-    );
-  }
-
+const StatusDot: React.FC<StatusDotProps> = ({ status, label, onMouseEnter, onMouseLeave }) => {
   if (status === 'resolved') {
     return (
       <span
@@ -141,15 +98,30 @@ const StatusDot: React.FC<StatusDotProps> = ({ status, color, label, onMouseEnte
         onMouseLeave={onMouseLeave}
         aria-label={label}
         role="img"
-        className="flex-shrink-0 cursor-default"
-        style={{ display: 'inline-flex', alignItems: 'center' }}
+        className="inline-flex flex-shrink-0 items-center"
       >
-        <Icons.Check className="w-3.5 h-3.5" style={{ color: '#22c55e' }} />
+        <Icons.Check className={RESOLVED_CHECK_CLASSES} aria-hidden="true" />
       </span>
     );
   }
 
-  return null;
+  const dotClass =
+    status === null ? STATUS_DOT_CLASSES.none
+    : status === 'advanced' ? STATUS_DOT_CLASSES.advanced
+    : status === 'stalled' ? STATUS_DOT_CLASSES.stalled
+    : status === 'unchanged' ? STATUS_DOT_CLASSES.unchanged
+    : null;
+  if (!dotClass) return null;
+
+  return (
+    <span
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      aria-label={label}
+      role="img"
+      className={`${dotClass} flex-shrink-0`}
+    />
+  );
 };
 
 // ---- Dormant / dangling warnings ----
@@ -192,6 +164,13 @@ function computeWarnings(plots: Plot[], sessions: SessionLog[]): PlotWarning[] {
 
 // Compact threshold: switch to session numbers only when more than this many sessions
 const COMPACT_THRESHOLD = 8;
+
+/** Phone width (below `md`)? False without `matchMedia` (jsdom). */
+function startsNarrow(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && !window.matchMedia('(min-width: 768px)').matches;
+}
 
 // ---- Viewport-clamped Tooltip ----
 // Rendered via a portal-like fixed div that measures itself and then adjusts position.
@@ -240,7 +219,7 @@ const ClampedTooltip: React.FC<ClampedTooltipProps> = ({ anchorRect, content, vi
     <div
       ref={tooltipRef}
       aria-hidden
-      className="fixed z-50 pointer-events-none bg-slate-900 border border-slate-600 text-slate-200 text-xs px-2 py-1 rounded shadow-lg max-w-[200px] text-center transition-opacity duration-100"
+      className="fixed z-50 pointer-events-none rounded-lg border border-white/10 bg-slate-900 px-2 py-1 text-center text-xs text-slate-200 shadow-float max-w-[200px] transition-opacity duration-100"
       style={{
         left: position?.left ?? -9999,
         top: position?.top ?? -9999,
@@ -264,14 +243,17 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
   const [tooltip, setTooltip] = useState<TooltipState>({ visible: false, anchorRect: null, content: '' });
   const [hasOverflow, setHasOverflow] = useState(false);
 
-  // Compact mode: show session numbers only when many sessions exist or user toggles
-  const defaultCompact = sessions.length > COMPACT_THRESHOLD;
+  // Compact mode: show session numbers only when many sessions exist, on a
+  // phone-width screen (120px title columns leave room for one session), or
+  // when the user toggles it.
+  const [isNarrow] = useState(startsNarrow);
+  const defaultCompact = sessions.length > COMPACT_THRESHOLD || isNarrow;
   const [compactMode, setCompactMode] = useState(defaultCompact);
 
   // Update compactMode default when session count crosses threshold
   useEffect(() => {
-    setCompactMode(sessions.length > COMPACT_THRESHOLD);
-  }, [sessions.length]);
+    setCompactMode(sessions.length > COMPACT_THRESHOLD || isNarrow);
+  }, [sessions.length, isNarrow]);
 
   const warnings = computeWarnings(plots, sessions);
 
@@ -304,9 +286,9 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
 
   if (plots.length === 0) {
     return (
-      <div className="bg-slate-800/50 border border-slate-700 rounded-lg p-6 text-center">
-        <p className="text-slate-500 text-sm italic">No plots to display. Create a plot arc to see the timeline.</p>
-      </div>
+      <p className="py-6 text-center text-sm italic text-slate-400">
+        No plots to display. Create a plot arc to see the timeline.
+      </p>
     );
   }
 
@@ -318,6 +300,12 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
   const COL_WIDTH = compactMode ? COMPACT_COL_WIDTH : EXPANDED_COL_WIDTH;
   const ROW_HEIGHT = 40; // px per plot row
   const LABEL_WIDTH = 152; // px for fixed left label column
+
+  // Stalled arcs each get their own actionable row. Active arcs with nothing
+  // linked are gathered into ONE quiet line — a campaign of title-only plots
+  // used to raise a banner per plot.
+  const dormantWarnings = warnings.filter(w => w.type === 'dormant');
+  const danglingWarnings = warnings.filter(w => w.type === 'dangling');
 
   return (
     <div className="relative select-none">
@@ -332,11 +320,12 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
       {sessions.length > 0 && (
         <div className="flex justify-end mb-2">
           <button
+            type="button"
             onClick={() => setCompactMode(v => !v)}
-            className="flex items-center gap-1.5 px-2 py-1 rounded text-xs text-slate-400 hover:text-slate-200 hover:bg-slate-700/50 transition-colors"
+            className={`flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-xs text-slate-400 transition-colors hover:bg-white/[0.05] hover:text-slate-200 ${FOCUS_RING_INSET}`}
             title={compactMode ? 'Show full session titles' : 'Show compact session numbers'}
           >
-            <Icons.Sliders className="w-3 h-3" />
+            <Icons.Sliders className="w-3 h-3" aria-hidden="true" />
             {compactMode ? 'Expand' : 'Compact'}
           </button>
         </div>
@@ -347,32 +336,26 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
         <div className="flex-shrink-0 z-20" style={{ width: LABEL_WIDTH }}>
           {/* Header spacer aligned with the scrolling session header */}
           <div
-            className="sticky top-0 z-20 border-b border-slate-700 bg-slate-900"
+            className="sticky top-0 z-20 border-b border-white/[0.08] bg-slate-900"
             style={{ height: ROW_HEIGHT }}
           />
           {/* One label row per plot */}
-          {plots.map((plot, i) => {
-            const color = PLOT_COLORS[i % PLOT_COLORS.length];
-            return (
-              <button
-                type="button"
-                key={plot.id}
-                className="w-full flex items-center pr-3 cursor-pointer group text-left"
-                style={{ height: ROW_HEIGHT, borderBottom: '1px solid #292524' }}
-                onClick={() => onSelectPlot?.(plot.id)}
-                title={plot.title}
-              >
-                {/* Color swatch */}
-                <span
-                  className="flex-shrink-0 w-1.5 h-5 rounded-full mr-2"
-                  style={{ backgroundColor: color.line }}
-                />
-                <span className="text-xs text-slate-300 group-hover:text-amber-300 transition-colors truncate leading-tight">
-                  {plot.title}
-                </span>
-              </button>
-            );
-          })}
+          {plots.map(plot => (
+            <button
+              type="button"
+              key={plot.id}
+              className={`group flex w-full cursor-pointer items-center pr-3 text-left ${GRIDLINE_B} ${FOCUS_RING_INSET}`}
+              style={{ height: ROW_HEIGHT }}
+              onClick={() => onSelectPlot?.(plot.id)}
+              title={plot.title}
+            >
+              {/* Plot-accent swatch */}
+              <span className={`mr-2 h-5 w-1.5 flex-shrink-0 rounded-full ${ROW_SWATCH}`} aria-hidden="true" />
+              <span className="truncate font-serif text-[13px] leading-tight text-slate-200 transition-colors group-hover:text-amber-200">
+                {plot.title}
+              </span>
+            </button>
+          ))}
         </div>
 
         {/* ---- Scrollable right section: session columns ---- */}
@@ -385,30 +368,30 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
           >
             {sessions.length === 0 ? (
               <div className="flex items-center justify-center h-full px-8 py-6">
-                <p className="text-slate-600 text-xs italic">No session logs yet.</p>
+                <p className="text-xs italic text-slate-400">No session logs yet — tag this arc in a session to chart it here.</p>
               </div>
             ) : (
               <div style={{ width: Math.max(sessions.length * COL_WIDTH, 1), minWidth: '100%' }}>
                 {/* Session header row */}
-                <div className="flex border-b border-slate-700 sticky top-0 z-10 bg-slate-900 shadow-sm" style={{ height: ROW_HEIGHT }}>
+                <div className="sticky top-0 z-10 flex border-b border-white/[0.08] bg-slate-900" style={{ height: ROW_HEIGHT }}>
                   {sessions.map((session, si) => (
                     <button
                       type="button"
                       key={session.id}
-                      className="flex-shrink-0 flex flex-col items-center justify-center cursor-pointer hover:bg-slate-700/40 transition-colors group px-1"
-                      style={{ width: COL_WIDTH, borderRight: si < sessions.length - 1 ? '1px solid #292524' : undefined }}
+                      className={`group flex flex-shrink-0 cursor-pointer flex-col items-center justify-center px-1 transition-colors hover:bg-white/[0.04] ${si < sessions.length - 1 ? GRIDLINE_R : ''} ${FOCUS_RING_INSET}`}
+                      style={{ width: COL_WIDTH }}
                       onClick={() => onSelectSession?.(session.id)}
                       title={session.title || `Session ${si + 1}`}
                     >
                       {compactMode ? (
                         // Compact: just the session number
-                        <span className="text-xs font-medium text-slate-400 group-hover:text-slate-200 transition-colors">
+                        <span className="text-xs font-medium tabular-nums text-slate-400 group-hover:text-slate-200 transition-colors">
                           S{si + 1}
                         </span>
                       ) : (
                         // Expanded: number + truncated title
                         <>
-                          <span className="text-[10px] text-slate-500 group-hover:text-slate-300 transition-colors">
+                          <span className="text-[10px] tabular-nums text-slate-500 group-hover:text-slate-300 transition-colors">
                             S{si + 1}
                           </span>
                           <span className="text-xs text-slate-400 group-hover:text-slate-200 transition-colors truncate w-full text-center px-1 leading-tight">
@@ -421,80 +404,58 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
                 </div>
 
                 {/* Plot rows */}
-                {plots.map((plot, pi) => {
-                  const color = PLOT_COLORS[pi % PLOT_COLORS.length];
+                {plots.map(plot => (
+                  <div
+                    key={plot.id}
+                    role="presentation"
+                    className={`relative flex transition-colors hover:bg-white/[0.02] ${GRIDLINE_B}`}
+                    style={{ height: ROW_HEIGHT }}
+                  >
+                    {/* Hairline track spanning all columns */}
+                    <div className={`pointer-events-none absolute left-0 right-0 top-1/2 h-0.5 -translate-y-1/2 ${ROW_TRACK}`} />
 
-                  return (
-                    <div
-                      key={plot.id}
-                      role="presentation"
-                      className="flex relative hover:bg-slate-800/40 transition-colors"
-                      style={{ height: ROW_HEIGHT, borderBottom: '1px solid #292524' }}
-                    >
-                      {/* Horizontal line spanning all columns */}
-                      <div
-                        className="absolute top-1/2 left-0 right-0 pointer-events-none"
-                        style={{ height: 2, transform: 'translateY(-50%)', backgroundColor: color.line, opacity: 0.35 }}
-                      />
+                    {/* Session cells */}
+                    {sessions.map((session, si) => {
+                      const status = getEffectiveSessionStatus(session, plot, si === sessions.length - 1);
+                      const active = status !== null;
 
-                      {/* Session cells */}
-                      {sessions.map((session, si) => {
-                        const status = getEffectiveSessionStatus(session, plot, si === sessions.length - 1);
-                        const active = status !== null;
+                      // Build tooltip string
+                      const sessionLabel = session.title || `Session ${si + 1}`;
+                      let statusLabel = 'Not mentioned';
+                      if (status === 'advanced') statusLabel = 'Advanced';
+                      else if (status === 'stalled') statusLabel = 'Stalled';
+                      else if (status === 'unchanged') statusLabel = 'Unchanged';
+                      else if (status === 'resolved') statusLabel = 'Resolved';
+                      const tooltipContent = `${sessionLabel}: ${statusLabel}`;
 
-                        // Build tooltip string
-                        const sessionLabel = session.title || `Session ${si + 1}`;
-                        let statusLabel = 'Not mentioned';
-                        if (status === 'advanced') statusLabel = 'Advanced';
-                        else if (status === 'stalled') statusLabel = 'Stalled';
-                        else if (status === 'unchanged') statusLabel = 'Unchanged';
-                        else if (status === 'resolved') statusLabel = 'Resolved';
-                        const tooltipContent = `${sessionLabel}: ${statusLabel}`;
+                      return (
+                        <button
+                          type="button"
+                          key={session.id}
+                          aria-label={tooltipContent}
+                          className={`relative flex flex-shrink-0 cursor-pointer items-center justify-center ${si < sessions.length - 1 ? GRIDLINE_R : ''} ${FOCUS_RING_INSET}`}
+                          style={{ width: COL_WIDTH }}
+                          onClick={e => { e.stopPropagation(); onSelectSession?.(session.id); }}
+                        >
+                          {/* The stretch of track where the plot was in play */}
+                          {active && (
+                            <span className={`pointer-events-none absolute left-0 right-0 top-1/2 h-[3px] -translate-y-1/2 ${ROW_ACTIVE}`} />
+                          )}
 
-                        return (
-                          <div
-                            key={session.id}
-                            role="button"
-                            tabIndex={0}
-                            aria-label={tooltipContent}
-                            className="flex-shrink-0 flex items-center justify-center relative"
-                            style={{
-                              width: COL_WIDTH,
-                              borderRight: si < sessions.length - 1 ? '1px solid #292524' : undefined,
-                            }}
-                            onClick={e => { e.stopPropagation(); onSelectSession?.(session.id); }}
-                            onKeyDown={e => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                onSelectSession?.(session.id);
-                              }
-                            }}
-                          >
-                            {/* Solid segment of the line when plot is active in this session */}
-                            {active && (
-                              <div
-                                className="absolute top-1/2 left-0 right-0 pointer-events-none"
-                                style={{ height: 3, transform: 'translateY(-50%)', backgroundColor: color.line }}
-                              />
-                            )}
-
-                            {/* Status dot */}
-                            <div className="relative z-10" onClick={e => e.stopPropagation()}>
-                              <StatusDot
-                                status={status}
-                                color={color.line}
-                                label={statusLabel}
-                                onMouseEnter={e => showTooltip(e, tooltipContent)}
-                                onMouseLeave={hideTooltip}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
+                          {/* Status dot */}
+                          <span className="relative z-10">
+                            <StatusDot
+                              status={status}
+                              label={statusLabel}
+                              onMouseEnter={e => showTooltip(e, tooltipContent)}
+                              onMouseLeave={hideTooltip}
+                            />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -504,7 +465,7 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
             <div
               className="absolute top-0 right-0 bottom-0 w-10 pointer-events-none"
               style={{
-                background: 'linear-gradient(to left, #0f172a, transparent)',
+                background: 'linear-gradient(to left, #141419, transparent)', // slate-900, the panel
               }}
             />
           )}
@@ -512,55 +473,60 @@ export const PlotTimeline: React.FC<PlotTimelineProps> = ({
       </div>
 
       {/* ---- Legend ---- */}
-      <div className="mt-3 flex flex-wrap gap-4 px-1">
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 px-1">
         {[
-          { label: 'Advanced', el: <span className="w-3.5 h-3.5 rounded-full inline-block" style={{ backgroundColor: '#22c55e' }} /> },
-          { label: 'Stalled',  el: <span className="w-3.5 h-3.5 rounded-full inline-block" style={{ backgroundColor: '#f59e0b' }} /> },
-          { label: 'Unchanged', el: <span className="w-3.5 h-3.5 rounded-full border-2 inline-block" style={{ borderColor: '#6b7280' }} /> },
-          { label: 'Not mentioned', el: <span className="w-3 h-3 rounded-full border inline-block border-slate-600 bg-transparent" /> },
-          { label: 'Resolved', el: <Icons.Check className="w-3.5 h-3.5 inline-block" style={{ color: '#22c55e' }} /> },
+          { label: 'Advanced', el: <span className={STATUS_DOT_CLASSES.advanced} /> },
+          { label: 'Stalled', el: <span className={STATUS_DOT_CLASSES.stalled} /> },
+          { label: 'Unchanged', el: <span className={STATUS_DOT_CLASSES.unchanged} /> },
+          { label: 'Not mentioned', el: <span className={STATUS_DOT_CLASSES.none} /> },
+          { label: 'Resolved', el: <Icons.Check className={`${RESOLVED_CHECK_CLASSES} inline-block`} /> },
         ].map(({ label, el }) => (
-          <span key={label} className="flex items-center gap-1.5 text-xs text-slate-500">
-            {el}
+          <span key={label} className="flex items-center gap-1.5 text-xs text-slate-400">
+            <span aria-hidden="true" className="inline-flex">{el}</span>
             {label}
           </span>
         ))}
       </div>
 
-      {/* ---- Health warnings ---- */}
-      {warnings.length > 0 && (
+      {/* ---- Health notes ---- */}
+      {(dormantWarnings.length > 0 || danglingWarnings.length > 0) && (
         <div className="mt-4 space-y-2">
-          {warnings.map((w, idx) => (
-            <div
-              key={`${w.plotId}-${w.type}-${idx}`}
-              role="button"
-              tabIndex={0}
-              aria-label={`${w.plotTitle}: ${w.type === 'dormant' ? 'stalled or unchanged for 3+ sessions' : 'active with no linked entities'}`}
-              className={`flex items-center gap-2 px-3 py-2 rounded-md text-xs border cursor-pointer hover:opacity-80 transition-opacity ${
-                w.type === 'dormant'
-                  ? 'bg-amber-900/20 border-amber-700/40 text-amber-300'
-                  : 'bg-sky-900/20 border-sky-700/40 text-sky-300'
-              }`}
+          {dormantWarnings.map((w, idx) => (
+            <button
+              type="button"
+              key={`${w.plotId}-dormant-${idx}`}
+              aria-label={`${w.plotTitle}: stalled or unchanged for 3+ sessions`}
+              className={`flex w-full items-start gap-2 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2 text-left text-xs text-slate-300 transition-colors hover:border-white/[0.12] hover:bg-white/[0.04] ${FOCUS_RING_INSET}`}
               onClick={() => onSelectPlot?.(w.plotId)}
-              onKeyDown={e => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onSelectPlot?.(w.plotId);
-                }
-              }}
             >
-              <Icons.AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
-              {w.type === 'dormant' ? (
-                <span>
-                  <strong>{w.plotTitle}</strong> has stalled or been unchanged for 3+ sessions — consider advancing it.
-                </span>
-              ) : (
-                <span>
-                  <strong>{w.plotTitle}</strong> is active but has no linked entities — add NPCs, locations, or factions.
-                </span>
-              )}
-            </div>
+              <Icons.AlertTriangle className="mt-px h-3.5 w-3.5 flex-shrink-0 text-amber-300" aria-hidden="true" />
+              <span>
+                <strong className="font-semibold text-slate-100">{w.plotTitle}</strong> has stalled or been unchanged for 3+ sessions — consider advancing it.
+              </span>
+            </button>
           ))}
+          {danglingWarnings.length > 0 && (
+            <p className="px-1 text-xs italic leading-relaxed text-slate-400">
+              Not tied to any NPC, place or faction yet:{' '}
+              {danglingWarnings.map((w, idx) => (
+                <React.Fragment key={`${w.plotId}-dangling`}>
+                  {onSelectPlot ? (
+                    <button
+                      type="button"
+                      aria-label={`${w.plotTitle}: active with no linked entities`}
+                      className="rounded not-italic text-slate-300 underline decoration-white/20 underline-offset-2 transition-colors hover:text-amber-200 hover:decoration-amber-300/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                      onClick={() => onSelectPlot(w.plotId)}
+                    >
+                      {w.plotTitle}
+                    </button>
+                  ) : (
+                    <span className="not-italic text-slate-300">{w.plotTitle}</span>
+                  )}
+                  {idx < danglingWarnings.length - 1 ? ', ' : '.'}
+                </React.Fragment>
+              ))}
+            </p>
+          )}
         </div>
       )}
     </div>

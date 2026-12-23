@@ -3,8 +3,9 @@
  * SPEC — components/views/TonightsTable.tsx (Wave 1, lane P1)
  *
  * Tonight's Table is the story-first campaign home. Opening a mid-campaign
- * world should answer "what matters tonight?", so the view assembles four
- * derived panels and one button, with no clicks and no upkeep:
+ * campaign should answer "what matters tonight?", so it leads with the recap,
+ * shows populated signals, gathers missing material into one invitation, and
+ * keeps the available play routes reachable:
  *
  * 1. **Previously on** — the last completed session's recap and loose ends,
  *    printed as they were written. The text itself, not a link to the session
@@ -31,9 +32,13 @@
  *    While a session is already live the button is disabled, exactly as the
  *    Session Manager's is.
  *
- * Every empty panel is an invitation to write the next thing, never a report
- * of what is missing. Accent colours come from ENTITY_TYPE_CONFIG and nowhere
- * else, and indigo — RealmChat's colour — appears nowhere on this screen.
+ * Empty signal categories do not become empty cards. One invitation points to
+ * existing creation and session routes. Accent colours come from
+ * ENTITY_TYPE_CONFIG and nowhere else, and indigo — RealmChat's colour —
+ * appears nowhere on this screen.
+ *
+ * 6. **One gilded button** (O2) — "Prep tonight's session" is the only gold on
+ *    the page. "Start a live session" (the GM's live table) is secondary.
  */
 
 import React from 'react';
@@ -43,7 +48,12 @@ import type { Campaign, SessionLog } from '../types/index';
 import { ENTITY_TYPE_CONFIG } from '../utils/entityUtils';
 import { ToastProvider } from '../hooks/useToast';
 import { ConfirmDialogProvider } from '../hooks/useConfirmDialog';
-import { learnedLog } from './helpers/partyKnowledge';
+import { TEST_TIMEOUT, WAIT } from './helpers/waits';
+
+// The Session Prep wizard is a lazy view of Tonight's Table, as the table is in
+// TableShell.test.tsx, whose 1 s wait for it failed at load ~20: the waits for the wizard get room,
+// and so does each test (4.4 s of CI's 5 s at load ~20).
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 const h = vi.hoisted(() => ({
   wizardProps: [] as Record<string, unknown>[],
@@ -84,7 +94,7 @@ function session(over: Partial<SessionLog> & { id: string }): SessionLog {
 }
 
 function note(id: string, taggedEntityIds: string[]) {
-  return { id, timestamp: '2026-01-01T20:00:00.000Z', content: 'A thing happened.', taggedEntityIds };
+  return { id, timestamp: '2026-01-01T20:00:00.000Z', content: 'Appeared at the table.', type: 'npc-appearance' as const, taggedEntityIds };
 }
 
 function makeCampaign(over: Record<string, unknown> = {}): Campaign {
@@ -134,7 +144,10 @@ const full = makeCampaign({
     }),
     session({
       id: 's2', title: 'The Ashen Vault', sessionDate: '2026-02-01',
-      structuredNotes: [note('n2', ['npc-brannock'])],
+      structuredNotes: [note('n2', ['npc-brannock']), {
+        id: 'learned-seal', type: 'discovery', timestamp: '2026-02-01T20:00:00Z',
+        content: 'Party learned: The seal was already broken', taggedEntityIds: ['sec-spent'],
+      }],
       recap: RECAP,
       looseEnds: LOOSE_ENDS,
       playerRecap: PLAYER_RECAP,
@@ -144,24 +157,23 @@ const full = makeCampaign({
       plannedNpcIds: ['npc-serah'],
       plannedLocationIds: ['loc-gate'],
     }),
-    learnedLog('sec-spent'),
   ],
   secrets: [
     {
       id: 'sec-serah', title: 'Serah sold the seal', content: 'She took coin from the Vault.',
-      category: 'secret', linkedEntityIds: ['npc-serah'], createdAt: '2026-01-01T00:00:00.000Z',
+      category: 'secret', isRevealed: false, linkedEntityIds: ['npc-serah'], createdAt: '2026-01-01T00:00:00.000Z',
     },
     {
       id: 'sec-gate', title: 'The gate remembers its dead', content: 'It counts them by name.',
-      category: 'clue', linkedEntityIds: ['loc-gate'], createdAt: '2026-01-01T00:00:00.000Z',
+      category: 'clue', isRevealed: false, linkedEntityIds: ['loc-gate'], createdAt: '2026-01-01T00:00:00.000Z',
     },
     {
       id: 'sec-spent', title: 'The seal was already broken', content: 'Told at the table in session two.',
-      category: 'revelation', linkedEntityIds: ['npc-serah'], createdAt: '2026-01-01T00:00:00.000Z',
+      category: 'revelation', isRevealed: true, linkedEntityIds: ['npc-serah'], createdAt: '2026-01-01T00:00:00.000Z',
     },
     {
       id: 'sec-ivet', title: 'Ivet is waiting somewhere else', content: 'Far from tonight.',
-      category: 'clue', linkedEntityIds: ['npc-ivet'], createdAt: '2026-01-01T00:00:00.000Z',
+      category: 'clue', isRevealed: false, linkedEntityIds: ['npc-ivet'], createdAt: '2026-01-01T00:00:00.000Z',
     },
   ],
 });
@@ -173,7 +185,12 @@ const Providers: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <ToastProvider><ConfirmDialogProvider>{children}</ConfirmDialogProvider></ToastProvider>
 );
 
-function renderTable(over: { campaign?: Campaign; onNavigate?: typeof noop; onGoLive?: (id: string) => void } = {}) {
+function renderTable(over: {
+  campaign?: Campaign;
+  onNavigate?: typeof noop;
+  onGoLive?: (id: string) => void;
+  onQuickStart?: () => void;
+} = {}) {
   const onNavigate = vi.fn();
   const onGoLive = vi.fn();
   render(
@@ -182,6 +199,7 @@ function renderTable(over: { campaign?: Campaign; onNavigate?: typeof noop; onGo
         campaign={over.campaign ?? full}
         onNavigate={over.onNavigate ?? onNavigate}
         onGoLive={over.onGoLive ?? onGoLive}
+        onQuickStart={over.onQuickStart}
       />
     </Providers>
   );
@@ -196,7 +214,10 @@ const accentPattern = (type: string) =>
   new RegExp(`-${ENTITY_TYPE_CONFIG[type].color}-\\d{3}`);
 
 beforeEach(() => { h.wizardProps.length = 0; });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 // --- the screen itself ----------------------------------------------------
 
@@ -206,12 +227,22 @@ describe('TonightsTable — the front door', () => {
     expect(screen.getByRole('heading', { level: 1, name: /tonight.s table/i })).toBeTruthy();
   });
 
-  it('lays out the four panels', () => {
+  it('shows populated recap and story signals', () => {
     renderTable();
     expect(region(/previously on/i)).toBeTruthy();
     expect(region(/open threads/i)).toBeTruthy();
     expect(region(/offstage/i)).toBeTruthy();
     expect(region(/loaded guns/i)).toBeTruthy();
+  });
+
+  it('shows the populated part of a mixed campaign without empty signal cards or a lingering setup invitation', () => {
+    const campaign = makeCampaign({
+      plots: [{ id: 'plot-first', title: 'The First Bell', status: 'active', description: '', relatedEntityIds: [] }],
+    });
+    renderTable({ campaign });
+    expect(region(/open threads/i).textContent).toContain('The First Bell');
+    expect(screen.queryByRole('region', { name: /offstage|spotlight|loaded guns|moments/i })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Give the story another thread to follow' })).toBeNull();
   });
 
   it('leaves indigo to RealmChat', () => {
@@ -254,21 +285,21 @@ describe('Previously on — the last session, in its own words', () => {
     expect(document.body.textContent).not.toContain(PLAYER_RECAP);
   });
 
-  it('invites the first session when the table has not played yet', () => {
+  it('uses one compact invitation when a campaign has no story material', () => {
     renderTable({ campaign: makeCampaign() });
-    expect(
-      screen.getByText("Your table hasn't sat down yet. Prep tonight's session and the story starts here.")
-    ).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Give the story another thread to follow' })).toBeTruthy();
+    expect(screen.getByText(/Create a face in NPCs, a plot in Plots & Arcs, or a clue in Leads & Lore/)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /Previously on|Open threads|offstage|Spotlight|Loaded guns|Moments/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /Shape tonight's session/ })).toBeTruthy();
   });
 
-  it('invites a recap when the last session was left blank', () => {
+  it('does not add a separate empty recap card when the last session was left blank', () => {
     const campaign = makeCampaign({
       sessionLogs: [session({ id: 's1', title: 'The Drowned Gate', recap: '', looseEnds: '' })],
     });
     renderTable({ campaign });
-    expect(
-      screen.getByText('Last session ended without a word written down. Jot the recap in the session log and it will greet you here next time.')
-    ).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /Previously on/i })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Give the story another thread to follow' })).toBeTruthy();
   });
 
   it('does not crash on a legacy save missing recap/looseEnds entirely (Stage 1 review finding #3)', () => {
@@ -282,9 +313,8 @@ describe('Previously on — the last session, in its own words', () => {
 
     const campaign = makeCampaign({ sessionLogs: [legacySession] });
     expect(() => renderTable({ campaign })).not.toThrow();
-    expect(
-      screen.getByText('Last session ended without a word written down. Jot the recap in the session log and it will greet you here next time.')
-    ).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /Previously on/i })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Give the story another thread to follow' })).toBeTruthy();
   });
 
   it('shows loose ends alone when only the recap is blank', () => {
@@ -332,11 +362,10 @@ describe('Open threads — sorted by how long they have sagged', () => {
       .toMatch(accentPattern('plot'));
   });
 
-  it('invites a thread when nothing is pulling yet', () => {
+  it('omits the empty threads panel while the shared invitation remains', () => {
     renderTable({ campaign: makeCampaign() });
-    expect(
-      screen.getByText('Nothing is pulling at the party yet. Open a thread when a question starts to itch.')
-    ).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /open threads/i })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Give the story another thread to follow' })).toBeTruthy();
   });
 });
 
@@ -361,7 +390,7 @@ describe("Who's been offstage — the faces the story stopped looking at", () =>
     const panel = region(/offstage/i);
     expect(within(panel).getByText('Last seen 1 session ago')).toBeTruthy();  // Serah, session one of two
     expect(within(panel).getByText('Last seen last session')).toBeTruthy();   // Brannock, session two
-    expect(within(panel).getAllByText("Hasn't stepped on stage yet")).toHaveLength(2); // Torvald, Ivet
+    expect(within(panel).getAllByText('No appearance logged')).toHaveLength(2); // Torvald, Ivet
   });
 
   it('takes the GM to the NPC', () => {
@@ -384,9 +413,10 @@ describe("Who's been offstage — the faces the story stopped looking at", () =>
     expect(within(region(/offstage/i)).getAllByRole('button')).toHaveLength(6);
   });
 
-  it('invites the first face when nobody lives here yet', () => {
+  it('omits the empty offstage panel while the shared invitation remains', () => {
     renderTable({ campaign: makeCampaign() });
-    expect(screen.getByText('No one lives here yet. Who does the party meet first?')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /offstage/i })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Give the story another thread to follow' })).toBeTruthy();
   });
 });
 
@@ -416,11 +446,10 @@ describe('Loaded guns — what is primed and pointing at tonight', () => {
     expect(region(/loaded guns/i).textContent).not.toContain('Ivet is waiting somewhere else');
   });
 
-  it('invites a secret when nothing is primed', () => {
+  it('omits the empty secrets panel while the shared invitation remains', () => {
     renderTable({ campaign: makeCampaign() });
-    expect(
-      screen.getByText('Nothing is primed yet. Plant a secret near someone the party is about to meet.')
-    ).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /loaded guns/i })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Give the story another thread to follow' })).toBeTruthy();
   });
 });
 
@@ -437,7 +466,7 @@ describe('Prep tonight\'s session — the one button', () => {
   it('opens the wizard with the campaign', async () => {
     renderTable();
     fireEvent.click(screen.getByRole('button', { name: /prep tonight.s session/i }));
-    await screen.findByRole('dialog');
+    await screen.findByRole('dialog', {}, WAIT);
     expect(h.wizardProps).toHaveLength(1);
     expect(h.wizardProps[0].campaign).toBe(full);
     expect(typeof h.wizardProps[0].onComplete).toBe('function');
@@ -450,26 +479,26 @@ describe('Prep tonight\'s session — the one button', () => {
     fireEvent.click(button);
     fireEvent.click(button);
     fireEvent.click(button);
-    await screen.findByRole('dialog');
+    await screen.findByRole('dialog', {}, WAIT);
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
   });
 
   it('hands the finished session on and closes', async () => {
     const { onGoLive } = renderTable();
     fireEvent.click(screen.getByRole('button', { name: /prep tonight.s session/i }));
-    await screen.findByRole('dialog');
+    await screen.findByRole('dialog', {}, WAIT);
     fireEvent.click(screen.getByRole('button', { name: 'Stub go live' }));
     expect(onGoLive).toHaveBeenCalledTimes(1);
     expect(onGoLive).toHaveBeenCalledWith('sess-new');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), WAIT);
   });
 
   it('changes nothing when the wizard is closed', async () => {
     const { onGoLive } = renderTable();
     fireEvent.click(screen.getByRole('button', { name: /prep tonight.s session/i }));
-    await screen.findByRole('dialog');
+    await screen.findByRole('dialog', {}, WAIT);
     fireEvent.click(screen.getByRole('button', { name: 'Stub close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), WAIT);
     expect(onGoLive).not.toHaveBeenCalled();
   });
 
@@ -501,6 +530,13 @@ describe('The writing-room voice', () => {
     const text = document.body.textContent ?? '';
     expect(text).not.toMatch(/\bentit(y|ies)\b|\bschema\b|\bmetadata\b|\bfield\b|\brecords?\b/i);
     expect(text).not.toMatch(/\bno (npcs|plots|secrets|sessions|data|results)\b/i);
+    expect(text).not.toMatch(/!/);
+  });
+
+  it('speaks the same way with the live session wired', () => {
+    renderTable({ campaign: makeCampaign(), onQuickStart: noop });
+    const text = document.body.textContent ?? '';
+    expect(text).not.toMatch(/\bentit(y|ies)\b|\bschema\b|\bmetadata\b|\bfield\b|\brecords?\b/i);
     expect(text).not.toMatch(/!/);
   });
 });

@@ -74,7 +74,6 @@ import {
   sampleDormantMaterial,
 } from '../utils/dormantMaterial';
 import type { DormantPiece } from '../utils/dormantMaterial';
-import { learnedLog } from './helpers/partyKnowledge';
 
 // --- fixtures -------------------------------------------------------------
 
@@ -97,7 +96,7 @@ function session(over: Partial<SessionLog> & { id: string }): SessionLog {
 }
 
 function note(id: string, taggedEntityIds: string[]) {
-  return { id, timestamp: '2026-01-01T20:00:00.000Z', content: 'A thing happened.', taggedEntityIds };
+  return { id, timestamp: '2026-01-01T20:00:00.000Z', content: 'Appeared at the table.', type: 'npc-appearance' as const, taggedEntityIds };
 }
 
 function scene(over: Record<string, unknown>) {
@@ -117,6 +116,7 @@ function secret(over: Record<string, unknown>) {
   return {
     content: 'Something the party does not know.',
     category: 'secret',
+    isRevealed: false,
     createdAt: '2026-01-01',
     linkedEntityIds: [],
     ...over,
@@ -163,7 +163,7 @@ function seq(draws: number[]): () => number {
  * The reference world. Three played sessions (s1 → s3) plus one still-planned
  * session (s4), so every bucket has something in it:
  *
- *   NPCs      Serah (last on stage in s1), Brannock (planned into s2),
+ *   NPCs      Serah (last on stage in s1), Brannock (confirmed in s2),
  *             Torvald (on stage in s3 via scene-1), Ivet (never on stage)
  *   Secrets   one primed by the planned session, two primed by s3, one
  *             already revealed, one linked to nothing, one linked to Ivet
@@ -202,11 +202,12 @@ const WORLD = makeCampaign({
     },
   ],
   sessionLogs: [
-    session({ id: 's1', sessionDate: '2026-01-01', structuredNotes: [note('n1', ['npc-serah'])], plotProgressions: { 'plot-ember': 'advanced' } }),
-    session({ id: 's2', sessionDate: '2026-02-01', plannedNpcIds: ['npc-brannock'] }),
-    session({ id: 's3', sessionDate: '2026-03-01', plannedSceneIds: ['scene-1'], plotProgressions: { 'plot-salt': 'advanced' } }),
+    session({ id: 's1', sessionDate: '2026-01-01', structuredNotes: [note('n1', ['npc-serah']), {
+      id: 'learned-spent', timestamp: '2026-01-01T20:00:00Z', type: 'discovery', content: 'Party learned: Spent Powder', taggedEntityIds: ['sec-spent'],
+    }], plotProgressions: { 'plot-ember': 'advanced' } }),
+    session({ id: 's2', sessionDate: '2026-02-01', structuredNotes: [note('n2', ['npc-brannock'])] }),
+    session({ id: 's3', sessionDate: '2026-03-01', plannedSceneIds: ['scene-1'], structuredNotes: [note('n3', ['npc-torvald']), { id: 'm', timestamp: '', type: 'scene-transition', content: 'Moved to: The Ashen Gate', taggedEntityIds: ['loc-gate'] }], plotProgressions: { 'plot-salt': 'advanced' } }),
     session({ id: 's4', sessionDate: '2026-04-01', status: 'planned', plannedNpcIds: ['npc-brannock'] }),
-    learnedLog('sec-spent'),
   ],
   plots: [
     { id: 'plot-hollow', title: 'The Hollow Crown', description: '', status: 'active', relatedEntityIds: [] },
@@ -324,7 +325,10 @@ describe('an unrevealed secret qualifies when it points at something present', (
   it('distinguishes a secret primed by tonight from one primed by last session', () => {
     const pool = collectDormantCandidates(WORLD).secret;
     expect(pool[0].reason).not.toBe(pool[1].reason);
-    for (const piece of pool) expect(piece.reason.toLowerCase()).toContain('unrevealed');
+    // "Not yet learned", never a holdback.
+    expect(pool.every(piece => piece.reason.includes('Not yet learned'))).toBe(true);
+    expect(pool.find(piece => piece.id === 'sec-debt')?.reason).toMatch(/upcoming/);
+    expect(pool.find(piece => piece.id === 'sec-key')?.reason).toMatch(/last session/);
   });
 });
 
@@ -475,7 +479,9 @@ describe('sampleDormantMaterial — 2 to 3 pieces, at most one per kind', () => 
   it('returns nothing for a campaign whose only material is already spent', () => {
     const spent = makeCampaign({
       npcs: [{ id: 'npc-a', name: 'Aldis' }],
-      sessionLogs: [session({ id: 'z1', sessionDate: '2026-01-01', structuredNotes: [note('n', ['npc-a'])] }), learnedLog('s-r')],
+      sessionLogs: [session({ id: 'z1', sessionDate: '2026-01-01', structuredNotes: [note('n', ['npc-a']), {
+        id: 'learned-told', timestamp: '2026-01-01T20:00:00Z', type: 'discovery', content: 'Party learned: Told', taggedEntityIds: ['s-r'],
+      }] })],
       plots: [{ id: 'p-r', title: 'Done', description: '', status: 'resolved', relatedEntityIds: [] }],
       secrets: [secret({ id: 's-r', title: 'Told', linkedEntityIds: ['npc-a'] })],
     });

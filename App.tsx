@@ -65,6 +65,8 @@ const App: FC = () => {
     () => campaigns.find(c => c.id === activeCampaignId),
     [campaigns, activeCampaignId]
   );
+  const otherCampaigns = useMemo(() => campaigns.filter(c => c.id !== activeCampaignId), [campaigns, activeCampaignId]);
+  const [bestiaryOnly, setBestiaryOnly] = useState(false);
   const isOfficialSetting = activeCampaign?.settingType === 'official';
 
   const modals = useModalState();
@@ -524,6 +526,9 @@ const App: FC = () => {
             onCreateCampaign={() => campaignService.prepareNewCampaign()}
             onDuplicateCampaign={(id) => campaignService.duplicateCampaign(id)}
             onDeleteCampaign={campaignService.deleteCampaign}
+            onStartTable={(id, table) => {
+              if (campaignService.startTable(id, table)) addToast(`"${table.title}" is ready. Add its characters to begin.`, 'success');
+            }}
           />
         );
       case 'loading':
@@ -613,6 +618,7 @@ const App: FC = () => {
                   <ErrorBoundary key={`${activeView}:${selectionSignature}`}>
                     <ViewRouter
                       campaign={activeCampaign}
+                      otherCampaigns={otherCampaigns}
                       activeView={activeView}
                       activeGenerator={activeGenerator}
                       isOfficialSetting={isOfficialSetting}
@@ -648,6 +654,9 @@ const App: FC = () => {
                       onSetSelectedNoteId={setSelectedNoteId}
                       onGoLive={handleGoLive}
                       onQuickStart={handleQuickStart}
+                      onDraftStarter={() => setIsFirstCampaignWizardOpen(true)}
+                      bestiaryOnly={bestiaryOnly}
+                      onSetBestiaryOnly={setBestiaryOnly}
                       onImportPC={handleImportPC}
                       onAddToast={addToast}
                     />

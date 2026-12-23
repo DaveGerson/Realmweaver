@@ -221,6 +221,68 @@ describe('encounter difficulty readout', () => {
     });
 });
 
+describe("encounter difficulty readout: the party's side", () => {
+  it("counts only foes once the GM marks a helper as on the party's side, and he keeps his turn", () => {
+    const { latest } = renderTracker(encounterOf([
+      makeCombatant('Sentry', { cr: '1/2', initiative: 14 }),
+      makeCombatant('Watchkeeper', { type: 'npc', cr: '2', initiative: 9 }),
+    ]));
+    const readout = () => screen.getByRole('region', { name: 'Encounter difficulty' });
+    const rating = () => within(readout()).getByTestId('encounter-difficulty-rating').textContent;
+    const foes = () => within(readout()).getByTestId('encounter-difficulty-foes').textContent;
+    const leftOut = () => within(readout()).queryByTestId('encounter-difficulty-left-out')?.textContent ?? null;
+    // Default party of 4 at level 1 (deadly 400): both counted, 550 XP × 1.5 → Deadly.
+    expect(rating()).toBe('Deadly');
+    expect(foes()).toContain('Sentry (CR 1/2), Watchkeeper (CR 2)');
+    expect(leftOut()).toBeNull();
+
+    const mark = screen.getByLabelText("Party's side: Watchkeeper") as HTMLInputElement;
+    fireEvent.click(mark);
+    expect(latest().combatants[1].ally).toBe(true);
+    expect(mark.checked).toBe(true);
+    // Only the sentry: 100 XP, easy for four level-1 characters.
+    expect(rating()).toBe('Easy');
+    expect(foes()).toContain('Sentry (CR 1/2)');
+    expect(foes()).not.toContain('Watchkeeper');
+    expect(leftOut()).toContain('Watchkeeper');
+    const before = readout().textContent;
+
+    fireEvent.change(screen.getByLabelText('Challenge rating for Watchkeeper'), { target: { value: '' } });
+    expect(latest().combatants[1].cr).toBeUndefined();
+    expect(readout().textContent).toBe(before);
+
+    // He is still in the order and gets his turn after the sentry.
+    fireEvent.click(screen.getByRole('button', { name: /next turn/i }));
+    const active = screen.getAllByRole('listitem').find(li => li.getAttribute('aria-current') === 'step');
+    expect((within(active as HTMLElement).getByLabelText('Combatant name') as HTMLInputElement).value).toBe('Watchkeeper');
+
+    fireEvent.click(screen.getByLabelText("Party's side: Watchkeeper"));
+    expect(latest().combatants[1].ally).toBeUndefined();
+    expect(leftOut()).toBeNull();
+  });
+
+  it("offers the party's side mark on NPCs and monsters, not on player characters", () => {
+    renderTracker(encounterOf([
+      makeCombatant('Hero', { type: 'pc', level: 2 }),
+      makeCombatant('Courier', { type: 'npc' }),
+      makeCombatant('Hound'),
+    ]));
+    expect(screen.queryByLabelText("Party's side: Hero")).toBeNull();
+    expect(screen.getByLabelText("Party's side: Courier")).toBeTruthy();
+    expect(screen.getByLabelText("Party's side: Hound")).toBeTruthy();
+  });
+
+  it('names a blank combatant "Unnamed" on its mark and on the difficulty line alike', () => {
+    renderTracker(encounterOf([
+      makeCombatant('Sentry', { cr: '1/2' }),
+      makeCombatant('', { id: 'blank', type: 'npc', ally: true }),
+    ]));
+    expect((screen.getByLabelText("Party's side: Unnamed") as HTMLInputElement).checked).toBe(true);
+    const readout = screen.getByRole('region', { name: 'Encounter difficulty' });
+    expect(within(readout).getByTestId('encounter-difficulty-left-out').textContent).toContain('Unnamed');
+  });
+});
+
 describe('roster add', () => {
     it('pulls HP / AC / CR from an NPC stat string', () => {
         const npc = { id: 'n1', name: 'Captain Vex', stats: 'AC 16, HP 58, CR 3' } as NPC;
@@ -230,5 +292,44 @@ describe('roster add', () => {
         fireEvent.click(screen.getByRole('button', { name: /captain vex/i }));
         expect(latest().combatants[0]).toMatchObject({ name: 'Captain Vex', hp: 58, maxHp: 58, ac: 16, cr: '3' });
         expect((screen.getByLabelText('Armor class for Captain Vex') as HTMLInputElement).value).toBe('16');
+    });
+});
+
+describe('zones and tactics brief panel', () => {
+    it('renders safely when zones and encounterPlan are omitted, and supports adding, assigning, and removing zones', () => {
+        const { latest } = renderTracker(
+            encounterOf([
+                makeCombatant('Rowan', { type: 'pc', level: 3 }),
+                makeCombatant('sniper-1', { name: '', hidden: true }),
+            ]),
+        );
+
+        const panel = screen.getByRole('region', { name: 'Encounter zones and tactics brief' });
+        expect(within(panel).getByText(/no zones set/i)).toBeTruthy();
+
+        const zoneInput = within(panel).getByLabelText('New encounter zone') as HTMLInputElement;
+        fireEvent.change(zoneInput, { target: { value: 'Rafters' } });
+        fireEvent.keyDown(zoneInput, { key: 'Enter' });
+        expect(latest().zones?.map(z => z.id)).toEqual(['rafters']);
+        expect(zoneInput.value).toBe('');
+
+        // Hidden / unnamed combatant gets accessible fallback label and (hidden) GM tag
+        const rowanSelect = within(panel).getByLabelText('Zone for Rowan') as HTMLSelectElement;
+        const hiddenSelect = within(panel).getByLabelText('Zone for Unnamed combatant') as HTMLSelectElement;
+        expect(panel.textContent).toContain('Unnamed combatant (hidden)');
+
+        fireEvent.change(rowanSelect, { target: { value: 'rafters' } });
+        expect(latest().combatants[0].zoneId).toBe('rafters');
+        expect(hiddenSelect.value).toBe('');
+
+        // Tactics brief updates cleanly
+        const briefInput = within(panel).getByLabelText('Encounter tactics brief') as HTMLInputElement;
+        fireEvent.change(briefInput, { target: { value: 'Hold the pier until round 3' } });
+        expect(latest().tacticsBrief).toBe('Hold the pier until round 3');
+
+        // Removing the zone clears combatant assignment
+        fireEvent.click(within(panel).getByRole('button', { name: 'Remove zone Rafters' }));
+        expect(latest().zones).toEqual([]);
+        expect(latest().combatants[0].zoneId).toBeUndefined();
     });
 });

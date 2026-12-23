@@ -9,6 +9,7 @@ import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ToastProvider } from '../hooks/useToast';
+import { ConfirmDialogProvider } from '../hooks/useConfirmDialog';
 import {
   OFFSCENE_NPC_ID,
   OFFSCENE_UNREVEALED_SECRET,
@@ -43,7 +44,7 @@ describe('SessionEndWizard recap generation', () => {
     const campaign = makeLoadedCampaign();
 
     render(
-      <ToastProvider>
+      <ToastProvider><ConfirmDialogProvider>
         <SessionEndWizard
           campaign={campaign}
           sessionLog={campaign.sessionLogs[0]}
@@ -51,7 +52,7 @@ describe('SessionEndWizard recap generation', () => {
           onComplete={() => {}}
           onCancel={() => {}}
         />
-      </ToastProvider>
+      </ConfirmDialogProvider></ToastProvider>
     );
     fireEvent.click(screen.getByRole('button', { name: /Generate AI Recap/i }));
 
@@ -73,7 +74,7 @@ describe('SessionEndWizard recap generation', () => {
     };
 
     render(
-      <ToastProvider>
+      <ToastProvider><ConfirmDialogProvider>
         <SessionEndWizard
           campaign={campaign}
           sessionLog={campaign.sessionLogs[0]}
@@ -81,7 +82,7 @@ describe('SessionEndWizard recap generation', () => {
           onComplete={() => {}}
           onCancel={() => {}}
         />
-      </ToastProvider>
+      </ConfirmDialogProvider></ToastProvider>
     );
     fireEvent.click(screen.getByRole('button', { name: /Generate AI Recap/i }));
 

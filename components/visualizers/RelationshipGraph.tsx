@@ -1,35 +1,64 @@
 
-import React, { useEffect, useRef, useCallback, useState, useMemo } from 'react';
+import React, { useEffect, useRef, useCallback, useState, useMemo, useId } from 'react';
 import * as d3 from 'd3';
 import type { Campaign } from '../../types/index';
 import { EntityType, GraphNode, GraphLink } from '../../types/index';
 import { twMerge } from 'tailwind-merge';
 import { ENTITY_TYPE_CONFIG, type EntityTypeKey } from '@/utils/entityUtils';
+import { graphLinks, worldEdges } from '@/utils/worldGraph';
 import { Icons } from '@/components/common/Icons';
+import { Button } from '@/components/common/Button';
 
 interface RelationshipGraphProps {
   campaign: Campaign;
   onNodeSelect: (type: string, id: string) => void;
 }
 
-// Map Tailwind color tokens used in ENTITY_TYPE_CONFIG to D3-usable hex values.
+// D3 draws on a canvas Tailwind can't reach, so the Ink & Gold palette is
+// spelled out in hex here — and only here. Keep to these values.
+const INK_BG = '#0e0e13';      // graph backdrop (≈ slate-950)
+const LINK = '#51515c';        // edges (slate-600)
+const HAIRLINE = '#35363f';    // an "off" filter swatch (slate-700)
+const MUTED_TEXT = '#a2a2ad';  // edge labels (slate-400)
+const LABEL_TEXT = '#dfdfe5';  // node labels (slate-200)
+const GOLD = '#efc05b';        // focus ring (amber-400)
+const LABEL_FONT = "'Geist Variable', ui-sans-serif, system-ui, sans-serif"; // the app's sans
+
+// ENTITY_TYPE_CONFIG colour names → the Tailwind 400 shade in hex (v4 palette,
+// sRGB), so a node matches its entity's accent everywhere else in the app.
 const TAILWIND_COLOR_TO_HEX: Record<string, string> = {
-  amber:   '#f59e0b',
-  emerald: '#10b981',
-  violet:  '#8b5cf6',
-  sky:     '#38bdf8',
-  orange:  '#f97316',
-  cyan:    '#06b6d4',
-  rose:    '#f43f5e',
-  teal:    '#14b8a6',
-  yellow:  '#eab308',
-  slate:   '#94a3b8',
-  blue:    '#3b82f6',
-  red:     '#ef4444',
-  purple:  '#a855f7',
-  green:   '#22c55e',
-  indigo:  '#6366f1',
-  pink:    '#ec4899',
+  amber:   '#efc05b', // the retuned gold (index.css amber-400)
+  emerald: '#00d492',
+  violet:  '#a684ff',
+  sky:     '#00bcff',
+  orange:  '#ff8904',
+  cyan:    '#00d3f2',
+  rose:    '#ff637e',
+  teal:    '#00d5be',
+  yellow:  '#fdc700',
+  slate:   '#a2a2ad', // the retuned ink neutral (index.css slate-400)
+  blue:    '#51a2ff',
+  fuchsia: '#ed6aff',
+};
+
+/**
+ * Below `md` the filter panel starts collapsed so it doesn't cover a third of
+ * the graph. Without `matchMedia` (jsdom) it starts open, as it always did.
+ */
+function startsNarrow(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && !window.matchMedia('(min-width: 768px)').matches;
+}
+
+const ALL_FILTERS_ON: Partial<Record<EntityType, boolean>> = {
+  [EntityType.NPC]: true,
+  [EntityType.FACTION]: true,
+  [EntityType.LOCATION]: true,
+  [EntityType.ADVENTURE]: true,
+  [EntityType.SCENE]: true,
+  [EntityType.ARTICLE]: true,
+  [EntityType.ITEM]: true,
 };
 
 // EntityType enum values (uppercase) mapped to ENTITY_TYPE_CONFIG keys (lowercase).
@@ -47,7 +76,7 @@ const ENTITY_TYPE_TO_CONFIG_KEY: Record<string, EntityTypeKey> = {
 const TYPE_COLORS: Record<string, string> = Object.fromEntries(
   Object.entries(ENTITY_TYPE_TO_CONFIG_KEY).map(([entityTypeKey, configKey]) => {
     const config = ENTITY_TYPE_CONFIG[configKey];
-    const hex = config ? (TAILWIND_COLOR_TO_HEX[config.color] ?? '#94a3b8') : '#94a3b8';
+    const hex = config ? (TAILWIND_COLOR_TO_HEX[config.color] ?? MUTED_TEXT) : MUTED_TEXT;
     return [entityTypeKey, hex];
   })
 );
@@ -68,116 +97,58 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({ campaign, 
       [EntityType.ARTICLE]: true,
       [EntityType.ITEM]: false,
   });
+  const [filtersOpen, setFiltersOpen] = useState(() => !startsNarrow());
+  const filtersPanelId = useId();
+
+  // Whether the campaign has anything the graph could ever draw — distinct
+  // from "the current filters match nothing", which keeps the filters on
+  // screen so the GM can turn them back on.
+  const hasAnyEntities =
+    campaign.npcs.length > 0 ||
+    campaign.factions.length > 0 ||
+    campaign.locations.length > 0 ||
+    campaign.adventures.length > 0 ||
+    campaign.articles.length > 0 ||
+    (campaign.items?.length ?? 0) > 0;
+
+  // The campaign's edges (utils/worldGraph.ts), once per campaign rather than per filter toggle.
+  const edges = useMemo(() => worldEdges(campaign), [campaign]);
 
   const { nodes, links } = useMemo(() => {
       const nodes: GraphNode[] = [];
-      const links: GraphLink[] = [];
 
-      // 1. Factions
       if (filters[EntityType.FACTION]) {
-          campaign.factions.forEach(f => {
-              nodes.push({ id: f.id, group: EntityType.FACTION, name: f.name });
-              if (filters[EntityType.LOCATION] && f.headquartersLocationId) {
-                  links.push({ source: f.id, target: f.headquartersLocationId, label: 'hq-at' });
-              }
-          });
+          campaign.factions.forEach(f => nodes.push({ id: f.id, group: EntityType.FACTION, name: f.name }));
       }
-
-      // Build a set of faction leader IDs so NPC->Faction links can say "leads"
-      const factionLeaderIds = new Set(
-          campaign.factions.filter(f => f.leaderId).map(f => f.leaderId as string)
-      );
-
-      // 2. NPCs
       if (filters[EntityType.NPC]) {
-          campaign.npcs.forEach(n => {
-              nodes.push({ id: n.id, group: EntityType.NPC, name: n.name });
-              if (filters[EntityType.FACTION] && n.factionId) {
-                  const label = factionLeaderIds.has(n.id) ? 'leads' : 'member-of';
-                  links.push({ source: n.id, target: n.factionId, label });
-              }
-              // Guarded — older saves predate the array. Targets that are player
-              // characters or deleted entities are dropped by the dangling-id
-              // filter below, since they are never pushed as nodes.
-              (n.relationships || []).forEach(r => {
-                  if (r.targetId) {
-                      links.push({ source: n.id, target: r.targetId, label: r.relationType || 'related-to' });
-                  }
-              });
-          });
+          campaign.npcs.forEach(n => nodes.push({ id: n.id, group: EntityType.NPC, name: n.name }));
       }
-
-      // 3. Locations
       if (filters[EntityType.LOCATION]) {
-          campaign.locations.forEach(l => {
-              nodes.push({ id: l.id, group: EntityType.LOCATION, name: l.name });
-              if (filters[EntityType.LOCATION] && l.parentLocationId) {
-                  links.push({ source: l.id, target: l.parentLocationId, label: 'within' });
-              }
-              if (filters[EntityType.FACTION] && l.controllingFactionId) {
-                  links.push({ source: l.id, target: l.controllingFactionId, label: 'controlled-by' });
-              }
-              if (filters[EntityType.LOCATION] && l.connections) {
-                  l.connections.forEach(c => {
-                      if (campaign.locations.some(loc => loc.id === c.targetLocationId)) {
-                          links.push({ source: l.id, target: c.targetLocationId, label: 'connected-to' });
-                      }
-                  });
-              }
-          });
+          campaign.locations.forEach(l => nodes.push({ id: l.id, group: EntityType.LOCATION, name: l.name }));
       }
-
-      // 4. Adventures & Scenes
+      // A scene shows only with its adventure.
       if (filters[EntityType.ADVENTURE]) {
           campaign.adventures.forEach(a => {
               nodes.push({ id: a.id, group: EntityType.ADVENTURE, name: a.title });
-
               if (filters[EntityType.SCENE]) {
-                  a.scenes.forEach(s => {
-                      nodes.push({ id: s.id, group: EntityType.SCENE, name: s.title });
-                      links.push({ source: a.id, target: s.id, label: 'contains' });
-
-                      if (filters[EntityType.LOCATION] && s.locationId) {
-                          links.push({ source: s.id, target: s.locationId, label: 'set-in' });
-                      }
-                      if (filters[EntityType.NPC] && s.npcIds) {
-                          s.npcIds.forEach(nid => {
-                              links.push({ source: s.id, target: nid, label: 'features' });
-                          });
-                      }
-                  });
+                  a.scenes.forEach(s => nodes.push({ id: s.id, group: EntityType.SCENE, name: s.title }));
               }
           });
       }
-
-      // 5. Articles
       if (filters[EntityType.ARTICLE]) {
-          campaign.articles.forEach(a => {
-              nodes.push({ id: a.id, group: EntityType.ARTICLE, name: a.title });
-              if (filters[EntityType.ARTICLE] && a.parentArticleId) {
-                  links.push({ source: a.id, target: a.parentArticleId, label: 'child-of' });
-              }
-              if (a.relatedEntityIds) {
-                  a.relatedEntityIds.forEach(rid => {
-                      links.push({ source: a.id, target: rid, label: 'references' });
-                  });
-              }
-          });
+          campaign.articles.forEach(a => nodes.push({ id: a.id, group: EntityType.ARTICLE, name: a.title }));
       }
-
-      // 6. Items
       if (filters[EntityType.ITEM]) {
-          campaign.items.forEach(i => {
-              nodes.push({ id: i.id, group: EntityType.ITEM, name: i.name });
-          });
+          campaign.items.forEach(i => nodes.push({ id: i.id, group: EntityType.ITEM, name: i.name }));
       }
 
-      // Filter links to ensure source/target both exist in nodes
-      const nodeIds = new Set(nodes.map(n => n.id));
-      const validLinks = links.filter(l => nodeIds.has(l.source as string) && nodeIds.has(l.target as string));
+      // An edge is drawn when both its ends are, so a filter hides a record's
+      // edges with it; then one link per pair of records ("leads" over "member-of").
+      const shown = new Set(nodes.map(n => n.id));
+      const links: GraphLink[] = graphLinks(edges.filter(e => shown.has(e.source) && shown.has(e.target)));
 
-      return { nodes, links: validLinks };
-  }, [campaign, filters]);
+      return { nodes, links };
+  }, [campaign, edges, filters]);
 
 
   const initializeGraph = useCallback(() => {
@@ -195,7 +166,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({ campaign, 
       .attr("aria-label", "Entity relationship graph")
       .style("max-width", "100%")
       .style("height", "100%")
-      .style("background-color", "#020617"); // slate-950
+      .style("background-color", INK_BG);
 
     const g = svg.append("g");
 
@@ -229,12 +200,22 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({ campaign, 
     const hasCachedPositions = simulationNodes.some(n => n.x !== undefined);
     const startAlpha = hasCachedPositions ? 0.3 : 1;
 
+    // A phone-width canvas gets a tighter, taller layout (shorter links, less
+    // repulsion, a pull toward the vertical centre line) so the web fits the
+    // screen instead of spilling its labels off both edges. Desktop is unchanged.
+    const narrow = width < 640;
+    // Nodes sit a little left of centre there: their labels run to the right.
+    const centerX = narrow ? width * 0.4 : width / 2;
     const simulation = d3.forceSimulation<GraphNode>(simulationNodes)
-      .force("link", d3.forceLink<GraphNode, GraphLink>(simulationLinks).id(d => d.id).distance(100))
-      .force("charge", d3.forceManyBody().strength(-300))
-      .force("center", d3.forceCenter(width / 2, height / 2))
-      .force("collide", d3.forceCollide(30))
+      .force("link", d3.forceLink<GraphNode, GraphLink>(simulationLinks).id(d => d.id).distance(narrow ? 72 : 100))
+      .force("charge", d3.forceManyBody().strength(narrow ? -260 : -300))
+      .force("center", d3.forceCenter(centerX, height / 2))
+      .force("collide", d3.forceCollide(narrow ? 28 : 30))
       .alpha(startAlpha);
+    if (narrow) {
+      // Squeeze sideways only; the charge is free to spread the web down the tall canvas.
+      simulation.force("x", d3.forceX<GraphNode>(centerX).strength(0.22));
+    }
 
     // Each link is a <g> containing a <line> and an optional <text> label
     const linkGroup = g.append("g")
@@ -246,22 +227,23 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({ campaign, 
       .text((d: GraphLink) => d.label ?? '');
 
     const link = linkGroup.append("line")
-      .attr("stroke", "#475569") // slate-600
+      .attr("stroke", LINK)
       .attr("stroke-opacity", 0.6)
       .attr("stroke-width", 1.5);
 
-    // Edge label text — subtle, small font
+    // Edge label text — subtle, small, in the app's sans
     const linkLabel = linkGroup.append("text")
       .text((d: GraphLink) => d.label ?? '')
       .attr("text-anchor", "middle")
       .attr("dominant-baseline", "middle")
-      .attr("fill", "#78716c") // slate-500
+      .attr("fill", MUTED_TEXT)
+      .attr("fill-opacity", 0.8)
       .attr("font-size", "9px")
-      .attr("font-family", "sans-serif")
+      .attr("font-family", LABEL_FONT)
       .style("pointer-events", "none")
       .style("user-select", "none")
       .attr("paint-order", "stroke")
-      .attr("stroke", "#020617") // slate-950 background
+      .attr("stroke", INK_BG) // matches the graph background
       .attr("stroke-width", "3px")
       .attr("stroke-linejoin", "round");
 
@@ -295,22 +277,25 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({ campaign, 
     nodeGroup.append("circle")
       .attr("class", "node-ring")
       .attr("r", 8)
-      .attr("fill", (d: GraphNode) => TYPE_COLORS[d.group] || '#94a3b8')
+      .attr("fill", (d: GraphNode) => TYPE_COLORS[d.group] || MUTED_TEXT)
       .attr("stroke", "#fff")
       .attr("stroke-width", 1.5)
       .style("cursor", "pointer")
       .style("pointer-events", "none"); // Hit area handled by the transparent circle above
 
-    // Node labels
+    // Node labels — the app's sans, haloed in ink so they stay legible over edges
     nodeGroup.append("text")
       .text((d: GraphNode) => d.name)
       .attr("x", 12)
       .attr("y", 4)
-      .attr("fill", "#e2e8f0") // slate-200
-      .style("font-size", "10px")
-      .style("font-family", "sans-serif")
-      .style("pointer-events", "none")
-      .style("text-shadow", "2px 2px 4px #000");
+      .attr("fill", LABEL_TEXT)
+      .attr("paint-order", "stroke")
+      .attr("stroke", INK_BG)
+      .attr("stroke-width", "3px")
+      .attr("stroke-linejoin", "round")
+      .style("font-size", "10.5px")
+      .style("font-family", LABEL_FONT)
+      .style("pointer-events", "none");
 
     function handleNodeClick(event: MouseEvent | KeyboardEvent, d: GraphNode) {
       event.stopPropagation();
@@ -340,7 +325,7 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({ campaign, 
     // SVG <g> is unreliable. Highlight the visible node circle instead.
     function handleNodeFocus(event: FocusEvent) {
       d3.select(event.currentTarget as SVGGElement).select<SVGCircleElement>("circle.node-ring")
-        .attr("stroke", "#f59e0b") // amber-400
+        .attr("stroke", GOLD)
         .attr("stroke-width", 3);
     }
 
@@ -404,6 +389,8 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({ campaign, 
       setFilters(prev => ({...prev, [type]: !prev[type]}));
   };
 
+  const showEverything = () => setFilters(ALL_FILTERS_ON);
+
   const handleResetView = () => {
       if (svgRef.current && zoomRef.current) {
           d3.select(svgRef.current)
@@ -413,55 +400,108 @@ export const RelationshipGraph: React.FC<RelationshipGraphProps> = ({ campaign, 
       }
   };
 
-  // Empty state: no nodes to show
-  if (nodes.length === 0) {
+  const FILTER_ROWS: { type: EntityType; label: string }[] = [
+      { type: EntityType.FACTION, label: 'Factions' },
+      { type: EntityType.NPC, label: 'NPCs' },
+      { type: EntityType.LOCATION, label: 'Locations' },
+      { type: EntityType.ADVENTURE, label: 'Adventures' },
+      { type: EntityType.SCENE, label: 'Scenes' },
+      { type: EntityType.ARTICLE, label: 'Lore' },
+      { type: EntityType.ITEM, label: 'Items' },
+  ];
+  const activeFilterCount = FILTER_ROWS.filter(row => filters[row.type]).length;
+
+  // Empty state: the campaign has nothing the graph could draw. (When it does
+  // but the filters hide everything, the graph stays up with its filters —
+  // see the overlay below — so there is always a way back.)
+  if (!hasAnyEntities) {
     return (
-      <div className="w-full h-full rounded-lg overflow-hidden bg-slate-950 border border-slate-700 shadow-inner flex flex-col items-center justify-center gap-3 px-8">
-        <Icons.WorldGraph className="w-12 h-12 text-slate-600" />
-        <p className="text-slate-400 text-sm text-center max-w-xs">
+      <div className="flex h-full min-h-0 w-full flex-col items-center justify-center gap-3 rounded-2xl border border-white/[0.07] bg-slate-950 px-8">
+        <Icons.WorldGraph className="w-12 h-12 text-slate-700" aria-hidden="true" />
+        <p className="max-w-xs text-center text-sm italic text-slate-400">
           No entity relationships to display. Create NPCs, locations, and factions to see connections.
         </p>
       </div>
     );
   }
 
+  // Fills its parent: the host must give this a definite height (e.g. a
+  // `flex-1 min-h-0` child of a full-height column). D3 measures it on mount.
   return (
-    <div className="w-full h-full rounded-lg overflow-hidden bg-slate-950 border border-slate-700 shadow-inner relative" ref={containerRef}>
-      {/* Filter panel — top-left */}
-      <div className="absolute top-4 left-4 z-10 bg-slate-900/80 backdrop-blur p-2 rounded-lg border border-slate-800 flex flex-col gap-2 shadow-xl">
-            <h3 className="text-xs font-bold text-slate-400 uppercase px-1">Graph Filters</h3>
-            <FilterToggle label="Factions" color={TYPE_COLORS[EntityType.FACTION]} active={filters[EntityType.FACTION]} onClick={() => toggleFilter(EntityType.FACTION)} />
-            <FilterToggle label="NPCs" color={TYPE_COLORS[EntityType.NPC]} active={filters[EntityType.NPC]} onClick={() => toggleFilter(EntityType.NPC)} />
-            <FilterToggle label="Locations" color={TYPE_COLORS[EntityType.LOCATION]} active={filters[EntityType.LOCATION]} onClick={() => toggleFilter(EntityType.LOCATION)} />
-            <FilterToggle label="Adventures" color={TYPE_COLORS[EntityType.ADVENTURE]} active={filters[EntityType.ADVENTURE]} onClick={() => toggleFilter(EntityType.ADVENTURE)} />
-            <FilterToggle label="Scenes" color={TYPE_COLORS[EntityType.SCENE]} active={filters[EntityType.SCENE]} onClick={() => toggleFilter(EntityType.SCENE)} />
-            <FilterToggle label="Lore" color={TYPE_COLORS[EntityType.ARTICLE]} active={filters[EntityType.ARTICLE]} onClick={() => toggleFilter(EntityType.ARTICLE)} />
-            <FilterToggle label="Items" color={TYPE_COLORS[EntityType.ITEM]} active={filters[EntityType.ITEM]} onClick={() => toggleFilter(EntityType.ITEM)} />
-            <div className="border-t border-slate-700 mt-1 pt-1">
-                <button
-                    onClick={handleResetView}
-                    className="flex items-center gap-2 px-2 py-1 rounded text-xs font-medium transition-all w-full bg-amber-600/20 text-amber-400 hover:bg-amber-600/40 hover:text-amber-300"
-                    title="Reset pan and zoom to initial view"
-                >
-                    <Icons.RefreshCw className="w-3 h-3" />
-                    Reset View
-                </button>
-            </div>
-        </div>
+    <div className="relative h-full min-h-0 w-full overflow-hidden rounded-2xl border border-white/[0.07] bg-slate-950" ref={containerRef}>
+      {/* Filter panel — top-left, collapsible (collapsed by default on a phone) */}
+      <div className="absolute left-3 top-3 z-10 flex max-h-[calc(100%-1.5rem)] w-44 flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-slate-900/85 shadow-float backdrop-blur">
+        <button
+          type="button"
+          onClick={() => setFiltersOpen(open => !open)}
+          aria-expanded={filtersOpen}
+          aria-controls={filtersPanelId}
+          className="flex min-h-10 w-full flex-shrink-0 items-center gap-2 px-3 text-left text-xs font-semibold text-slate-200 transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400/70 md:min-h-9"
+        >
+          <Icons.Filter className="h-3.5 w-3.5 flex-shrink-0 text-slate-400" aria-hidden="true" />
+          <span className="flex-1">Filters</span>
+          <span className="text-[11px] font-medium tabular-nums text-slate-400">{activeFilterCount}/{FILTER_ROWS.length}</span>
+          <Icons.ChevronDown
+            className={twMerge('h-3.5 w-3.5 flex-shrink-0 text-slate-400 transition-transform', filtersOpen ? 'rotate-180' : '')}
+            aria-hidden="true"
+          />
+        </button>
+        {filtersOpen && (
+          <div id={filtersPanelId} className="custom-scrollbar flex min-h-0 flex-col gap-0.5 overflow-y-auto border-t border-white/[0.06] p-1.5">
+            {FILTER_ROWS.map(row => (
+              <FilterToggle
+                key={row.type}
+                label={row.label}
+                color={TYPE_COLORS[row.type]}
+                active={filters[row.type]}
+                onClick={() => toggleFilter(row.type)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* View control — top-right, reachable whether or not the filters are open */}
+      <Button
+        variant="secondary"
+        size="sm"
+        onClick={handleResetView}
+        title="Reset pan and zoom to initial view"
+        className="absolute right-3 top-3 z-10 min-h-10 backdrop-blur md:min-h-8"
+      >
+        <Icons.RefreshCw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+        Reset View
+      </Button>
+
       <svg ref={svgRef} className="w-full h-full"></svg>
+
+      {/* The filters hide everything: say so over the empty canvas, one click back. */}
+      {nodes.length === 0 && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+          <div className="pointer-events-auto flex max-w-xs flex-col items-center gap-3 text-center">
+            <p className="text-sm italic text-slate-400">Nothing matches these filters.</p>
+            <Button variant="secondary" size="sm" onClick={showEverything} className="min-h-10 md:min-h-8">
+              Show everything
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
 
 const FilterToggle = ({ label, color, active, onClick }: { label: string, color: string, active: boolean | undefined, onClick: () => void }) => (
     <button
+        type="button"
         onClick={onClick}
+        aria-pressed={!!active}
         className={twMerge(
-            "flex items-center gap-2 px-2 py-1 rounded text-xs font-medium transition-all w-full",
-            active ? "bg-slate-800 text-slate-200" : "bg-slate-950 text-slate-600 hover:text-slate-400"
+            "flex min-h-10 w-full items-center gap-2 rounded-lg px-2 text-xs font-medium transition-colors md:min-h-8",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70",
+            active ? "bg-white/[0.06] text-slate-100" : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
         )}
     >
-        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: active ? color : '#334155' }} />
+        <span className="h-2 w-2 flex-shrink-0 rounded-full" style={{ backgroundColor: active ? color : HAIRLINE }} aria-hidden="true" />
         {label}
     </button>
 );

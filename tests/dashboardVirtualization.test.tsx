@@ -13,6 +13,11 @@ import { CommandPalette, MAX_ENTITY_RESULTS } from '../components/common/Command
 import { INCREMENTAL_LIST_DEFAULTS } from '../hooks/useIncrementalList';
 import { ConfirmDialogProvider } from '../hooks/useConfirmDialog';
 import { ToastProvider } from '../hooks/useToast';
+import { TEST_TIMEOUT } from './helpers/waits';
+
+// Each test renders a big dashboard: at load ~20 one took 2.7 s, over half of CI's default 5 s a
+// test, so the file's tests get a loaded machine's budget.
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 const Providers: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <ToastProvider><ConfirmDialogProvider>{children}</ConfirmDialogProvider></ToastProvider>
@@ -158,7 +163,7 @@ describe('N4 — CommandPalette global result cap', () => {
 
   it('caps entity options and shows an "N more — refine your search" row', () => {
     renderPalette(makeNpcs(300));
-    fireEvent.change(screen.getByPlaceholderText(/Search entities/i), { target: { value: 'Villager' } });
+    fireEvent.change(screen.getByPlaceholderText(/Search this campaign/i), { target: { value: 'Villager' } });
     const options = screen.getAllByRole('option').filter(o => /Villager/.test(o.textContent || ''));
     expect(options.length).toBe(MAX_ENTITY_RESULTS);
     expect(screen.getByTestId('command-palette-overflow').textContent).toBe(
@@ -169,7 +174,7 @@ describe('N4 — CommandPalette global result cap', () => {
   it('ArrowDown never lands on the overflow row', () => {
     // Just over the cap keeps this keyboard walk cheap.
     renderPalette(makeNpcs(MAX_ENTITY_RESULTS + 3));
-    const input = screen.getByPlaceholderText(/Search entities/i);
+    const input = screen.getByPlaceholderText(/Search this campaign/i);
     fireEvent.change(input, { target: { value: 'Villager' } });
     // Park on the LAST capped entity option (hover sets the active index),
     // then step down once. "Villager" matches no quick action, so the
@@ -189,7 +194,7 @@ describe('N4 — CommandPalette global result cap', () => {
 
   it('shows no overflow row when matches fit under the cap', () => {
     renderPalette(makeNpcs(30));
-    fireEvent.change(screen.getByPlaceholderText(/Search entities/i), { target: { value: 'Villager' } });
+    fireEvent.change(screen.getByPlaceholderText(/Search this campaign/i), { target: { value: 'Villager' } });
     expect(screen.getAllByRole('option').filter(o => /Villager/.test(o.textContent || '')).length).toBe(30);
     expect(screen.queryByTestId('command-palette-overflow')).toBeNull();
   });

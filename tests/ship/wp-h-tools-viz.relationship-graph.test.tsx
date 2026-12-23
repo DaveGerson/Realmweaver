@@ -150,7 +150,7 @@ describe('#83 RelationshipGraph keyboard/AT access', () => {
     expect(ring, 'visible node circle must be identifiable for a focus indicator').toBeTruthy();
 
     fireEvent.focus(target!);
-    expect(ring!.getAttribute('stroke')).toBe('#f59e0b');
+    expect(ring!.getAttribute('stroke')).toBe('#efc05b');
     expect(Number(ring!.getAttribute('stroke-width'))).toBeGreaterThan(1.5);
 
     fireEvent.blur(target!);

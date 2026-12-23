@@ -5,7 +5,6 @@ import {
     formatThreadsForPrep,
     resolveContinuityEntity,
 } from '../utils/continuityThreads';
-import { learnedLog } from './helpers/partyKnowledge';
 
 const session = (over: Partial<SessionLog> & { id: string; sessionDate: string }): SessionLog => ({
     title: over.id,
@@ -228,8 +227,11 @@ describe('computeContinuityThreads — secrets (loaded guns)', () => {
         const c = base();
         c.sessionLogs = [session({
             id: 's1', sessionDate: '2026-01-01',
-            structuredNotes: [{ id: 'n', timestamp: '', content: '', taggedEntityIds: ['npc-1'] }],
-        }), learnedLog('revealed')];
+            structuredNotes: [
+                { id: 'n', timestamp: '', content: '', taggedEntityIds: ['npc-1'] },
+                { id: 'learned-revealed', timestamp: '2026-01-01T20:00:00Z', type: 'discovery', content: 'Party learned: A secret', taggedEntityIds: ['revealed'] },
+            ],
+        })];
         c.secrets = [
             secret({ id: 'sec', title: 'Angus is a spy', category: 'clue', linkedEntityIds: ['npc-1', 'ghost'] }),
             secret({ id: 'revealed', linkedEntityIds: ['npc-1'] }),
@@ -241,14 +243,14 @@ describe('computeContinuityThreads — secrets (loaded guns)', () => {
         expect(threads[0]).toMatchObject({
             kind: 'secret',
             lastTouchedSessionId: 's1',
-            summary: 'Primed from last session: unrevealed clue tied to Angus.',
+            summary: 'Primed from last session: clue not yet learned, tied to Angus.',
             navigateTo: { type: 'npc', id: 'npc-1' },
         });
     });
 
     it('counts entities reached via planned scenes (scene location)', () => {
         const c = base();
-        c.sessionLogs = [session({ id: 's1', sessionDate: '2026-01-01', plannedSceneIds: ['sc'] })];
+    c.sessionLogs = [session({ id: 's1', sessionDate: '2026-01-01', status: 'planned', plannedSceneIds: ['sc'] })];
         c.secrets = [secret({ id: 'sec', linkedEntityIds: ['loc-1'] })];
         const [t] = computeContinuityThreads(c);
         expect(t.navigateTo).toEqual({ type: 'location', id: 'loc-1' });

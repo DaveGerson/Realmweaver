@@ -112,7 +112,7 @@ function makeCampaign(over: Record<string, unknown> = {}): Campaign {
         prepNotes: '',
         relatedPlotIds: [],
         runningNotes: '',
-        structuredNotes: [{ id: 'n1', timestamp: '2026-01-01T20:00:00.000Z', content: 'Serah bargained.', taggedEntityIds: ['npc-serah'] }],
+        structuredNotes: [{ id: 'n1', timestamp: '2026-01-01T20:00:00.000Z', content: 'Serah bargained.', type: 'npc-appearance', taggedEntityIds: ['npc-serah'] }],
         encounterLog: [],
         recap: '',
         notableEvents: '',
@@ -143,6 +143,7 @@ function makeCampaign(over: Record<string, unknown> = {}): Campaign {
         title: 'The Ashen Key',
         content: 'The clerk keeps it.',
         category: 'secret',
+        isRevealed: false,
         createdAt: '2026-01-01',
         linkedEntityIds: ['npc-here'],
       },
@@ -221,7 +222,7 @@ describe('expanding lists every non-empty bucket', () => {
     fireEvent.click(toggle());
 
     expect(screen.getByText('Offstage cast')).toBeTruthy();
-    expect(screen.getByText('Unrevealed secrets')).toBeTruthy();
+    expect(screen.getByText('Leads not yet learned')).toBeTruthy();
     expect(screen.getByText('Stalled threads')).toBeTruthy();
     expect(screen.getByText('Unused scenes')).toBeTruthy();
 

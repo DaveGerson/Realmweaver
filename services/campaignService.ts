@@ -33,16 +33,30 @@ import { parseCharacterSheetPdf } from './aiService';
 import { storageService } from './storageService';
 import { autoLinkScenes, linkFactionMentions } from './linking/autoLinker';
 import { createDefaultPlayerCharacter, createDefaultScene, createDefaultSession } from '../utils/entityUtils';
-import { resolveSceneById } from '../utils/storyDerivations';
+import { getSessionAppearanceIds, resolveSceneById } from '../utils/storyDerivations';
+import { stageEventKind } from '../utils/stageEvents';
+import { resolveSceneLinks, sceneLinkResolver } from './linking/sceneLinks';
+import { resolveBatchLinks } from './linking/batchLinks';
+import { asPrepared, modulePreparation, PREPARATION_LABELS, withFreshIds, type PreparationKey } from '../utils/modulePreparation';
 import { reconcileCampaignMirrors } from '../utils/mirrorReconcile';
 import {
     articleFields, cleanRecord, factionFields, itemFields, locationFields, npcFields, playerCharacterFields, sceneFields, sessionLogFields,
+    tableRunField,
 } from '../utils/recordEntry';
 import {
     WRITEBACK_ENTRY_PREFIX, buildDiscoveryEntry, buildOutsideSessionLog, isPlayableSession, migrateRevealFlags, type LegacySecret,
 } from '../utils/partyKnowledge';
 
 type AppStatus = 'loading' | 'welcome' | 'selecting' | 'creating' | 'editing';
+
+/** What the GM confirmed when wrapping up a session. */
+interface SessionReview {
+    campaignId: string;
+    sessionId: string;
+    appearedNpcIds: readonly string[];
+    wrapUp?: Pick<SessionLog, 'recap' | 'playerRecap' | 'looseEnds' | 'plotProgressions'>;
+}
+
 export type SaveStatus = 'idle' | 'saved' | 'saving' | 'error' | 'quota-warning';
 
 /** A required string list: a non-array becomes `[]` and non-string entries are filtered out. */
@@ -104,6 +118,7 @@ export function migrateCampaignsData(campaignsData: any[]): Campaign[] {
     return campaignsData.map(c => _withDiscoveryEntries({
         ...c,
         settingType: c.settingType || 'custom',
+        ...(c.tableRun !== undefined && { tableRun: tableRunField(c.tableRun) }),
         plots: (c.plots || []).map((p: any) => ({
             ...p,
             title: p.title || p.name || 'Untitled Plot',
@@ -252,6 +267,35 @@ type CampaignState = {
  * This factory pattern allows the main app to use a singleton instance
  * while enabling isolated instances for testing.
  */
+const NON_TEXT_INPUTS = new Set(['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image', 'range', 'color']);
+
+/**
+ * Blurs the focused field if it holds typed text (a text input, a textarea, a select, an
+ * editable region), so its `onBlur` commit runs before the page goes away. A
+ * focused button or other control is left alone. Returns the field it blurred.
+ */
+function blurFocusedTextField(): HTMLElement | null {
+    if (typeof document === 'undefined') return null;
+    const el = document.activeElement;
+    if (!(el instanceof HTMLElement)) return null;
+    const holdsText =
+        el instanceof HTMLTextAreaElement ||
+        el instanceof HTMLSelectElement ||
+        (el instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(el.type)) ||
+        el.isContentEditable;
+    if (!holdsText) return null;
+    el.blur();
+    return el;
+}
+
+/** Gives a field blurred on hide its focus back, unless focus has gone somewhere else since. */
+function refocusField(el: HTMLElement | null): void {
+    if (!el || !el.isConnected || typeof document === 'undefined') return;
+    const now = document.activeElement;
+    if (now && now !== document.body) return;
+    el.focus({ preventScroll: true });
+}
+
 export function createCampaignStore(config: { persist?: boolean } = {}) {
     const shouldPersist = config.persist ?? true;
     const AUTO_SAVE_DELAY_MS = 2000;
@@ -484,9 +528,13 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
         scheduleSave();
     };
 
+    // The campaign a write targets: `inDocument`'s pin while one runs, else the open campaign. Every
+    // store write resolves its campaign here, so each one honours the pin with no change of its own.
+    let pinnedDocId: string | null = null;
     const getActiveCampaignFromState = (currentState: CampaignState) => {
-        if (!currentState.activeCampaignId) return null;
-        return currentState.campaigns.find(c => c.id === currentState.activeCampaignId) || null;
+        const docId = pinnedDocId ?? currentState.activeCampaignId;
+        if (!docId) return null;
+        return currentState.campaigns.find(c => c.id === docId) || null;
     }
 
     // --- The Stage helpers (unstructured play; see the "Stage & scene menu" methods) ---
@@ -522,6 +570,15 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
             ...(type === 'scene-transition' && { stageEvent }),
             isImportant: false,
         });
+    };
+
+    /** Logs an appearance for each NPC the GM named at wrap-up that the log does not already show. */
+    const _logAppearances = (campaign: Campaign, session: SessionLog, npcIds: readonly string[]) => {
+        const logged = getSessionAppearanceIds(campaign, session);
+        for (const npc of campaign.npcs) {
+            if (!npcIds.includes(npc.id) || logged.has(npc.id)) continue;
+            _pushAutoEntry(session, 'npc-appearance', `${npc.name} appeared during this session.`, [npc.id]);
+        }
     };
 
     /** The one log for what the party learned while no session was live, made on first use. */
@@ -1137,6 +1194,23 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
         },
         getState() { return state; },
         getActiveCampaign() { return getActiveCampaignFromState(state); },
+
+        /**
+         * Runs a synchronous store write against the campaign `docId` instead of the open one. A write
+         * that runs after a wait (an AI answer, a timer, a debounce flush) captures the campaign id when
+         * its work begins and writes through this, so it lands in the campaign it was meant for even when
+         * the GM has opened another one meanwhile. A campaign that no longer exists makes the write a
+         * no-op. `write` must be synchronous: the pin is gone once this returns.
+         */
+        inDocument<T>(docId: string, write: () => T): T {
+            const previous = pinnedDocId;
+            pinnedDocId = docId;
+            try {
+                return write();
+            } finally {
+                pinnedDocId = previous;
+            }
+        },
         _updateState: updateState, // Exposed for test state manipulation
 
         // --- Initialization ---
@@ -1182,21 +1256,33 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
             // hidden/unloaded (finding #8) — otherwise a GM who types for a while and
             // then immediately closes the tab loses the entire uncommitted burst,
             // since the 2s/10s debounce timers never get a chance to fire.
+            // Text fields commit on blur, and closing the tab fires none, so the focused field is
+            // blurred before the flush and gets its focus back when the page shows again.
             let removeWindowListeners: (() => void) | null = null;
             if (typeof window !== 'undefined') {
+                let blurredField: HTMLElement | null = null;
                 const flushOnTeardown = () => flushPendingSaveSync();
-                const onVisibilityChange = () => {
-                    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-                        flushOnTeardown();
-                    }
+                const commitAndFlush = () => {
+                    blurredField = blurFocusedTextField() ?? blurredField;
+                    flushPendingSaveSync();
                 };
-                window.addEventListener('pagehide', flushOnTeardown);
+                const restoreFocus = () => {
+                    refocusField(blurredField);
+                    blurredField = null;
+                };
+                const onVisibilityChange = () => {
+                    if (document.visibilityState === 'hidden') commitAndFlush();
+                    else restoreFocus();
+                };
+                window.addEventListener('pagehide', commitAndFlush);
+                window.addEventListener('pageshow', restoreFocus);
                 window.addEventListener('beforeunload', flushOnTeardown);
                 if (typeof document !== 'undefined') {
                     document.addEventListener('visibilitychange', onVisibilityChange);
                 }
                 removeWindowListeners = () => {
-                    window.removeEventListener('pagehide', flushOnTeardown);
+                    window.removeEventListener('pagehide', commitAndFlush);
+                    window.removeEventListener('pageshow', restoreFocus);
                     window.removeEventListener('beforeunload', flushOnTeardown);
                     if (typeof document !== 'undefined') {
                         document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -1698,6 +1784,28 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
             return newCampaignId;
         },
         /**
+         * Starts the same campaign for another group: a copy of what was prepared, with its own sessions,
+         * characters and discoveries. Returns the new campaign's id, or '' when there is no such campaign.
+         */
+        startTable(campaignId: string, table: { title: string; scheduleLabel?: string }): string {
+            const newId = this.duplicateCampaign(campaignId);
+            if (!newId) return '';
+            updateState(draft => {
+                const campaign = draft.campaigns.find(c => c.id === newId)!;
+                const played = [...(campaign.playerCharacters ?? []), ...campaign.sessionLogs.filter(log => log.status !== 'planned')];
+                Object.assign(campaign, asPrepared(current(campaign)), {
+                    title: table.title,
+                    playerCharacters: [],
+                    activeEncounter: { id: crypto.randomUUID(), round: 1, turnIndex: 0, combatants: [] },
+                    activeSceneId: undefined,
+                    activeSessionId: undefined,
+                    tableRun: { mode: 'human', ...(table.scheduleLabel && { scheduleLabel: table.scheduleLabel }) },
+                });
+                for (const { id } of played) _purgeEntityReferences(campaign, id);
+            });
+            return newId;
+        },
+        /**
          * Imports a campaign from an exported JSON file.
          *
          * Finding #12: uses `importCampaignFromJsonValidated` (rather than the
@@ -1766,6 +1874,32 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
          * here (finding #93); nothing is silently dropped on the floor.
          */
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        /**
+         * Copies modules from another campaign into the active one, with the planned sessions, people, places
+         * and leads they rely on, all as fresh preparation. Returns the new modules' ids.
+         */
+        copyModules(sourceId: string, adventureIds: readonly string[]): string[] {
+            let added: string[] = [];
+            updateState(draft => {
+                const campaign = getActiveCampaignFromState(draft);
+                const source = state.campaigns.find(c => c.id === sourceId);
+                if (!campaign || !source || source.id === campaign.id) return;
+                const copy = withFreshIds(modulePreparation(source, adventureIds, campaign));
+                const put = <K extends PreparationKey>(key: K) => {
+                    campaign[key] = [...(campaign[key] ?? []), ...(copy[key] ?? [])] as Campaign[K];
+                };
+                (Object.keys(PREPARATION_LABELS) as PreparationKey[]).forEach(put);
+                // Another group's characters and played sessions stay behind, so links to them go.
+                for (const { id } of [...(source.playerCharacters ?? []), ...(source.sessionLogs ?? [])]) {
+                    const here = [...(campaign.playerCharacters ?? []), ...(campaign.sessionLogs ?? [])].some(r => r.id === id);
+                    if (!here) _purgeEntityReferences(campaign, id);
+                }
+                reconcileCampaignMirrors(campaign);
+                added = copy.adventures.map(a => a.id);
+            });
+            return added;
+        },
+
         importTemplateData(templateData: any) {
             updateState(draft => {
                 const campaign = getActiveCampaignFromState(draft);
@@ -2271,7 +2405,11 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
         updateArticle: articleCrud.update,
         deleteArticle: articleCrud.remove,
 
-        createFullAdventure: adventureCrud.create,
+        createFullAdventure(data: AdventureForBatchAdd) {
+            const campaign = getActiveCampaignFromState(state);
+            if (!campaign) return adventureCrud.create(data);
+            return adventureCrud.create({ ...data, scenes: (data.scenes ?? []).map(sceneLinkResolver(campaign)) });
+        },
         updateAdventure: adventureCrud.update,
         deleteAdventure: adventureCrud.remove,
 
@@ -2303,14 +2441,15 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
 
         // --- Scenes (nested under adventures — bespoke, not factory-built) ---
         createScene(adventureId: string, newSceneData: Omit<Scene, 'id'>) {
-            const newScene: Scene = { ...newSceneData, id: crypto.randomUUID() };
+            const id = crypto.randomUUID();
             updateState(draft => {
                 const campaign = getActiveCampaignFromState(draft);
                 if (!campaign) return;
                 const adventure = campaign.adventures.find(a => a.id === adventureId);
-                if (adventure) adventure.scenes.push(newScene);
+                // A drafted scene can name its cast and place by id or exact name.
+                if (adventure) adventure.scenes.push({ ...resolveSceneLinks(newSceneData, campaign), id });
             });
-            return newScene.id;
+            return id;
         },
         updateScene(adventureId: string, sceneId: string, updatedData: Partial<Scene>) {
             updateState(draft => {
@@ -2394,20 +2533,23 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
         /**
          * Takes back what was recorded about a Secret, in every log: what the party learned, or with
          * `'alone'` what single characters learned. A receipt from an AI-run session stays as
-         * `discovery-withdrawn`; every other entry is removed.
+         * `discovery-withdrawn`; every other entry is removed. Returns whether any log changed.
          */
-        takeBackDiscovery(id: string, scope: 'party' | 'alone' = 'party'): void {
+        takeBackDiscovery(id: string, scope: 'party' | 'alone' = 'party'): boolean {
+            let changed = false;
             const type: SessionLogEntryType = scope === 'alone' ? 'discovery-alone' : 'discovery';
             const isAbout = (entry: SessionLogEntry) => entry.type === type && !!entry.taggedEntityIds?.includes(id);
             updateState(draft => {
                 (getActiveCampaignFromState(draft)?.sessionLogs || []).forEach(log => {
                     if (!log.structuredNotes?.some(isAbout)) return;
+                    changed = true;
                     log.structuredNotes.forEach(entry => {
                         if (isAbout(entry) && entry.id.startsWith(WRITEBACK_ENTRY_PREFIX)) entry.type = 'discovery-withdrawn';
                     });
                     log.structuredNotes = log.structuredNotes.filter(entry => !isAbout(entry));
                 });
             });
+            return changed;
         },
 
         updateEncounter(updatedEncounter: Encounter) {
@@ -2597,17 +2739,30 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
         },
 
         /**
-         * Ends the active session: archives active encounter to session log,
-         * marks session as completed, clears active state.
+         * Ends the active session: archives its fight, marks it completed and clears the live state.
+         * With `review` it first saves the GM's wrap-up and logs the NPCs the GM says appeared, but only
+         * if that session is still the live one, so a wrap-up left open never lands on another session.
+         *
+         * Returns whether a session was ended.
          */
-        endSession() {
+        endSession(review?: SessionReview): boolean {
+            if (review) {
+                const open = getActiveCampaignFromState(state);
+                if (open?.id !== review.campaignId || open.activeSessionId !== review.sessionId) return false;
+            }
+            let ended = false;
             updateState(draft => {
                 const campaign = getActiveCampaignFromState(draft);
                 if (!campaign || !campaign.activeSessionId) return;
 
                 const session = campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId);
                 if (session) {
+                    if (review) {
+                        Object.assign(session, review.wrapUp);
+                        _logAppearances(campaign, session, review.appearedNpcIds);
+                    }
                     session.status = 'completed';
+                    ended = true;
 
                     // Archive the active encounter if it holds a fight. An empty
                     // encounter (e.g. the fresh one endCombat() leaves behind)
@@ -2628,6 +2783,7 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 campaign.activeSessionId = undefined;
                 campaign.activeSceneId = undefined;
             });
+            return ended;
         },
 
         /**
@@ -2755,7 +2911,10 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 const session = campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId);
                 if (!session?.structuredNotes) return;
                 const note = session.structuredNotes.find(n => n.id === noteId);
-                if (note) note.content = content;
+                if (!note) return;
+                // Pin what an older entry recorded before its words change.
+                if (note.type === 'scene-transition') note.stageEvent ??= stageEventKind(note) ?? 'other';
+                note.content = content;
             });
         },
 
@@ -3043,54 +3202,17 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
                 campaign.locations.forEach(l => locationNameMap.set(l.name.toLowerCase(), l.id));
                 campaign.npcs.forEach(n => npcNameMap.set(n.name.toLowerCase(), n.id));
         
-                const newFactions = data.factions.map(facData => ({ ...facData, id: crypto.randomUUID(), leaderId: undefined, memberIds: [] }));
-                newFactions.forEach(f => factionNameMap.set(f.name.toLowerCase(), f.id));
-        
-                const newLocations = data.locations.map(locData => ({ 
-                    ...locData, 
-                    id: crypto.randomUUID(), 
-                    subLocationIds: [], 
-                    connections: locData.connections || [], 
-                    pointsOfInterest: locData.pointsOfInterest || [], 
-                    loot: locData.loot || [],
-                    history: locData.history || []
-                }));
-                newLocations.forEach(l => locationNameMap.set(l.name.toLowerCase(), l.id));
-        
-                const newNpcs = data.npcs.map(npcData => ({ 
-                    ...npcData, 
-                    id: crypto.randomUUID(), 
-                    knowsPlayerHistory: [],
-                    relationships: [],
-                    history: [] 
-                }));
-                newNpcs.forEach(n => npcNameMap.set(n.name.toLowerCase(), n.id));
-                
-                const newItems = data.items.map(itemData => ({ ...itemData, id: crypto.randomUUID() }));
-                // Finding #7's verifier follow-up: this path has no
-                // normalization of its own either, relying entirely on the
-                // caller having already run evocationWizard.postProcessResult
-                // — build from createDefaultScene() so npcIds/status/
-                // skillChecks are always populated regardless of caller.
-                const newAdventures = data.adventures.map(advData => ({
-                    ...advData,
-                    id: crypto.randomUUID(),
-                    scenes: (advData.scenes || []).map(s => ({
-                        ...createDefaultScene(),
-                        ...s,
-                        id: crypto.randomUUID(),
-                        npcIds: s.npcIds ?? [],
-                        status: s.status ?? 'planned',
-                        skillChecks: s.skillChecks ?? [],
-                    })),
-                }));
-        
-                campaign.factions.push(...newFactions);
-                campaign.locations.push(...newLocations);
-                campaign.npcs.push(...newNpcs);
-                campaign.items.push(...newItems);
-                campaign.adventures.push(...newAdventures);
-        
+                // Every link inside the batch, and from it to the campaign, becomes a real id here.
+                const batch = resolveBatchLinks(campaign, data);
+                batch.factions.forEach(f => factionNameMap.set(f.name.toLowerCase(), f.id));
+                batch.locations.forEach(l => locationNameMap.set(l.name.toLowerCase(), l.id));
+
+                campaign.factions.push(...batch.factions);
+                campaign.locations.push(...batch.locations);
+                campaign.npcs.push(...batch.npcs);
+                campaign.items.push(...batch.items);
+                campaign.adventures.push(...batch.adventures);
+
                 const allNpcsInDraft = campaign.npcs;
                 const allLocationsInDraft = campaign.locations;
                 const allFactionsInDraft = campaign.factions;

@@ -108,3 +108,65 @@ export interface StatBlock5e {
   /** What no parser read; it asks the GM for a ruling. */
   unparsed?: { key: string; text: string }[];
 }
+
+// --- The display view of an older, untyped block (`utils/mechanicsReaders.ts`) ---
+
+export const CREATURE_SIZES_5E = [
+  'tiny',
+  'small',
+  'medium',
+  'large',
+  'huge',
+  'gargantuan',
+] as const;
+
+export type CreatureSize5e = (typeof CREATURE_SIZES_5E)[number];
+
+export const STAT_BLOCK_ABILITIES_5E = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
+
+export type StatBlockAbilityKey = (typeof STAT_BLOCK_ABILITIES_5E)[number];
+
+export interface StatBlockEntry5e {
+  name: string;
+  text?: string;
+  description?: string;
+}
+
+export interface NormalizedStatBlockEntry5e {
+  name: string;
+  text: string;
+}
+
+export interface StatBlockSpellcasting5e {
+  ability?: string;
+  saveDc?: number;
+  attackBonus?: number;
+  spells?: string[];
+}
+
+/**
+ * GM-only display of a legacy or typed block. This projection drops names, tactics and
+ * other stored fields. Only the complete StatBlock5e in ./StatBlock5e carries a format.
+ */
+export interface NormalizedStatBlock5e {
+  size?: CreatureSize5e;
+  creatureType?: string;
+  alignment?: string;
+  ac?: number;
+  hp?: number;
+  hitDice?: string;
+  speed?: string;
+  cr?: string | number;
+  proficiencyBonus?: number;
+  abilities?: Partial<Record<StatBlockAbilityKey, number>>;
+  saves?: Record<string, number>;
+  skills?: Record<string, number>;
+  spellcasting?: StatBlockSpellcasting5e;
+  senses?: string;
+  languages?: string;
+  traits?: NormalizedStatBlockEntry5e[];
+  actions?: NormalizedStatBlockEntry5e[];
+  bonusActions?: NormalizedStatBlockEntry5e[];
+  reactions?: NormalizedStatBlockEntry5e[];
+  legendaryActions?: NormalizedStatBlockEntry5e[];
+}

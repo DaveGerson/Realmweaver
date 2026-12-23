@@ -1,19 +1,29 @@
 
-import React, { useState, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useSyncExternalStore, useId } from 'react';
 import { reconcileEntityFormData } from '../../utils/formReconciliation';
-import type { Scene, SceneType, NPC, Location, SkillCheck } from '../../types/index';
-import type { Campaign } from '../../types/index';
+import {
+  type Scene,
+  type SceneType,
+  type NPC,
+  type Location,
+  type SkillCheck,
+  type Campaign,
+} from '../../types/index';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
-import { AiTextarea } from '../common/Textarea';
-import { MentionInput, resolveMentionCandidates, findMentionedIdsInText } from '../common/MentionInput';
+import { PageTitle } from '../common/PageHeader';
+import { AiTextarea, inputBaseClasses } from '../common/Textarea';
+import { MentionInput } from '../common/MentionInput';
+import { sceneMentionTargets } from '../../services/linking/sceneLinks';
 import { generateNpc } from '../../services/aiService';
 import { GenerateHerePanel } from '../common/GenerateHerePanel';
+import { useGenerateHere } from '../common/useGenerateHere';
 import { RegenerateButton } from '../common/RegenerateButton';
 import { buildEntityContext } from '../../utils/entityUtils';
 import { EntityLink } from '../common/EntityLink';
-import { LinkedText } from '../common/LinkedText';
+import { LinkedTextWell } from '../common/LinkedTextWell';
+import { fieldLabelClasses } from '../common/fieldStyles';
 import { campaignService } from '../../services/campaignService';
 import { TabLayout } from '../common/TabLayout';
 import type { TabDefinition } from '../common/TabLayout';
@@ -23,6 +33,8 @@ import { SceneSmartLinkBar } from '../common/SceneSmartLinkBar';
 import { LinkSuggestionsPanel } from '../common/LinkSuggestionsPanel';
 import type { EntityCandidate } from '../../services/linking/matchingEngine';
 import { useDebouncedFieldCommit } from '../../hooks/useDebouncedFieldCommit';
+import { newId } from '@/utils/newId';
+import { SceneEncounterTab } from './EncounterPlanPanel';
 
 // ─── Save Status Indicator ────────────────────────────────────────────────────
 
@@ -65,12 +77,19 @@ const sceneTypeOptions: SceneType[] = ['combat', 'social', 'exploration', 'puzzl
 const SCENE_TABS: TabDefinition[] = [
   { id: 'narrative',    label: 'Narrative',    icon: Icons.Scenes },
   { id: 'mechanics',   label: 'Mechanics',    icon: Icons.Combat },
+  { id: 'encounter',   label: 'Encounter',    icon: Icons.Combat },
   { id: 'connections', label: 'Connections',  icon: Icons.Link },
 ];
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
 interface SceneEditorProps {
+  /**
+   * Rendered as the live preview of an unsaved draft (chat generator, generator
+   * preview dialogs, RealmChat): no page header and no Delete. The synthetic
+   * `id: 'preview'` those previews use counts too.
+   */
+  isPreview?: boolean;
   scene: Scene;
   allNpcs: NPC[];
   allLocations: Location[];
@@ -98,13 +117,36 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
   isActiveScene,
   onSetActive,
   onNavigate,
+  isPreview = false,
 }) => {
+  const isDraftPreview = isPreview || scene.id === 'preview';
   const [formData, setFormData] = useState(scene);
   const [activeTab, setActiveTab] = useState('narrative');
-  const [isGeneratingNpc, setIsGeneratingNpc] = useState(false);
-  const [npcGenerationError, setNpcGenerationError] = useState<string | null>(null);
+  const npcRequest = useGenerateHere<Awaited<ReturnType<typeof generateNpc>>>(scene.id);
   const [dismissedSuggestionIds, setDismissedSuggestionIds] = useState<Set<string>>(new Set());
   const { confirm } = useConfirmDialog();
+  const fieldIds = useId();
+  const fieldId = (field: string) => `${fieldIds}-${field}`;
+  const editorRef = useRef<HTMLDivElement>(null);
+
+  // Reflow on rotation can move the focused notes completely outside this scroller.
+  // Move just the editor, leaving the selection and the rest of the workspace alone.
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      const field = document.activeElement;
+      if (!(field instanceof HTMLElement) || !editor.contains(field) || !field.matches('input,textarea,select')) return;
+      const rect = field.getBoundingClientRect();
+      const view = editor.getBoundingClientRect();
+      if (rect.top < view.top || rect.bottom > view.bottom) {
+        const inset = Math.max(0, (view.height - rect.height) / 2);
+        editor.scrollTo({ top: editor.scrollTop + rect.top - view.top - inset });
+      }
+    });
+    observer.observe(editor);
+    return () => observer.disconnect();
+  }, []);
 
   // Mirrors formData.npcIds so async handlers (e.g. NPC generation, which spans
   // an await) can read the CURRENT npcIds without a store write inside a
@@ -119,12 +161,11 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
   // updates can be merged field-by-field instead of overwriting formData wholesale.
   const prevSceneRef = useRef(scene);
 
-  // Reset to first tab and clear dismissed suggestions / stale errors when
-  // the entity changes (this editor is not remounted per entity)
+  // Reset to first tab and clear dismissed suggestions when the entity
+  // changes (this editor is not remounted per entity)
   useEffect(() => {
     setActiveTab('narrative');
     setDismissedSuggestionIds(new Set());
-    setNpcGenerationError(null);
   }, [scene.id]);
 
   useEffect(() => {
@@ -153,12 +194,22 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
     onUpdate(scene.id, { [name]: finalValue });
   };
 
+  // Promotion replaces a mention with the more specific role in the same save.
+  const updatePresence = (role: Partial<Pick<Scene, 'npcIds' | 'locationId'>>, promotedId?: string) => {
+    const mentions = scene.mentionedEntityIds;
+    const patch = promotedId && mentions?.includes(promotedId)
+      ? { ...role, mentionedEntityIds: mentions.filter(id => id !== promotedId) }
+      : role;
+    setFormData(prev => ({ ...prev, ...patch }));
+    onUpdate(scene.id, patch);
+  };
+  const setLocation = (locationId?: string) => updatePresence({ locationId }, locationId);
   const handleNpcToggle = (npcId: string) => {
-    const newNpcIds = formData.npcIds.includes(npcId)
-      ? formData.npcIds.filter(id => id !== npcId)
-      : [...formData.npcIds, npcId];
-    setFormData(prev => ({ ...prev, npcIds: newNpcIds }));
-    onUpdate(scene.id, { npcIds: newNpcIds });
+    if (formData.npcIds.includes(npcId)) {
+      updatePresence({ npcIds: formData.npcIds.filter(id => id !== npcId) });
+    } else {
+      updatePresence({ npcIds: [...formData.npcIds, npcId] }, npcId);
+    }
   };
 
   const handleDelete = async () => {
@@ -180,54 +231,26 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
     commitMentionField(field, value);
   };
 
-  // --- @-mention tracking across all MentionInput fields ---
-  // Candidates already known to be mentioned (from a prior session), used both to
-  // hydrate MentionInput's internal map and to seed each field's initial ID set.
-  const mentionCandidates = useMemo(
-    () => resolveMentionCandidates(campaign, scene.mentionedEntityIds),
+  // Both inputs report their seeded IDs and new @ picks. The saved links can
+  // also include prep references with no matching prose, or kinds outside the
+  // picker. Only an explicit removal in Connections should drop one.
+  const savedMentions = useMemo(
+    () => sceneMentionTargets(campaign, scene.mentionedEntityIds),
     [campaign, scene.mentionedEntityIds],
   );
-  // Per-field mention ID sets. Kept in a ref, not state — nothing renders off
-  // of this value directly, it exists purely so handleMentionedIdsChange can
-  // compute the merged set without writing to the store from inside a
-  // setState updater (React invokes functional updaters during the render
-  // phase, and StrictMode intentionally double-invokes them — doing the
-  // store write there fired it twice).
-  const mentionedIdsByFieldRef = useRef<Record<string, string[]>>({
-    readAloudText: findMentionedIdsInText(scene.readAloudText, mentionCandidates),
-    gmNotes: findMentionedIdsInText(scene.gmNotes, mentionCandidates),
-  });
-  // Last merged id set actually written to the store. MentionInput reports
-  // its field's id set on every keystroke even when that set hasn't changed,
-  // so without this the store (and every useSyncExternalStore subscriber)
-  // would still churn once per character (finding #70).
-  const lastMergedIdsKeyRef = useRef<string>(
-    Array.from(new Set(Object.values(mentionedIdsByFieldRef.current).flat())).sort().join(String.fromCharCode(0)),
+  // Keep GM-only titles and PC references in Connections, never in the
+  // autocomplete and read-aloud text.
+  const mentionCandidates = useMemo(
+    () => savedMentions.filter(row => row.type !== 'secret' && row.type !== 'player-character'),
+    [savedMentions],
   );
-  // Both refs above are initialised on first mount only, but this editor is
-  // reused across scene switches — rebuild them from the incoming scene so the
-  // previous scene's per-field sets can neither be merged into the next
-  // scene's writes nor suppress its legitimate first write.
-  useEffect(() => {
-    mentionedIdsByFieldRef.current = {
-      readAloudText: findMentionedIdsInText(scene.readAloudText, mentionCandidates),
-      gmNotes: findMentionedIdsInText(scene.gmNotes, mentionCandidates),
-    };
-    lastMergedIdsKeyRef.current = Array.from(new Set(Object.values(mentionedIdsByFieldRef.current).flat())).sort().join(String.fromCharCode(0));
-    // keyed on the id ONLY — resetting on every mentionCandidates recompute would
-    // discard in-session tracked mentions (same rationale as MentionInput's seedKey)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scene.id]);
-  // Reports the merged set of mentioned IDs (across every mention field) whenever any field changes.
-  const handleMentionedIdsChange = (field: string) => (ids: string[]) => {
-    const next = { ...mentionedIdsByFieldRef.current, [field]: ids };
-    mentionedIdsByFieldRef.current = next;
-    const merged = Array.from(new Set(Object.values(next).flat()));
-    const mergedKey = merged.slice().sort().join(String.fromCharCode(0));
-    if (mergedKey === lastMergedIdsKeyRef.current) return;
-    lastMergedIdsKeyRef.current = mergedKey;
-    setFormData(fd => ({ ...fd, mentionedEntityIds: merged }));
-    onUpdate(scene.id, { mentionedEntityIds: merged });
+  const handleMentionedIdsChange = (ids: string[]) => {
+    const saved = scene.mentionedEntityIds ?? [];
+    const additions = ids.filter(id => !saved.includes(id) && !formData.npcIds.includes(id) && id !== formData.locationId);
+    if (additions.length) onUpdate(scene.id, { mentionedEntityIds: [...new Set([...saved, ...additions])] });
+  };
+  const removeMention = (id: string) => {
+    onUpdate(scene.id, { mentionedEntityIds: scene.mentionedEntityIds?.filter(saved => saved !== id) });
   };
 
   const handleFieldRegenerate = (field: 'readAloudText' | 'gmNotes' | 'rewards') => (newValue: string) => {
@@ -242,11 +265,21 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
   // fresh array literals inline on every render defeats that memo entirely,
   // so `findMatches` would re-run on every keystroke (finding #50).
   const npcCandidates = useMemo<EntityCandidate[]>(
-    () => allNpcs.map((n): EntityCandidate => ({ id: n.id, name: n.name, type: 'npc', aliases: n.aliases })),
+    () => allNpcs.map((n): EntityCandidate => ({
+      id: n.id,
+      name: n.name,
+      type: 'npc',
+      ...(n.aliases?.length ? { aliases: n.aliases } : {}),
+    })),
     [allNpcs],
   );
   const locationCandidates = useMemo<EntityCandidate[]>(
-    () => allLocations.map((l): EntityCandidate => ({ id: l.id, name: l.name, type: 'location', aliases: l.aliases })),
+    () => allLocations.map((l): EntityCandidate => ({
+      id: l.id,
+      name: l.name,
+      type: 'location',
+      ...(l.aliases?.length ? { aliases: l.aliases } : {}),
+    })),
     [allLocations],
   );
   const allLinkCandidates = useMemo<EntityCandidate[]>(
@@ -255,16 +288,11 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
   );
 
   // ── Generate NPC for Scene ─────────────────────────────────────────────────
-  const sceneLocation = allLocations.find(l => l.id === scene.locationId);
-  const npcGenerationDefaultPrompt = sceneLocation
-    ? `Generate an NPC for the scene "${scene.title}" (${scene.type}) set in "${sceneLocation.name}". The NPC should fit naturally into this ${scene.type} encounter.`
-    : `Generate an NPC for the scene "${scene.title}" (${scene.type}). The NPC should fit naturally into this ${scene.type} encounter.`;
+  const npcGenerationDefaultPrompt = 'Generate an NPC for the selected scene. Give them a reason to be there and a role in the encounter.';
 
-  const handleGenerateNpcForScene = async (prompt: string) => {
-    setIsGeneratingNpc(true);
-    setNpcGenerationError(null);
-    try {
-      const npcData = await generateNpc(prompt, isMockMode, campaignContext);
+  const handleGenerateNpcForScene = (prompt: string) => npcRequest.generate({
+    ask: signal => generateNpc(prompt, isMockMode, campaignContext, signal),
+    add: (npcData) => {
       const newNpcId = campaignService.createNpc({ ...npcData, factionId: undefined, relationships: [], history: [] });
       // Derive the payload from the CURRENT npcIds via the ref (kept in sync by
       // the effect above), not the `formData` captured in this closure at click
@@ -277,13 +305,9 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
       npcIdsRef.current = next;
       setFormData(prev => ({ ...prev, npcIds: next }));
       onUpdate(scene.id, { npcIds: next });
-    } catch (error) {
-      console.error('Failed to generate NPC for scene:', error);
-      setNpcGenerationError('Failed to generate NPC. Please try again.');
-    } finally {
-      setIsGeneratingNpc(false);
-    }
-  };
+    },
+    failure: 'Failed to generate NPC. Please try again.',
+  });
 
   // ── Skill Check Handlers ───────────────────────────────────────────────────
   const handleSkillCheckChange = (id: string, field: keyof Omit<SkillCheck, 'id'>, value: string | number) => {
@@ -296,7 +320,7 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
   };
 
   const handleAddSkillCheck = () => {
-    const newSkillCheck: SkillCheck = { id: crypto.randomUUID(), skill: 'Perception', dc: 10, description: '' };
+    const newSkillCheck: SkillCheck = { id: newId(), skill: 'Perception', dc: 10, description: '' };
     const newSkillChecks = [...formData.skillChecks, newSkillCheck];
     setFormData(prev => ({ ...prev, skillChecks: newSkillChecks }));
     onUpdate(scene.id, { skillChecks: newSkillChecks });
@@ -309,63 +333,65 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
   };
 
   return (
-    <div className="p-6 md:p-8 h-full overflow-y-auto custom-scrollbar animate-fade-in">
-      <header className="flex justify-between items-start mb-6">
-        <div className="space-y-1">
-          <div className="flex items-center gap-3 text-amber-400">
-            <Icons.Scenes className="w-8 h-8" />
-            <h1 className="text-3xl font-bold font-serif text-slate-100">Scene Editor</h1>
+    <div ref={editorRef} className={isDraftPreview ? 'h-full overflow-y-auto custom-scrollbar px-4 py-4 sm:px-5' : 'p-2.5 sm:p-6 md:p-8 h-full overflow-y-auto custom-scrollbar animate-fade-in'}>
+      {!isDraftPreview && (
+        <header className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2 sm:mb-6">
+          <div className="min-w-0 space-y-1">
+            <PageTitle eyebrow="Scene" icon="Scenes" title={formData.title || 'Untitled scene'} titleClassName="max-sm:text-2xl" />
+            <SaveStatusIndicator />
           </div>
-          <SaveStatusIndicator />
-        </div>
-        <div className="flex gap-3">
-          {onSetActive && (
-            <Button
-              variant={isActiveScene ? 'primary' : 'secondary'}
-              size="sm"
-              onClick={() => onSetActive(isActiveScene ? null : scene.id)}
-              className={isActiveScene ? 'ring-2 ring-offset-2 ring-offset-slate-900 ring-amber-500' : ''}
-            >
-              {isActiveScene ? (
-                <>
-                  <Icons.Sparkles className="w-4 h-4 mr-2 animate-pulse" />
-                  Active Session Scene
-                </>
-              ) : 'Start Session Here'}
+          <div className="flex flex-wrap gap-2">
+            {onSetActive && (
+              <Button
+                variant={isActiveScene ? 'primary' : 'secondary'}
+                size="sm"
+                onClick={() => onSetActive(isActiveScene ? null : scene.id)}
+                className={isActiveScene ? 'ring-2 ring-offset-2 ring-offset-slate-900 ring-amber-500' : ''}
+              >
+                {isActiveScene ? (
+                  <>
+                    <Icons.Sparkles className="w-4 h-4 mr-2 animate-pulse" />
+                    Active Session Scene
+                  </>
+                ) : 'Start Session Here'}
+              </Button>
+            )}
+            <Button variant="danger" size="sm" onClick={handleDelete} title="Delete Scene" className="pointer-coarse:min-w-11">
+              <Icons.Trash className="h-3.5 w-3.5 sm:mr-2" aria-hidden="true" />
+              <span className="max-sm:sr-only">Delete Scene</span>
             </Button>
-          )}
-          <Button variant="danger" size="sm" onClick={handleDelete}>
-            <Icons.Trash className="w-3.5 h-3.5 mr-2" />
-            Delete Scene
-          </Button>
-        </div>
-      </header>
+          </div>
+        </header>
+      )}
 
-      <div className="bg-slate-900/50 p-6 rounded-xl border border-slate-800/50">
-        <TabLayout tabs={SCENE_TABS} activeTab={activeTab} onTabChange={setActiveTab}>
+      {/* In a draft preview the host (chat generator, preview dialog) is the frame. */}
+      <div className={isDraftPreview ? undefined : 'rounded-2xl border border-white/[0.06] bg-slate-900 p-2.5 shadow-card sm:p-6'}>
+        <TabLayout tabs={SCENE_TABS} activeTab={activeTab} onTabChange={setActiveTab} phoneGrid>
 
           {/* ── Narrative Tab ─────────────────────────────────────────────── */}
           {activeTab === 'narrative' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="space-y-4 sm:space-y-6">
+              <div className="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2">
                 <div>
-                  <label className="block text-sm font-medium text-slate-400 mb-1.5">Scene Title</label>
+                  <label htmlFor={fieldId('scene-title')} className={`${fieldLabelClasses} mb-1.5`}>Scene Title</label>
                   <input
                     type="text"
+                    id={fieldId('scene-title')}
                     name="title"
                     value={formData.title}
                     onChange={handleChange}
                     onBlur={handleBlur}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all placeholder:text-slate-600"
+                    className={`${inputBaseClasses} w-full px-3 py-2`}
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-slate-400 mb-1.5">Type</label>
+                  <label htmlFor={fieldId('scene-type')} className={`${fieldLabelClasses} mb-1.5`}>Type</label>
                   <select
+                    id={fieldId('scene-type')}
                     name="type"
                     value={formData.type}
                     onChange={handleSelectChange}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all capitalize"
+                    className={`${inputBaseClasses} w-full px-3 py-2 capitalize`}
                   >
                     {sceneTypeOptions.map(t => (
                       <option key={t} value={t} className="capitalize">{t}</option>
@@ -377,42 +403,41 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
               <div>
                 <div className="flex justify-between items-center mb-1.5">
                   <div className="flex items-center">
-                    <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider">Read-Aloud Text</label>
-                    <RegenerateButton fieldName="readAloudText" currentValue={formData.readAloudText} entityType="Scene" entityContext={sceneEntityContext} onRegenerate={handleFieldRegenerate('readAloudText')} isMockMode={isMockMode} campaignContext={campaignContext} />
+                    <label htmlFor={fieldId('scene-readAloudText')} className={fieldLabelClasses}>Read-Aloud Text</label>
+                    <RegenerateButton entityId={scene.id} fieldName="readAloudText" currentValue={formData.readAloudText} entityType="Scene" entityContext={sceneEntityContext} onRegenerate={handleFieldRegenerate('readAloudText')} isMockMode={isMockMode} campaignContext={campaignContext} />
                   </div>
                 </div>
                 <MentionInput
+                  id={fieldId('scene-readAloudText')}
+                  textareaClassName="max-h-[max(5rem,calc(100dvh-12rem))]"
                   value={formData.readAloudText}
                   onChange={handleMentionFieldChange('readAloudText')}
-                  onMentionedIdsChange={handleMentionedIdsChange('readAloudText')}
+                  onMentionedIdsChange={handleMentionedIdsChange}
                   initialMentions={mentionCandidates}
                   rows={5}
                   placeholder="Evocative 'box text' to read to your players to set the scene. (type @ to mention entities)"
                 />
               </div>
-              {formData.readAloudText && onNavigate && (
-                <p className="text-lg italic text-amber-100/90 leading-relaxed font-serif border-l-4 border-amber-700/40 pl-4 mt-1">
-                  <LinkedText text={formData.readAloudText} onNavigate={onNavigate} />
-                </p>
-              )}
+              <LinkedTextWell className="-mt-3" text={formData.readAloudText} onNavigate={onNavigate} />
 
               <div>
                 <div className="flex justify-between items-center mb-1.5">
                   <div className="flex items-center">
-                    <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider">GM Notes</label>
-                    <RegenerateButton fieldName="gmNotes" currentValue={formData.gmNotes} entityType="Scene" entityContext={sceneEntityContext} onRegenerate={handleFieldRegenerate('gmNotes')} isMockMode={isMockMode} campaignContext={campaignContext} />
+                    <label htmlFor={fieldId('scene-gmNotes')} className={fieldLabelClasses}>GM Notes</label>
+                    <RegenerateButton entityId={scene.id} fieldName="gmNotes" currentValue={formData.gmNotes} entityType="Scene" entityContext={sceneEntityContext} onRegenerate={handleFieldRegenerate('gmNotes')} isMockMode={isMockMode} campaignContext={campaignContext} />
                   </div>
                 </div>
                 <MentionInput
+                  id={fieldId('scene-gmNotes')}
+                  textareaClassName="max-h-[max(5rem,calc(100dvh-12rem))]"
                   value={formData.gmNotes}
                   onChange={handleMentionFieldChange('gmNotes')}
-                  onMentionedIdsChange={handleMentionedIdsChange('gmNotes')}
+                  onMentionedIdsChange={handleMentionedIdsChange}
                   initialMentions={mentionCandidates}
                   rows={8}
                   placeholder="GM-only notes: scene goals, character motivations, potential outcomes, hidden details... (type @ to mention entities)"
                 />
               </div>
-
             </div>
           )}
 
@@ -422,49 +447,62 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
               {/* Skill Checks */}
               <div>
                 <div className="flex justify-between items-center mb-1.5">
-                  <label className="block text-sm font-medium text-slate-400">Skill Checks</label>
+                  <label className={fieldLabelClasses}>Skill Checks</label>
                   <Button size="sm" variant="ghost" onClick={handleAddSkillCheck}>
                     <Icons.Plus className="w-3 h-3 mr-1.5" /> Add Check
                   </Button>
                 </div>
                 <div className="space-y-2">
+                  {/* Below `sm` a check is two lines — skill, DC and delete on the
+                      first, the description under them (`grid-flow-row-dense`
+                      back-fills the delete into row one); from `sm` it is one row. */}
                   {formData.skillChecks?.map(sc => (
-                    <div key={sc.id} className="grid grid-cols-12 gap-2 items-center bg-slate-950/50 p-2 rounded-md">
+                    <div
+                      key={sc.id}
+                      className="grid grid-flow-row-dense grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 rounded-xl border border-white/[0.07] bg-white/[0.025] p-2 sm:grid-flow-row sm:grid-cols-[minmax(0,11rem)_auto_minmax(0,1fr)_auto]"
+                    >
                       <input
                         type="text"
                         placeholder="Skill"
+                        aria-label="Skill"
                         value={sc.skill}
                         onChange={(e) => handleSkillCheckChange(sc.id, 'skill', e.target.value)}
                         onBlur={handleSkillCheckBlur}
-                        className="col-span-3 bg-slate-800 border border-slate-700 rounded px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-amber-500"
+                        className={`${inputBaseClasses} min-h-10 w-full min-w-0 px-2.5 py-1.5 text-sm sm:min-h-0`}
                       />
-                      <div className="col-span-2 flex items-center">
-                        <span className="text-slate-500 text-sm mr-2">DC</span>
+                      <label className="flex items-center gap-1.5 text-sm text-slate-400">
+                        <span>DC</span>
                         <input
                           type="number"
+                          min={0}
                           value={sc.dc}
                           onChange={(e) => handleSkillCheckChange(sc.id, 'dc', parseInt(e.target.value, 10) || 0)}
                           onBlur={handleSkillCheckBlur}
-                          className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-amber-500"
+                          className={`${inputBaseClasses} min-h-10 w-16 px-2 py-1.5 text-sm tabular-nums sm:min-h-0`}
                         />
-                      </div>
+                      </label>
                       <input
                         type="text"
                         placeholder="Description of the check"
+                        aria-label="Check description"
                         value={sc.description}
                         onChange={(e) => handleSkillCheckChange(sc.id, 'description', e.target.value)}
                         onBlur={handleSkillCheckBlur}
-                        className="col-span-6 bg-slate-800 border border-slate-700 rounded px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-amber-500"
+                        className={`${inputBaseClasses} col-span-3 min-h-10 w-full min-w-0 px-2.5 py-1.5 text-sm sm:col-span-1 sm:min-h-0`}
                       />
-                      <div className="col-span-1 text-right">
-                        <Button variant="icon" onClick={() => handleDeleteSkillCheck(sc.id)} className="text-slate-500 hover:text-red-400" aria-label="Delete skill check">
-                          <Icons.Trash className="w-4 h-4" />
-                        </Button>
-                      </div>
+                      <Button
+                        variant="icon"
+                        onClick={() => handleDeleteSkillCheck(sc.id)}
+                        className="h-10 w-10 text-slate-400 hover:text-red-300 sm:h-8 sm:w-8"
+                        aria-label="Delete skill check"
+                        title="Delete skill check"
+                      >
+                        <Icons.Trash className="w-4 h-4" />
+                      </Button>
                     </div>
                   ))}
                   {(!formData.skillChecks || formData.skillChecks.length === 0) && (
-                    <p className="text-xs text-slate-500 italic px-2">No skill checks defined for this scene.</p>
+                    <p className="text-sm text-slate-400 italic">No skill checks yet — add one when the scene hinges on a roll.</p>
                   )}
                 </div>
               </div>
@@ -478,22 +516,25 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                 onBlur={handleBlur}
                 rows={3}
                 placeholder="Loot, treasure, gold, experience points, or other rewards."
-                regenerateButton={<RegenerateButton fieldName="rewards" currentValue={formData.rewards} entityType="Scene" entityContext={sceneEntityContext} onRegenerate={handleFieldRegenerate('rewards')} isMockMode={isMockMode} campaignContext={campaignContext} />}
+                regenerateButton={<RegenerateButton entityId={scene.id} fieldName="rewards" currentValue={formData.rewards} entityType="Scene" entityContext={sceneEntityContext} onRegenerate={handleFieldRegenerate('rewards')} isMockMode={isMockMode} campaignContext={campaignContext} />}
               />
             </div>
           )}
+
+          {/* ── Encounter Tab ─────────────────────────────────────────────── */}
+          <SceneEncounterTab activeTab={activeTab} formData={formData} npcs={campaign?.npcs ?? allNpcs} setFormData={setFormData} commit={commitMentionField} />
 
           {/* ── Connections Tab ───────────────────────────────────────────── */}
           {activeTab === 'connections' && (
             <div className="space-y-6">
               {/* Location */}
               <div>
-                <label className="block text-sm font-medium text-slate-400 mb-1.5">Location</label>
+                <label className={`${fieldLabelClasses} mb-1.5`}>Location</label>
                 <select
                   name="locationId"
                   value={formData.locationId || 'none'}
-                  onChange={handleSelectChange}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all"
+                  onChange={e => setLocation(e.target.value === 'none' ? undefined : e.target.value)}
+                  className={`${inputBaseClasses} w-full px-3 py-2`}
                 >
                   <option value="none">-- None --</option>
                   {allLocations.map(loc => (
@@ -512,19 +553,19 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                 )}
               </div>
 
+              <SceneMentions mentions={savedMentions} onNavigate={onNavigate} onRemove={removeMention} />
+
               {/* Smart Link Bar — detects unlinked entity mentions in scene text */}
               <SceneSmartLinkBar
                 readAloudText={formData.readAloudText}
                 gmNotes={formData.gmNotes}
                 currentNpcIds={formData.npcIds}
                 currentLocationId={formData.locationId ?? null}
+                mentionedEntityIds={scene.mentionedEntityIds}
                 allNpcs={npcCandidates}
                 allLocations={locationCandidates}
                 onAddNpc={handleNpcToggle}
-                onSetLocation={(locationId) => {
-                  setFormData(prev => ({ ...prev, locationId }));
-                  onUpdate(scene.id, { locationId });
-                }}
+                onSetLocation={setLocation}
               />
 
               {/* Link Suggestions Panel — broader entity suggestions with user review */}
@@ -532,6 +573,7 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                 textFields={[formData.readAloudText, formData.gmNotes]}
                 linkedNpcIds={formData.npcIds}
                 linkedLocationId={formData.locationId ?? null}
+                mentionedEntityIds={scene.mentionedEntityIds}
                 allCandidates={allLinkCandidates}
                 onAccept={(entityId, action) => {
                   const npcMatch = allNpcs.find(n => n.id === entityId);
@@ -541,8 +583,7 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                   }
                   const locationMatch = allLocations.find(l => l.id === entityId);
                   if (locationMatch) {
-                    setFormData(prev => ({ ...prev, locationId: entityId }));
-                    onUpdate(scene.id, { locationId: entityId });
+                    setLocation(entityId);
                     return;
                   }
                   // Generic fallback: log unhandled action for future entity types
@@ -558,25 +599,26 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
               {/* NPCs Involved */}
               <div>
                 <div className="flex flex-wrap justify-between items-center gap-2 mb-1.5">
-                  <label className="block text-sm font-medium text-slate-400">NPCs Involved</label>
+                  <label className={fieldLabelClasses}>NPCs Involved</label>
                   <GenerateHerePanel
                     buttonLabel="Generate NPC for this scene"
                     defaultPrompt={npcGenerationDefaultPrompt}
-                    isGenerating={isGeneratingNpc}
+                    isGenerating={npcRequest.isGenerating}
+                    onCancel={npcRequest.cancel}
                     onGenerate={handleGenerateNpcForScene}
                   />
                 </div>
-                {npcGenerationError && (
-                  <p role="alert" className="text-xs text-red-400 mb-1.5">{npcGenerationError}</p>
+                {npcRequest.error && (
+                  <p role="alert" className="text-xs text-red-400 mb-1.5">{npcRequest.error}</p>
                 )}
-                <div className="max-h-60 overflow-y-auto bg-slate-950 border border-slate-800 rounded-md p-3 space-y-2 custom-scrollbar">
+                <div className="max-h-60 overflow-y-auto rounded-xl border border-white/[0.07] bg-slate-950/40 p-1.5 space-y-0.5 custom-scrollbar">
                   {allNpcs.length > 0 ? allNpcs.map(npc => (
-                    <label key={npc.id} className="flex items-center text-sm text-slate-300 select-none p-1 rounded-md hover:bg-slate-800/50 transition-colors">
+                    <label key={npc.id} className="flex min-h-10 items-center rounded-lg px-2 py-1.5 text-sm text-slate-300 select-none transition-colors hover:bg-white/[0.04] md:min-h-0">
                       <input
                         type="checkbox"
                         checked={formData.npcIds.includes(npc.id)}
                         onChange={() => handleNpcToggle(npc.id)}
-                        className="w-4 h-4 mr-3 bg-slate-800 border-slate-600 rounded text-amber-600 focus:ring-amber-500 flex-shrink-0"
+                        className="h-4 w-4 mr-3 flex-shrink-0"
                       />
                       {formData.npcIds.includes(npc.id) && onNavigate ? (
                         <EntityLink
@@ -587,7 +629,7 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
                         />
                       ) : npc.name}
                     </label>
-                  )) : <p className="text-xs text-slate-500 italic">No NPCs exist in this campaign yet.</p>}
+                  )) : <p className="px-2 py-1.5 text-sm text-slate-400 italic">No NPCs in this campaign yet — generate one for this scene above.</p>}
                 </div>
               </div>
 
@@ -608,3 +650,32 @@ export const SceneEditor: React.FC<SceneEditorProps> = ({
     </div>
   );
 };
+
+function SceneMentions({ mentions, onNavigate, onRemove }: {
+  mentions: ReturnType<typeof sceneMentionTargets>;
+  onNavigate: SceneEditorProps['onNavigate'];
+  onRemove: (id: string) => void;
+}) {
+  if (!mentions.length) return null;
+  return (
+    <section aria-label="Mentions">
+      <h3 className={fieldLabelClasses}>Mentions</h3>
+      <p className="text-sm text-slate-400">Removing a link keeps your scene text intact.</p>
+      <ul>
+        {mentions.map(({ id, name, type }) => (
+          <li key={id} className="flex items-center justify-between gap-2 text-sm text-slate-300">
+            <span className="min-w-0 break-words">
+              {onNavigate && type !== 'secret'
+                ? <EntityLink entityType={type} entityId={id} label={name} onNavigate={onNavigate} />
+                : name}
+              <span className="ml-2 text-xs text-slate-400">{type}</span>
+            </span>
+            <Button type="button" variant="ghost" size="sm" aria-label={`Remove mention of ${name}`} onClick={() => onRemove(id)}>
+              Remove
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

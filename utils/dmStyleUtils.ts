@@ -41,7 +41,7 @@ const STANDARD_HIDDEN = new Set<string>([
 export const FEATURE_LABELS: Record<string, string> = {
   'continuity-checker': 'Continuity Checker',
   'relationship-graph': 'World Graph',
-  'secrets-tracker': 'Secrets & Clues',
+  'secrets-tracker': 'Leads & Lore',
   'combat-tracker': 'Combat Tracker',
   'keyboard-shortcuts': 'Keyboard Shortcuts Help',
 };

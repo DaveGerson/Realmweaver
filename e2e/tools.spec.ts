@@ -10,7 +10,7 @@
  * - DiceRoller is embedded in the session runner's QuickToolsPanel (the
  *   "Tools" tab in the right column). It shows d4, d6, d8, d10, d12, d20,
  *   d100 buttons. Clicking one generates a roll result in the history.
- * - SecretsTracker is accessed via the "Secrets & Clues" sidebar nav item
+ * - SecretsTracker is accessed via the "Leads & Lore" sidebar nav item
  *   (power mode). Adding a secret requires filling title + content, then
  *   clicking a submit button. The "reveal" toggle uses an eye icon button.
  */
@@ -22,6 +22,7 @@ import {
   enableMockMode,
   navigateToView,
   switchMobileSessionTab,
+  openQuickForm,
 } from './helpers';
 
 // =========================================================================
@@ -154,6 +155,45 @@ test.describe('Combat Tracker', () => {
     await expect(sortBtn).toBeEnabled();
     await sortBtn.click();
   });
+
+  test("Difficulty counts only foes once a helper is marked Party's side", async ({ page }) => {
+    await navigateToView(page, 'Combat Tracker');
+    await expect(page.locator('main').getByRole('heading', { name: /combat tracker/i })).toBeVisible({ timeout: 5000 });
+
+    // A beginner fight: one hostile sentry and a friendly watchkeeper, both rated.
+    const newCombatant = page.getByRole('group', { name: 'New combatant' });
+    for (const [name, kind, cr, init] of [['Sentry', 'Monster', '1/2', '14'], ['Watchkeeper', 'NPC', '2', '9']] as const) {
+      await page.getByRole('button', { name: /add combatant/i }).click();
+      await expect(newCombatant).toBeVisible({ timeout: 3000 });
+      await newCombatant.getByPlaceholder(/goblin archer/i).fill(name);
+      await newCombatant.getByLabel('Init', { exact: true }).fill(init);
+      await newCombatant.getByRole('group', { name: 'Kind of combatant' }).getByRole('button', { name: kind, exact: true }).click();
+      await newCombatant.getByLabel('New combatant challenge rating').fill(cr);
+      await newCombatant.getByRole('button', { name: /^add$/i }).click();
+    }
+
+    const readout = page.getByRole('region', { name: 'Encounter difficulty' });
+    const rating = readout.getByTestId('encounter-difficulty-rating');
+    // Both counted against the default party of four at level 1.
+    await expect(rating).toHaveText('Deadly');
+    const foes = readout.getByTestId('encounter-difficulty-foes');
+    await expect(foes).toContainText('Sentry (CR 1/2), Watchkeeper (CR 2)');
+
+    await page.getByLabel("Party's side: Watchkeeper").check();
+    await expect(rating).toHaveText('Easy');
+    await expect(foes).toContainText('Sentry (CR 1/2)');
+    await expect(foes).not.toContainText('Watchkeeper');
+    await expect(readout.getByTestId('encounter-difficulty-left-out')).toContainText('Watchkeeper');
+    const marked = await readout.textContent();
+
+    // Clearing his CR does not move the estimate.
+    await page.getByLabel('Challenge rating for Watchkeeper').fill('');
+    await expect(readout).toHaveText(marked ?? '');
+
+    // He keeps his turn after the sentry's.
+    await page.getByRole('button', { name: /next turn/i }).click();
+    await expect(page.locator('li[aria-current="step"]').getByPlaceholder('Combatant Name')).toHaveValue('Watchkeeper');
+  });
 });
 
 // =========================================================================
@@ -173,11 +213,11 @@ test.describe('Dice Roller', () => {
 
     // Create a session and go live to access the tools panel
     await navigateToView(page, 'Session Timeline');
-    await expect(page.getByRole('heading', { name: /session manager/i })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('heading', { name: 'Session Timeline' })).toBeVisible({ timeout: 5000 });
 
     await page.getByRole('button', { name: /quick plan/i }).click();
 
-    const goLiveBtn = page.getByRole('button', { name: /go live/i });
+    const goLiveBtn = page.getByRole('button', { name: /run as human dm/i });
     await expect(goLiveBtn).toBeVisible({ timeout: 8000 });
     await goLiveBtn.click();
 
@@ -208,11 +248,11 @@ test.describe('Dice Roller', () => {
     await enableMockMode(page);
 
     await navigateToView(page, 'Session Timeline');
-    await expect(page.getByRole('heading', { name: /session manager/i })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('heading', { name: 'Session Timeline' })).toBeVisible({ timeout: 5000 });
 
     await page.getByRole('button', { name: /quick plan/i }).click();
 
-    const goLiveBtn = page.getByRole('button', { name: /go live/i });
+    const goLiveBtn = page.getByRole('button', { name: /run as human dm/i });
     await expect(goLiveBtn).toBeVisible({ timeout: 8000 });
     await goLiveBtn.click();
 
@@ -259,11 +299,11 @@ test.describe('Secrets Tracker', () => {
   });
 
   test('Secrets view shows empty state with add button', async ({ page }) => {
-    await navigateToView(page, 'Secrets & Clues');
+    await navigateToView(page, 'Leads & Lore');
 
-    // The SecretsTracker header shows "Secrets & Clues"
+    // The page's title reads "Leads & Lore"
     await expect(
-      page.locator('main').getByText(/secrets.*clues/i).first()
+      page.locator('main').getByRole('heading', { name: /leads & lore/i }).first(),
     ).toBeVisible({ timeout: 5000 });
 
     // Category filter tabs should be visible
@@ -271,15 +311,15 @@ test.describe('Secrets Tracker', () => {
 
     // Empty state text
     await expect(
-      page.getByText(/no secrets yet/i)
+      page.getByText(/no leads yet/i)
     ).toBeVisible({ timeout: 3000 });
   });
 
   test('can add a secret and it appears in the list', async ({ page }) => {
-    await navigateToView(page, 'Secrets & Clues');
+    await navigateToView(page, 'Leads & Lore');
 
     await expect(
-      page.locator('main').getByText(/secrets.*clues/i).first()
+      page.locator('main').getByRole('heading', { name: /leads & lore/i }).first(),
     ).toBeVisible({ timeout: 5000 });
 
     // Click the add button (Plus icon button with title "Add new entry")
@@ -313,43 +353,63 @@ test.describe('Secrets Tracker', () => {
     await page.screenshot({ path: 'e2e/screenshots/secrets-tracker-secret-added.png' });
   });
 
-  test('reveal toggle changes secret state', async ({ page }) => {
-    await navigateToView(page, 'Secrets & Clues');
+  // A Lazy DM's ten minutes before the table: Generate ten, keep four, link one, tap "Party learned
+  // this" with no session live, and the card reads "Recorded outside a session"; Take back asks
+  // first (the "Outside a session" log holds the tap) and returns the card to its button.
+  test('Generate ten, keep four, link one, "Party learned this", then Take back', async ({ page }) => {
+    // Someone to link a lead to: one NPC from mock quick generation.
+    await navigateToView(page, 'NPCs');
+    await openQuickForm(page);
+    const prompt = page.locator('[data-creation-active-panel="true"] textarea').first();
+    await expect(prompt).toBeVisible({ timeout: 5000 });
+    await prompt.fill('A gruff dwarven blacksmith');
+    await page.getByRole('button', { name: /generate npc/i }).click();
+    await expect(page.locator('main').getByText('Mocked Bjorn Ironhand').first()).toBeVisible({ timeout: 5000 });
 
-    await expect(
-      page.locator('main').getByText(/secrets.*clues/i).first()
-    ).toBeVisible({ timeout: 5000 });
+    await navigateToView(page, 'Leads & Lore');
+    await expect(page.locator('main').getByRole('heading', { name: /leads & lore/i }).first()).toBeVisible({ timeout: 5000 });
 
-    // Add a secret first
-    const addBtn = page.locator('button[title="Add new entry"]');
-    await addBtn.click();
+    // Generate ten (the mock batch, every draft ticked), untick six, keep four.
+    await page.locator('main').getByRole('button', { name: /^generate ten$/i }).click();
+    const drafts = page.locator('main input[type="checkbox"]');
+    await expect(drafts).toHaveCount(10, { timeout: 5000 });
+    for (let i = 4; i < 10; i++) await drafts.nth(i).uncheck();
+    await page.locator('main').getByRole('button', { name: /^keep 4$/i }).click();
+    await expect(page.getByText('4 not yet learned · 0 learned')).toBeVisible({ timeout: 5000 });
 
-    await page.getByPlaceholder(/^title/i).fill('Hidden Door Location');
-    await page.getByPlaceholder(/actual secret/i).fill('Behind the bookcase in room 3.');
+    // Link the first kept lead to the NPC through its card's "Link entity" picker.
+    const lead = 'The mayor pays the smugglers to look the other way';
+    const card = page.locator('main article').filter({ has: page.getByRole('button', { name: lead, exact: true }) });
+    await card.getByRole('button', { name: lead, exact: true }).click(); // expands the card
+    await card.getByRole('button', { name: /link entity/i }).click();
+    await card.getByRole('button', { name: 'Mocked Bjorn Ironhand', exact: true }).click();
+    await card.getByRole('button', { name: 'Done' }).click();
+    await expect(card.getByRole('button', { name: 'Remove Mocked Bjorn Ironhand' })).toBeVisible({ timeout: 3000 });
 
-    const saveBtn = page.locator('main').getByRole('button', { name: /^add$/i });
-    await saveBtn.click();
+    // No session is live: the tap goes to the "Outside a session" log.
+    const tap = card.getByRole('button', { name: `Party learned this: ${lead}` });
+    await expect(tap).toHaveAttribute('title', 'Records it in the “Outside a session” log');
+    await tap.click();
+    await expect(card.getByText('Recorded outside a session')).toBeVisible({ timeout: 3000 });
+    await expect(page.getByText('3 not yet learned · 1 learned')).toBeVisible({ timeout: 3000 });
 
-    await expect(page.getByText('Hidden Door Location')).toBeVisible({ timeout: 5000 });
+    await page.screenshot({ path: 'e2e/screenshots/leads-and-lore-party-learned.png' });
 
-    // Click the reveal button (eye icon) — aria-label "Reveal to players"
-    const revealBtn = page.getByRole('button', { name: /reveal to players/i });
-    await expect(revealBtn).toBeVisible({ timeout: 3000 });
-    await revealBtn.click();
-
-    // After reveal, the button should change to "Mark as unrevealed"
-    await expect(
-      page.getByRole('button', { name: /mark as unrevealed/i })
-    ).toBeVisible({ timeout: 3000 });
-
-    await page.screenshot({ path: 'e2e/screenshots/secrets-tracker-revealed.png' });
+    // Take back asks first, naming the log that holds the tap, then returns the button.
+    await card.getByRole('button', { name: `Take back: ${lead}` }).click();
+    const dialog = page.getByRole('dialog', { name: 'Take back “Party learned”?' });
+    await expect(dialog).toBeVisible({ timeout: 3000 });
+    await expect(dialog.getByText('Outside a session — your tap, removed')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Take it back' }).click();
+    await expect(card.getByRole('button', { name: `Party learned this: ${lead}` })).toBeVisible({ timeout: 3000 });
+    await expect(page.getByText('4 not yet learned · 0 learned')).toBeVisible({ timeout: 3000 });
   });
 
   test('category filter tabs work', async ({ page }) => {
-    await navigateToView(page, 'Secrets & Clues');
+    await navigateToView(page, 'Leads & Lore');
 
     await expect(
-      page.locator('main').getByText(/secrets.*clues/i).first()
+      page.locator('main').getByRole('heading', { name: /leads & lore/i }).first(),
     ).toBeVisible({ timeout: 5000 });
 
     // Category filter buttons should all be present

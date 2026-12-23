@@ -3,14 +3,21 @@ import type { NPC, Location, Faction, Item, Adventure, Article, AdventureForBatc
 
 export type DraftEntityStatus = 'draft' | 'approved';
 
-export type DraftEntity = 
+/** A record RealmChat is working on, waiting for the GM to approve it. */
+export type DraftEntity = ( 
   | ({ type: 'npc'; data: Partial<NPC>; status: DraftEntityStatus } & { id: string })
   | ({ type: 'location'; data: Partial<Location>; status: DraftEntityStatus } & { id: string })
   | ({ type: 'faction'; data: Partial<Faction>; status: DraftEntityStatus } & { id: string })
   | ({ type: 'item'; data: Partial<Item>; status: DraftEntityStatus } & { id: string })
   | ({ type: 'adventure'; data: Partial<AdventureForBatchAdd>; status: DraftEntityStatus } & { id: string })
   | ({ type: 'article'; data: Partial<Article>; status: DraftEntityStatus } & { id: string })
-  | ({ type: 'scene'; data: Partial<Scene>; status: DraftEntityStatus } & { id: string });
+  | ({ type: 'scene'; data: Partial<Scene>; status: DraftEntityStatus } & { id: string })
+) & {
+  /** The saved record as it was loaded into the chat: approving saves only what differs from it. */
+  loaded?: Record<string, unknown>;
+  /** Fields the GM was told also changed on the record's page. Approving again uses this draft's words for them. */
+  undecided?: string[];
+};
 
 export interface ChatMessage {
   id: string;

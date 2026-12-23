@@ -222,3 +222,30 @@ describe('deriveDifficultyInputs', () => {
         expect(out.hasPcs).toBe(false);
     });
 });
+
+describe("deriveDifficultyInputs: the party's side", () => {
+  const hero: Combatant = { ...makeCombatant('Hero', 10), type: 'pc', level: 1 };
+  const sentry: Combatant = { ...makeCombatant('Sentry', 12), cr: '1/2' };
+  const watchkeeper: Combatant = { ...makeCombatant('Watchkeeper', 8), type: 'npc', cr: '2' };
+
+  it('counts only foes: a rated NPC on the party\'s side is left out of both sides', () => {
+    const out = deriveDifficultyInputs([hero, sentry, { ...watchkeeper, ally: true }], 1, 4);
+    expect(out.monsterCRs).toEqual(['1/2']);
+    expect(out.partyLevels).toEqual([1]);
+    expect(out.counted.map(c => c.name)).toEqual(['Sentry']);
+    expect(out.allies.map(c => c.name)).toEqual(['Watchkeeper']);
+    expect(out.hasFoes).toBe(true);
+  });
+
+  it('treats every NPC in a fight saved before the side mark as a foe', () => {
+    const out = deriveDifficultyInputs([sentry, watchkeeper], 1, 4);
+    expect(out.monsterCRs).toEqual(['1/2', '2']);
+    expect(out.allies).toEqual([]);
+  });
+
+  it('has no foes when every creature is on the party\'s side', () => {
+    const out = deriveDifficultyInputs([{ ...watchkeeper, ally: true }], 1, 4);
+    expect(out.hasFoes).toBe(false);
+    expect(out.monsterCRs).toEqual([]);
+  });
+});

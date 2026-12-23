@@ -216,8 +216,8 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
     const filteredSessionLogs = useMemo(
         () => (campaign.sessionLogs || [])
             .filter(s => matchesFilter(s.title))
-            // Newest first. The "Outside a session" log has no date and comes last.
-            .sort((a, b) => Number(isPlayableSession(b)) - Number(isPlayableSession(a))
+            // The "Outside a session" log first, since only five show; then newest first.
+            .sort((a, b) => Number(isPlayableSession(a)) - Number(isPlayableSession(b))
                 || new Date(b.sessionDate).getTime() - new Date(a.sessionDate).getTime()),
         [campaign.sessionLogs, matchesFilter]
     );
@@ -490,7 +490,7 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
 
                     {!debouncedFilter && showSecretsTracker && (
                     <NavItem
-                        label="Secrets & Clues"
+                        label="Leads & Lore"
                         icon="Lock"
                         active={activeView === 'secrets'}
                         onClick={() => onSelectView('secrets')}

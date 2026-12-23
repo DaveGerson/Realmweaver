@@ -110,11 +110,12 @@ export const ExtrasPanel: React.FC<ExtrasPanelProps> = ({ campaign, activeScene,
                 variant="secondary"
                 size="sm"
                 onClick={() => setExpanded((prev) => !prev)}
-                className="w-full justify-start"
+                aria-expanded={expanded}
+                className={twMerge('w-full justify-start h-10 md:h-9', expanded && 'border-amber-300/40 bg-white/[0.1]')}
             >
-                <Icons.UserPlus className="w-4 h-4 mr-2 text-amber-400" />
+                <Icons.UserPlus className="w-4 h-4 mr-2 text-amber-300" aria-hidden="true" />
                 Extras
-                <Icons.ChevronDown className={twMerge('w-3 h-3 ml-auto text-slate-500 transition-transform', expanded && 'rotate-180')} />
+                <Icons.ChevronDown className={twMerge('w-3.5 h-3.5 ml-auto text-slate-400 transition-transform', expanded && 'rotate-180')} aria-hidden="true" />
             </Button>
 
             {expanded && (
@@ -124,52 +125,57 @@ export const ExtrasPanel: React.FC<ExtrasPanelProps> = ({ campaign, activeScene,
                         size="sm"
                         onClick={handleGenerate}
                         disabled={generating}
-                        className="w-full"
+                        className="w-full h-10 md:h-9"
                     >
                         {generating ? (
-                            <Icons.Loader className="w-4 h-4 animate-spin mr-1.5" />
+                            <Icons.Loader className="w-4 h-4 animate-spin mr-1.5" aria-hidden="true" />
                         ) : (
-                            <Icons.Sparkles className="w-4 h-4 mr-1.5" />
+                            <Icons.Sparkles className="w-4 h-4 mr-1.5 text-amber-300" aria-hidden="true" />
                         )}
                         {extras ? 'Generate more' : 'Generate extras'}
                     </Button>
 
-                    {error && <p className="text-xs text-red-400">{error}</p>}
+                    {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
 
                     {extras && extras.length > 0 && (
-                        <div className="rounded-md border border-slate-700 bg-slate-800/60 p-2 space-y-1.5">
+                        <div className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-2 space-y-1">
                             <div className="flex justify-end">
-                                <Button variant="ghost" size="sm" onClick={handleCopyAll}>
+                                <Button variant="ghost" size="sm" onClick={handleCopyAll} className="h-8">
                                     {copied ? (
-                                        <Icons.Check className="w-3.5 h-3.5 mr-1 text-green-400" />
+                                        <Icons.Check className="w-3.5 h-3.5 mr-1 text-green-300" aria-hidden="true" />
                                     ) : (
-                                        <Icons.Clipboard className="w-3.5 h-3.5 mr-1" />
+                                        <Icons.Clipboard className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
                                     )}
                                     {copied ? 'Copied' : 'Copy all'}
                                 </Button>
                             </div>
-                            <ul className="space-y-1">
+                            <ul className="divide-y divide-white/[0.05]">
                                 {extras.map((extra, i) => (
-                                    <li key={`${extra.name}-${i}`} className="flex items-start justify-between gap-2 px-1 py-0.5">
-                                        <p className="text-xs text-slate-200 min-w-0">
-                                            <span className="font-semibold">{extra.name}</span>
-                                            <span className="text-slate-500"> — {extra.detail}</span>
+                                    // The line gets the column's full width; its promote
+                                    // control sits under it rather than squeezing it.
+                                    <li key={`${extra.name}-${i}`} className="flex flex-col items-start gap-1 px-1 py-2">
+                                        <p className="text-xs leading-relaxed text-slate-200">
+                                            <span className="font-serif text-[13px] font-semibold text-amber-200">{extra.name}</span>
+                                            <span className="text-slate-400"> — {extra.detail}</span>
                                         </p>
                                         <Button
                                             variant="ghost"
                                             size="sm"
                                             onClick={() => handlePromote(i)}
                                             disabled={promoted.has(i)}
-                                            className="flex-shrink-0"
+                                            className="-ml-2 h-8 text-xs text-slate-300 hover:text-amber-200"
                                             aria-label={promoted.has(i) ? `Added: ${extra.name}` : `Promote to NPC: ${extra.name}`}
                                         >
                                             {promoted.has(i) ? (
                                                 <>
-                                                    <Icons.Check className="w-3.5 h-3.5 mr-1 text-green-400" />
+                                                    <Icons.Check className="w-3.5 h-3.5 mr-1 text-green-300" aria-hidden="true" />
                                                     Added
                                                 </>
                                             ) : (
-                                                'Promote to NPC'
+                                                <>
+                                                    <Icons.Plus className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
+                                                    Promote to NPC
+                                                </>
                                             )}
                                         </Button>
                                     </li>

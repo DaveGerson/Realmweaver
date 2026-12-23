@@ -8,10 +8,12 @@
 // Consumed first by `components/views/TonightsTable.tsx` (P1); P2's Callback
 // Machine sampler and P6's story-health checks reuse the same functions.
 
-import type { Campaign, SessionLog, Scene, Secret, Adventure, PlayerCharacter } from '../types/index';
+import type { Campaign, SessionLog, SessionLogEntry, Scene, Secret, Adventure, PlayerCharacter } from '../types/index';
 import { getMatchingEngine } from '../services/linking/engineRegistry';
 import type { EntityCandidate } from '../services/linking/matchingEngine';
+import { stageEventKind } from './stageEvents';
 import { unlearnedSecrets } from './partyKnowledge';
+import { secretScope, type SecretScope, type NamedSecretTarget, secretLinkId } from './secretLinks';
 
 // ---------------------------------------------------------------------------
 // Scene lookup — a session may pull scenes from ANY adventure (the scene
@@ -37,6 +39,30 @@ export function resolveSceneById(campaign: Campaign, sceneId: string | null | un
     if (scene) return { scene, adventure };
   }
   return null;
+}
+
+/**
+ * The party's current place for coach suggestions: live Stage location/place first, then the
+ * active prepped scene's location. The same active scene/session ids are passed to
+ * `buildCampaignContext`; this structured value is for display and never parsed from prose.
+ */
+export function deriveCoachActiveLocation(
+  campaign: Campaign,
+  activeSceneId: string | null | undefined = campaign.activeSceneId,
+  activeSessionId: string | null | undefined = campaign.activeSessionId,
+): string | undefined {
+  const activeSession = campaign.sessionLogs?.find(session => session.id === activeSessionId);
+  const stage = activeSession?.stage;
+  const stageLocation = stage?.locationId
+    ? campaign.locations.find(location => location.id === stage.locationId)
+    : undefined;
+  if (stageLocation?.name) return stageLocation.name;
+  if (stage?.place?.trim()) return stage.place.trim();
+
+  const scene = resolveSceneById(campaign, activeSceneId)?.scene;
+  return scene?.locationId
+    ? campaign.locations.find(location => location.id === scene.locationId)?.name
+    : undefined;
 }
 
 /** One prepped scene sitting on the shelf, ready to be pulled into tonight. */
@@ -71,6 +97,8 @@ export interface SessionRef {
   id: string;
   title: string;
   sessionDate: string;
+  /** A sighting in a session still being played. */
+  active?: boolean;
   /** 1-based position in the campaign's played-session order (oldest = 1). */
   ordinal: number;
 }
@@ -79,9 +107,9 @@ export interface SessionRef {
 export interface NpcLastAppearance {
   npcId: string;
   npcName: string;
-  /** The most recent played session this NPC was on stage in; null if never. */
+  /** The latest session with evidence of an appearance, if any. */
   lastSeen: SessionRef | null;
-  /** Played sessions since `lastSeen` (0 = the most recent one); null if never seen. */
+  /** Played sessions since `lastSeen` (0 = the most recent one); null without a record. */
   sessionsSinceSeen: number | null;
 }
 
@@ -111,6 +139,8 @@ export interface LoadedGun {
   category: Secret['category'];
   /** The secret's own linked ids that are on stage, in the secret's order. */
   triggeringEntityIds: string[];
+  /** Keep the matching record for the label and the link, even if IDs collide. */
+  triggeringEntities: NamedSecretTarget[];
   reason: LoadedGunReason;
 }
 
@@ -170,50 +200,76 @@ function findSceneById(campaign: Campaign, sceneId: string): Scene | undefined {
   return resolveSceneById(campaign, sceneId)?.scene;
 }
 
+// Stage entries carry a specific kind even when an NPC
+// and location share a bare ID. Ordinary GM tags remain untyped.
+function appearanceKind(note: SessionLogEntry): 'npc' | 'location' | undefined {
+  if (note.type === 'npc-appearance') return 'npc';
+  const event = stageEventKind(note);
+  if (event === 'move') return 'location';
+  if (event === 'enter') return 'npc';
+}
+
 /**
- * Every id an NPC appearance can be read from for one session: the union of
- * `structuredNotes[].taggedEntityIds`, `plannedNpcIds`, and the `npcIds` of
- * the scenes named in `plannedSceneIds` (looked up across every adventure).
- * Missing arrays are treated as empty.
+ * Evidence stays on the played log. A live Stage can be seeded from a plan
+ * when the GM leaves a scene, so the Stage snapshot and departures alone
+ * cannot establish who actually appeared. The Stage
+ * logs real entrances. A GM can also confirm appearances at wrap-up.
  */
 export function getSessionAppearanceIds(campaign: Campaign, session: SessionLog): Set<string> {
-  const ids = new Set<string>();
-  for (const note of session.structuredNotes ?? []) {
-    for (const id of note.taggedEntityIds ?? []) ids.add(id);
+  if (session.status !== 'active' && session.status !== 'completed') return new Set();
+  const ids = (session.structuredNotes ?? [])
+    .filter(note => appearanceKind(note) === 'npc')
+    .flatMap(note => (note.taggedEntityIds ?? []));
+  if (!ids.length) return new Set();
+  const roster = new Set((campaign.npcs ?? []).map(n => n.id));
+  return new Set(ids.filter(id => roster.has(id)));
+}
+
+type AddSessionRef = (id: string, type?: string) => void;
+
+function addLoggedReferences(session: SessionLog, add: AddSessionRef) {
+  for (const note of (session.structuredNotes ?? [])) {
+    if (note.type === 'discovery-withdrawn') continue;
+    const kind = appearanceKind(note);
+    if (note.type === 'scene-transition' && !kind) continue;
+    for (const id of (note.taggedEntityIds ?? [])) add(id, kind);
   }
-  for (const id of session.plannedNpcIds ?? []) ids.add(id);
-  for (const sceneId of session.plannedSceneIds ?? []) {
+  for (const id of Object.keys(session.plotProgressions ?? {})) add(id, 'plot');
+}
+
+function addPlannedReferences(campaign: Campaign, session: SessionLog, add: AddSessionRef) {
+  for (const id of (session.plannedNpcIds ?? [])) add(id, 'npc');
+  for (const id of (session.plannedLocationIds ?? [])) add(id, 'location');
+  for (const id of (session.relatedPlotIds ?? [])) add(id, 'plot');
+  for (const sceneId of (session.plannedSceneIds ?? [])) {
     const scene = findSceneById(campaign, sceneId);
-    if (!scene) continue;
-    for (const id of scene.npcIds ?? []) ids.add(id);
+    for (const id of (scene?.npcIds ?? [])) add(id, 'npc');
+    if (scene?.locationId) add(scene.locationId, 'location');
   }
-  return ids;
 }
 
 /**
- * Everything a session puts on stage: `getSessionAppearanceIds` plus
- * `plannedLocationIds`, `relatedPlotIds`, and the `locationId` of each planned
- * scene. This is the wider net the loaded-guns derivation casts, because a
- * secret can be linked to a location, a faction, a plot, or an item.
+ * The wider set of references that can prompt a GM lead. A logged mention
+ * can suggest a callback without counting as a sighting. Consult the current
+ * scene definitions only for upcoming or live prep. Recasting a scene must
+ * never change the past session's leads.
  */
-export function getSessionOnStageIds(campaign: Campaign, session: SessionLog): Set<string> {
-  const ids = getSessionAppearanceIds(campaign, session);
-  for (const id of session.plannedLocationIds ?? []) ids.add(id);
-  for (const id of session.relatedPlotIds ?? []) ids.add(id);
-  for (const sceneId of session.plannedSceneIds ?? []) {
-    const scene = findSceneById(campaign, sceneId);
-    if (scene?.locationId) ids.add(scene.locationId);
-  }
+export function getSessionOnStageIds(campaign: Campaign, session: SessionLog, scope?: SecretScope): Set<string> {
+  const ids = new Set<string>();
+  const add = (id: string, type?: string) => {
+    if (!id) return;
+    if (!scope) ids.add(id);
+    else for (const ref of type ? scope.refs(id, type) : scope.tagRefs(id)) ids.add(ref);
+  };
+  addLoggedReferences(session, add);
+  if (session.status === 'planned' || session.status === 'active') addPlannedReferences(campaign, session, add);
   return ids;
 }
 
 /**
- * One entry per NPC in the campaign, ranked most-offstage first: NPCs that
- * have been seen sort by `sessionsSinceSeen` descending, NPCs that have never
- * been on stage sort after all of them, and equal staleness breaks by name
- * (ascending, locale-insensitive). Never-seen NPCs come last on purpose — a
- * name the table has met and forgotten is a story prompt; a name it has never
- * met is just a name.
+ * One entry per NPC in the campaign, ranked most-offstage first: NPCs with
+ * recorded appearances sort by `sessionsSinceSeen` descending, ahead of NPCs
+ * with no recorded appearance. Equal staleness breaks by name.
  */
 export function deriveNpcLastAppearances(campaign: Campaign): NpcLastAppearance[] {
   const playedSessions = getPlayedSessionsInOrder(campaign);
@@ -223,6 +279,7 @@ export function deriveNpcLastAppearances(campaign: Campaign): NpcLastAppearance[
     title: s.title,
     sessionDate: s.sessionDate,
     ordinal: i + 1,
+    active: s.status === 'active',
   }));
   const appearanceSets = playedSessions.map((s) => getSessionAppearanceIds(campaign, s));
 
@@ -302,47 +359,39 @@ export function derivePlotThreadAges(campaign: Campaign): PlotThreadAge[] {
   return results;
 }
 
-/** Unions the on-stage ids of every session passed in. */
-function unionOnStageIds(campaign: Campaign, sessions: SessionLog[]): Set<string> {
-  const ids = new Set<string>();
-  for (const session of sessions) {
-    for (const id of getSessionOnStageIds(campaign, session)) ids.add(id);
+function plannedStage(campaign: Campaign, scope: SecretScope): Set<string> {
+  const refs = new Set<string>();
+  for (const session of campaign.sessionLogs ?? []) {
+    if (session.status !== 'planned' && session.status !== 'active') continue;
+    for (const ref of getSessionOnStageIds(campaign, session, scope)) refs.add(ref);
   }
-  return ids;
+  return refs;
 }
 
-/**
- * Unrevealed secrets whose `linkedEntityIds` touch something on stage —
- * either planned in an upcoming (`planned`) or live (`active`) session, or on
- * stage in the most recent completed session. `'planned'` wins over
- * `'recent'` when both apply. Sorted `'planned'` first, then by title.
+/** An unlearned lead in an upcoming or live session, or the last completed
+ * session. A planned match takes precedence over a recent match.
  */
-export function deriveLoadedGuns(campaign: Campaign): LoadedGun[] {
+export function deriveLoadedGuns(campaign: Campaign, scope = secretScope(campaign)): LoadedGun[] {
   const unrevealed = unlearnedSecrets(campaign);
   if (unrevealed.length === 0) return [];
 
-  const upcomingSessions = (campaign.sessionLogs ?? []).filter(
-    (s) => s.status === 'planned' || s.status === 'active'
-  );
-  const plannedOnStageIds = unionOnStageIds(campaign, upcomingSessions);
-
+  const plannedOnStageIds = plannedStage(campaign, scope);
   const lastCompleted = getLastCompletedSession(campaign);
-  const recentOnStageIds = lastCompleted ? getSessionOnStageIds(campaign, lastCompleted) : new Set<string>();
+  const recentOnStageIds = lastCompleted ? getSessionOnStageIds(campaign, lastCompleted, scope) : new Set<string>();
 
   const guns: LoadedGun[] = [];
   for (const secret of unrevealed) {
-    const linkedIds = secret.linkedEntityIds ?? [];
-    if (linkedIds.length === 0) continue;
-    const plannedHits = linkedIds.filter((id) => plannedOnStageIds.has(id));
-    const recentHits = linkedIds.filter((id) => recentOnStageIds.has(id));
-    if (plannedHits.length === 0 && recentHits.length === 0) continue;
-    const reason: LoadedGunReason = plannedHits.length > 0 ? 'planned' : 'recent';
+    const linked = scope.selected(secret.id);
+    const planned = linked.filter(ref => plannedOnStageIds.has(ref));
+    const hits = planned.length ? planned : linked.filter(ref => recentOnStageIds.has(ref));
+    if (!hits.length) continue;
     guns.push({
       secretId: secret.id,
       secretTitle: secret.title,
       category: secret.category,
-      triggeringEntityIds: reason === 'planned' ? plannedHits : recentHits,
-      reason,
+      triggeringEntityIds: [...new Set(hits.map(secretLinkId))],
+      triggeringEntities: hits.flatMap(ref => scope.byRef.get(ref) ?? []),
+      reason: planned.length ? 'planned' : 'recent',
     });
   }
 
@@ -354,14 +403,53 @@ export function deriveLoadedGuns(campaign: Campaign): LoadedGun[] {
   return guns;
 }
 
+/** The leads for tonight, as the prep wizard's "Leads for tonight" and the prep sheet list them. */
+export interface LeadsForTonight {
+  /** Leads not learned that are linked to tonight's roster (every such lead when there is no roster). */
+  tied: Secret[];
+  /** Leads not learned linked to nothing: they drop into any scene (empty when there is no roster). */
+  anyScene: Secret[];
+}
+
+type PrepRoster = { npcIds: Iterable<string>; locationIds: Iterable<string> };
+
+function rosterRefs(roster: PrepRoster | readonly string[], scope: SecretScope): Set<string> {
+  if ('npcIds' in roster) {
+    const cast = Array.from(roster.npcIds).flatMap(id => scope.refs(id, 'npc'));
+    const places = Array.from(roster.locationIds).flatMap(id => scope.refs(id, 'location'));
+    return new Set([...cast, ...places]);
+  }
+  // A bare ID with no record may still be an import. Keep the
+  // original key so an ambiguous roster never looks like an empty one.
+  return new Set(roster.flatMap(id => {
+    const refs = scope.refs(id);
+    if (refs.includes(id)) return [id, ...scope.refs(id, 'npc'), ...scope.refs(id, 'location')];
+    return [id, ...refs];
+  }));
+}
+
+/** Keep cast and places distinct, including when both share one old ID.
+ * With no roster, keep every unlearned lead once. An ambiguous old link is
+ * still a link and must never drop into the unlinked group.
+ */
+export function leadsForTonight(campaign: Campaign, roster: PrepRoster | readonly string[]): LeadsForTonight {
+  const leads = unlearnedSecrets(campaign);
+  const scope = secretScope(campaign);
+  const keys = rosterRefs(roster, scope);
+  if (!keys.size) return { tied: leads, anyScene: [] };
+  return {
+    tied: leads.filter(item => scope.selected(item.id).some(ref => keys.has(ref))),
+    anyScene: leads.filter(item => !item.linkedEntityIds?.length),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // PC spotlight — "review the characters" (Shea, step 1) / "be a fan of the
 // players" (Cook), as a derivation. Player characters are not @-mention
 // candidates today, so a PC's presence in a session is read from the running
-// log's TEXT: a note that names the character (full name, or a first name of
-// at least three letters, Unicode word boundaries, case-insensitive) or that
-// tags the PC's id counts as a spotlight moment. A heuristic, stated as one —
-// it under-counts nicknames and never over-counts a name inside a longer word.
+// log's TEXT or from an explicit PC id tag. Inferred names use the shared
+// matcher over the full party, and only unique matches above its documented
+// minimum confidence count.
 // ---------------------------------------------------------------------------
 
 /** Where one player character stands relative to the table's attention. */
@@ -376,8 +464,16 @@ export interface PcSpotlight {
 }
 
 const MIN_SPOTLIGHT_NAME_LENGTH = 3;
+/**
+ * Keep distinctive exact short names and normal case-insensitive full names,
+ * but reject common-word matches (May/Will), which score at most 0.60, and
+ * low-confidence collisions. A unique first-name alias at 0.60 remains viable
+ * for backwards compatibility; canonical common-word matches at that score
+ * need a clearer full name. Matching scores are documented in matchingEngine.ts.
+ */
+export const MIN_SPOTLIGHT_CONFIDENCE = 0.6;
 
-/** The name forms a note is scanned for: the full name, plus a first name long enough to be unambiguous. */
+/** The name forms a note is scanned for: the full name plus its usable first-name alias. */
 function spotlightNameForms(fullName: string): string[] {
   const trimmed = fullName.trim();
   if (trimmed.length < MIN_SPOTLIGHT_NAME_LENGTH) return [];
@@ -387,22 +483,38 @@ function spotlightNameForms(fullName: string): string[] {
   return forms;
 }
 
-/**
- * One stable candidate array per character name, so the shared matching
- * engine's per-array index cache compiles each name's matchers once instead
- * of on every running-log note. Bounded: cleared wholesale past 256 names.
- */
+type SpotlightCharacter = { id: string; name: string };
+
+/** Stable party-wide arrays let the shared matching engine reuse its compiled index. */
 const spotlightCandidateCache = new Map<string, EntityCandidate[]>();
 
-function spotlightCandidates(characterName: string): EntityCandidate[] {
-  let cached = spotlightCandidateCache.get(characterName);
+function spotlightCandidates(characters: SpotlightCharacter[]): EntityCandidate[] {
+  const key = JSON.stringify(characters);
+  let cached = spotlightCandidateCache.get(key);
   if (!cached) {
-    const [full, ...aliases] = spotlightNameForms(characterName);
-    cached = full ? [{ id: 'pc', name: full, type: 'player-character', aliases }] : [];
+    cached = characters.flatMap(({ id, name }) => {
+      const [full, ...aliases] = spotlightNameForms(name);
+      return full ? [{ id, name: full, type: 'player-character', aliases }] : [];
+    });
     if (spotlightCandidateCache.size >= 256) spotlightCandidateCache.clear();
-    spotlightCandidateCache.set(characterName, cached);
+    spotlightCandidateCache.set(key, cached);
   }
   return cached;
+}
+
+function confidentlyMentionedIds(text: string, characters: SpotlightCharacter[]): Set<string> {
+  if (!text || characters.length === 0) return new Set();
+  const matches = getMatchingEngine().findMatches(text, spotlightCandidates(characters));
+  return new Set(
+    matches
+      .filter(match =>
+        !match.ambiguous && (
+          match.confidence > MIN_SPOTLIGHT_CONFIDENCE ||
+          (match.confidence === MIN_SPOTLIGHT_CONFIDENCE && match.candidates?.length === 1 && match.candidates[0].viaAlias)
+        )
+      )
+      .map(match => match.entityId),
+  );
 }
 
 /**
@@ -412,14 +524,17 @@ function spotlightCandidates(characterName: string): EntityCandidate[] {
  * about what counts as a name occurrence (roadmap L7).
  */
 export function textNamesCharacter(text: string, characterName: string): boolean {
-  if (!text) return false;
-  const candidates = spotlightCandidates(characterName);
-  if (candidates.length === 0) return false;
-  return getMatchingEngine().findMatches(text, candidates).length > 0;
+  return confidentlyMentionedIds(text, [{ id: 'pc', name: characterName }]).has('pc');
 }
 
 function pcDisplayName(pc: PlayerCharacter): string {
   return pc.characterSocial?.characterName?.trim() || '';
+}
+
+// Automatic NPC and location entries cannot establish that a player
+// character with the same ID or first name had a moment.
+function isStageOrNpcEntry(note: SessionLogEntry): boolean {
+  return note.type === 'npc-created' || note.type === 'npc-appearance' || !!stageEventKind(note);
 }
 
 /**
@@ -431,11 +546,13 @@ export function countPcSpotlightInSession(campaign: Campaign, session: SessionLo
   const counts = new Map<string, number>();
   const pcs = campaign.playerCharacters ?? [];
   for (const pc of pcs) counts.set(pc.id, 0);
-  for (const note of session.structuredNotes ?? []) {
-    const tagged = new Set(note.taggedEntityIds ?? []);
+  const characters = pcs.map(pc => ({ id: pc.id, name: pcDisplayName(pc) })).filter(pc => pc.name);
+  for (const note of (session.structuredNotes ?? [])) {
+    if (isStageOrNpcEntry(note)) continue;
+    const tagged = new Set((note.taggedEntityIds ?? []));
+    const inferred = confidentlyMentionedIds(note.content ?? '', characters);
     for (const pc of pcs) {
-      const name = pcDisplayName(pc);
-      if (tagged.has(pc.id) || (name && textNamesCharacter(note.content ?? '', name))) {
+      if (tagged.has(pc.id) || inferred.has(pc.id)) {
         counts.set(pc.id, (counts.get(pc.id) ?? 0) + 1);
       }
     }
@@ -497,7 +614,8 @@ export function formatSpotlightLabel(spotlight: PcSpotlight): string {
 
 /** Session-ordinal phrasing for an NPC's last appearance. */
 export function formatLastSeenLabel(appearance: NpcLastAppearance): string {
-  if (appearance.sessionsSinceSeen === null) return "Hasn't stepped on stage yet";
+  if (appearance.sessionsSinceSeen === null) return 'No appearance logged';
+  if (appearance.lastSeen?.active) return 'Seen this session';
   if (appearance.sessionsSinceSeen === 0) return 'Last seen last session';
   if (appearance.sessionsSinceSeen === 1) return 'Last seen 1 session ago';
   return `Last seen ${appearance.sessionsSinceSeen} sessions ago`;

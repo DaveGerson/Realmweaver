@@ -34,6 +34,30 @@ export function throwIfAborted(signal?: AbortSignal): void {
 }
 
 /**
+ * `promise`, or an `AbortError` as soon as `signal` aborts (the promise itself goes on: a wait
+ * the caller stops waiting for, such as the store's `whenSynced`). Without a signal, the promise
+ * as it is.
+ */
+export function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(createAbortError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(createAbortError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (err: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
+/**
  * Resolves after `ms`, or rejects with an `AbortError` as soon as `signal`
  * aborts (clearing the pending timer so nothing leaks).
  */

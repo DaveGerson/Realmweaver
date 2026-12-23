@@ -2,7 +2,7 @@
 /** The Leads tracker against a real store: reveal, take back, and what one character alone knows. */
 import React, { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SecretsTracker } from '../components/tools/SecretsTracker';
 import { ConfirmDialogProvider } from '../hooks/useConfirmDialog';
 import { campaignService } from '../services/campaignService';
@@ -22,26 +22,34 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+const takeBack = async () => {
+  fireEvent.click(screen.getByRole('button', { name: /^Take back/ }));
+  // A lead a session log holds is asked about first.
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Take it back' })));
+};
+
 describe('SecretsTracker', () => {
-  it('reveals into the live session, says where, and takes it back', () => {
+  it('records into the live session, says where, and takes it back', async () => {
     campaignService.goLive(campaignService.createFreeformSession('The Low Road'));
     render(<Tracker />);
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal to players' }));
-    expect(screen.getByText('Party knows: learned in The Low Road')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Party learned this/ }));
+    expect(screen.getByText(/The Low Road/)).toBeTruthy();
+    const live = () => campaignService.getActiveCampaign()!.sessionLogs[0].structuredNotes!.map(entry => entry.type);
+    expect(live()).toContain('discovery');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Mark as unrevealed' }));
-    expect(screen.queryByText(/Party knows/)).toBeNull();
+    await takeBack();
+    expect(live()).not.toContain('discovery');
+    expect(screen.getByRole('button', { name: /^Party learned this/ })).toBeTruthy();
   });
 
-  it('records one character without telling the party', () => {
+  it('records one character without telling the party', async () => {
     render(<Tracker />);
-    fireEvent.click(screen.getByRole('button', { name: 'Expand details' }));
-    const pcId = campaignService.getActiveCampaign()!.playerCharacters[0].id;
-    fireEvent.change(screen.getByRole('combobox', { name: 'Learned by one character' }), { target: { value: pcId } });
-    expect(screen.getByText('Known by Kess (outside a session)')).toBeTruthy();
-    expect(screen.queryByText(/Party knows/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Only one character learned this/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Kess learned this alone/ }));
+    expect(screen.getByText(/Learned .*Kess/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Party learned this/ })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Take back' }));
-    expect(screen.queryByText(/Known by/)).toBeNull();
+    await takeBack();
+    expect(screen.queryByText(/Learned .*Kess/)).toBeNull();
   });
 });

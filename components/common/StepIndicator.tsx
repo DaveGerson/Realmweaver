@@ -1,5 +1,5 @@
 
-import React from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { twMerge } from 'tailwind-merge';
 import { Icons } from '@/components/common/Icons';
 
@@ -13,96 +13,142 @@ export interface StepIndicatorProps {
   activeStep: number;
   onStepClick?: (index: number) => void;
   className?: string;
+  /** Accessible name of the navigation landmark. Default "Progress steps". */
+  ariaLabel?: string;
+  /**
+   * Lets `onStepClick` reach upcoming steps too — for wizards whose steps can
+   * be visited in any order (the session prep and session end wizards).
+   * Default false: only completed steps and the current one are clickable.
+   */
+  allowSkipAhead?: boolean;
 }
 
 /**
- * StepIndicator — a horizontal wizard step bar with completed / active / upcoming states.
+ * StepIndicator — a one-line wizard step bar with completed / current /
+ * upcoming states.
  *
  * Visual states:
- *   Completed  — amber-700 background, white checkmark
- *   Active     — amber-500 ring, amber text
- *   Upcoming   — slate-600 background, slate text
+ *   Completed  — gold ring with a check, the label in secondary text
+ *   Current    — gold disc with the step number, the label in primary text
+ *   Upcoming   — hairline ring with the step number, muted label
+ *
+ * Layout: labels never wrap. When the steps are wider than the bar (a phone),
+ * the bar scrolls sideways and keeps the current step centred in view.
  *
  * Accessibility:
- *   - role="navigation" on the outer nav
- *   - aria-label="Progress steps"
- *   - aria-current="step" on the active step
- *   - sr-only labels for screen readers
- *   - Clickable only on completed steps (or all when onStepClick provided)
+ *   - a `nav` landmark named by `ariaLabel`
+ *   - each step's accessible name is its label; the current step adds
+ *     ", Step N of M" (visually hidden) and `aria-current="step"`
+ *   - completed steps are described as "Completed"
+ *   - the step number is drawn by CSS inside an `aria-hidden` bubble, so a
+ *     step button's text is exactly its label
+ *   - clickable only on completed steps and the current one, or on every step
+ *     with `allowSkipAhead`
  */
 export const StepIndicator: React.FC<StepIndicatorProps> = ({
   steps,
   activeStep,
   onStepClick,
   className,
+  ariaLabel = 'Progress steps',
+  allowSkipAhead = false,
 }) => {
+  const scrollerRef = useRef<HTMLElement>(null);
+  const activeRef = useRef<HTMLButtonElement>(null);
+  const completedHintId = useId();
+
+  // Keep the current step in view when the bar is narrower than its steps.
+  // Scrolls the bar itself — never scrollIntoView, which would also drag the
+  // dialog and the page behind it.
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    const active = activeRef.current;
+    if (!scroller || !active || scroller.scrollWidth <= scroller.clientWidth) return;
+    const left = Math.max(0, active.offsetLeft - (scroller.clientWidth - active.offsetWidth) / 2);
+    if (typeof scroller.scrollTo !== 'function') {
+      scroller.scrollLeft = left;
+      return;
+    }
+    const reduceMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    scroller.scrollTo({ left, behavior: reduceMotion ? 'auto' : 'smooth' });
+  }, [activeStep, steps.length]);
+
   return (
     <nav
-      role="navigation"
-      aria-label="Progress steps"
-      className={twMerge('flex items-center w-full', className)}
+      ref={scrollerRef}
+      aria-label={ariaLabel}
+      className={twMerge(
+        'relative w-full min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+        className
+      )}
     >
-      {steps.map((step, index) => {
-        const isCompleted = index < activeStep;
-        const isActive = index === activeStep;
-        const isUpcoming = index > activeStep;
-        const isClickable = !!onStepClick && (isCompleted || isActive);
+      <span id={completedHintId} hidden>
+        Completed
+      </span>
+      <ol className="flex w-max min-w-full items-center">
+        {steps.map((step, index) => {
+          const isCompleted = index < activeStep;
+          const isActive = index === activeStep;
+          const isUpcoming = index > activeStep;
+          const isClickable = !!onStepClick && (allowSkipAhead || isCompleted || isActive);
+          const isLast = index === steps.length - 1;
 
-        return (
-          <React.Fragment key={index}>
-            {/* Step bubble + label */}
-            <div className="flex flex-col items-center flex-shrink-0">
+          return (
+            <li key={index} className={twMerge('flex items-center', !isLast && 'flex-1')}>
               <button
+                ref={isActive ? activeRef : undefined}
                 type="button"
                 aria-current={isActive ? 'step' : undefined}
-                aria-label={`Step ${index + 1}: ${step.label}${isCompleted ? ' (completed)' : isActive ? ' (current)' : ' (upcoming)'}`}
+                aria-describedby={isCompleted ? completedHintId : undefined}
                 disabled={!isClickable}
-                onClick={() => isClickable && onStepClick(index)}
+                onClick={() => {
+                  if (isClickable) onStepClick?.(index);
+                }}
                 className={twMerge(
-                  'w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold transition-all duration-200 focus:outline-none',
-                  isCompleted && 'bg-amber-700 text-white',
-                  isActive && 'bg-amber-500 text-white ring-2 ring-amber-400 ring-offset-2 ring-offset-slate-900',
-                  isUpcoming && 'bg-slate-600 text-slate-400',
-                  isClickable && 'cursor-pointer hover:brightness-110',
-                  !isClickable && 'cursor-default'
+                  'flex min-h-10 flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-full py-1 pl-1 pr-3 text-xs font-medium',
+                  'transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400/70',
+                  isClickable ? 'cursor-pointer hover:bg-white/[0.05] hover:text-slate-50' : 'cursor-default',
+                  isActive && 'text-slate-50',
+                  isCompleted && 'text-slate-300',
+                  isUpcoming && 'text-slate-400'
                 )}
               >
-                {isCompleted ? (
-                  <>
-                    <Icons.Check className="w-4 h-4" aria-hidden="true" />
-                    <span className="sr-only">Completed</span>
-                  </>
-                ) : step.icon ? (
-                  <span aria-hidden="true">{step.icon}</span>
-                ) : (
-                  <span aria-hidden="true">{index + 1}</span>
+                <span
+                  aria-hidden="true"
+                  data-step={index + 1}
+                  className={twMerge(
+                    'flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums transition-colors duration-150',
+                    !isCompleted && !step.icon && 'before:content-[attr(data-step)]',
+                    isCompleted && 'bg-amber-400/15 text-amber-300 ring-1 ring-inset ring-amber-400/40',
+                    isActive && 'bg-amber-400 text-slate-950 shadow-[0_0_0_3px_rgb(239_192_91/0.18)]',
+                    isUpcoming && 'bg-white/[0.05] text-slate-400 ring-1 ring-inset ring-white/10'
+                  )}
+                >
+                  {isCompleted ? <Icons.Check className="h-3.5 w-3.5" /> : step.icon ?? null}
+                </span>
+                <span>{step.label}</span>
+                {isActive && (
+                  <span className="sr-only">
+                    , Step {index + 1} of {steps.length}
+                  </span>
                 )}
               </button>
-              <span
-                className={twMerge(
-                  'mt-1.5 text-xs font-medium text-center leading-tight max-w-[5rem] whitespace-nowrap overflow-hidden text-ellipsis',
-                  isCompleted && 'text-amber-600',
-                  isActive && 'text-amber-400',
-                  isUpcoming && 'text-slate-500'
-                )}
-              >
-                {step.label}
-              </span>
-            </div>
-
-            {/* Connector line between steps */}
-            {index < steps.length - 1 && (
-              <div
-                aria-hidden="true"
-                className={twMerge(
-                  'flex-1 h-0.5 mx-2 mb-5 transition-colors duration-200',
-                  index < activeStep ? 'bg-amber-700' : 'bg-slate-600'
-                )}
-              />
-            )}
-          </React.Fragment>
-        );
-      })}
+              {!isLast && (
+                <span
+                  aria-hidden="true"
+                  className={twMerge(
+                    'mx-1.5 h-px min-w-3 flex-1 transition-colors duration-200',
+                    isCompleted ? 'bg-amber-400/40' : 'bg-white/10'
+                  )}
+                />
+              )}
+            </li>
+          );
+        })}
+      </ol>
     </nav>
   );
 };

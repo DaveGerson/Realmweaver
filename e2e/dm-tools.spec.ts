@@ -1,6 +1,6 @@
 /**
  * DM Tools tests — Session Weaver (DM Coach), Continuity Checker,
- * Secrets & Clues tracker, and Keyboard Shortcuts help panel.
+ * Leads & Lore tracker, and Keyboard Shortcuts help panel.
  *
  * Strategy notes
  * --------------
@@ -11,9 +11,9 @@
  *   aria-label="Check campaign continuity". The modal has a heading that
  *   matches /continuity/i. Only visible in 'standard' or 'power' dmStyle
  *   (it is hidden in 'guided').
- * - "Secrets & Clues" is a sidebar nav item (visible only in power mode).
+ * - "Leads & Lore" is a sidebar nav item (visible only in power mode).
  *   Clicking it switches activeView to 'secrets' which renders
- *   <ContentWrapper title="Secrets & Clues"> in main.
+ *   <ContentWrapper title="Leads & Lore"> in main.
  * - Keyboard shortcuts panel opens via `?` keypress (the 'help' shortcut).
  *   It renders in a fixed overlay with heading "Keyboard Shortcuts". Only
  *   visible in 'standard' or 'power' mode.
@@ -96,15 +96,15 @@ test.describe('DM Tools', () => {
   });
 
   // -------------------------------------------------------------------------
-  // 4. Secrets & Clues view loads from sidebar
+  // 4. Leads & Lore view loads from sidebar
   // -------------------------------------------------------------------------
 
-  test('Secrets & Clues view loads when clicked in sidebar', async ({ page }) => {
-    await navigateToView(page, 'Secrets & Clues');
+  test('Leads & Lore view loads when clicked in sidebar', async ({ page }) => {
+    await navigateToView(page, 'Leads & Lore');
 
-    // The ContentWrapper renders a heading containing "Secrets & Clues"
+    // The ContentWrapper renders a heading containing "Leads & Lore"
     await expect(
-      page.locator('main').getByRole('heading', { name: /secrets.*clues/i }).first()
+      page.locator('main').getByRole('heading', { name: /leads & lore/i }).first()
     ).toBeVisible({ timeout: 5000 });
 
     // The SecretsTracker should show category filter buttons
