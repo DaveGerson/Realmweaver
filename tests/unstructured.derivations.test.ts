@@ -15,6 +15,7 @@ import { describe, it, expect } from 'vitest';
 import type { Campaign, SessionLog, PlayerCharacter } from '../types/index';
 import {
   resolveSceneById,
+  deriveCoachActiveLocation,
   deriveSceneShelf,
   textNamesCharacter,
   countPcSpotlightInSession,
@@ -95,6 +96,52 @@ describe('resolveSceneById', () => {
   });
 });
 
+describe('deriveCoachActiveLocation', () => {
+  it('uses the active Stage location/place before the active scene location', () => {
+    const campaign = makeCampaign({
+      activeSceneId: 's-b1',
+      activeSessionId: 'live',
+      locations: [
+        { id: 'stage-place', name: 'The Queen’s Rest, West Gate!' },
+        { id: 'scene-place', name: 'The old road' },
+      ] as Campaign['locations'],
+      adventures: [{
+        id: 'adv-b', title: 'Side Roads', level: 3, hook: '', theme: '',
+        scenes: [{ ...sceneB1, locationId: 'scene-place' }],
+      }],
+      sessionLogs: [session({
+        id: 'live', status: 'active',
+        stage: { locationId: 'stage-place', npcIds: [] },
+      })],
+    });
+
+    expect(deriveCoachActiveLocation(campaign)).toBe('The Queen’s Rest, West Gate!');
+  });
+
+  it('uses a freeform Stage place, then falls back to the active scene location', () => {
+    const campaign = makeCampaign({
+      activeSceneId: 's-b1',
+      activeSessionId: 'live',
+      locations: [{ id: 'scene-place', name: 'The old road' }] as Campaign['locations'],
+      adventures: [{
+        id: 'adv-b', title: 'Side Roads', level: 3, hook: '', theme: '',
+        scenes: [{ ...sceneB1, locationId: 'scene-place' }],
+      }],
+      sessionLogs: [session({
+        id: 'live', status: 'active',
+        stage: { place: '  A roadside shrine  ', npcIds: [] },
+      })],
+    });
+
+    expect(deriveCoachActiveLocation(campaign)).toBe('A roadside shrine');
+    expect(deriveCoachActiveLocation({ ...campaign, sessionLogs: [] })).toBe('The old road');
+  });
+
+  it('returns no location when neither the active Stage nor scene has one', () => {
+    expect(deriveCoachActiveLocation(makeCampaign())).toBeUndefined();
+  });
+});
+
 describe('deriveSceneShelf', () => {
   it('lists runnable scenes from every adventure that are not already in tonight\'s list, skipping completed ones', () => {
     const shelf = deriveSceneShelf(withAdventures, { plannedSceneIds: ['s-a1'] });
@@ -121,6 +168,11 @@ describe('textNamesCharacter', () => {
     expect(textNamesCharacter('Annë laughed', 'Annë')).toBe(true);
     expect(textNamesCharacter('Annëlise laughed', 'Annë')).toBe(false);
   });
+  it('accepts viable lowercase aliases but rejects common-word names such as May and Will', () => {
+    expect(textNamesCharacter('mira helped', 'Mira')).toBe(true);
+    expect(textNamesCharacter('May helped', 'May')).toBe(false);
+    expect(textNamesCharacter('Will left', 'Will')).toBe(false);
+  });
 });
 
 describe('countPcSpotlightInSession', () => {
@@ -142,6 +194,34 @@ describe('countPcSpotlightInSession', () => {
   it('returns zeros for a session with no notes', () => {
     const campaign = makeCampaign({ playerCharacters: [pc('pc-1', 'Torvald Ironfist')] });
     expect(countPcSpotlightInSession(campaign, session({ id: 's1' })).get('pc-1')).toBe(0);
+  });
+
+  it('uses party-wide matching so duplicate first names need a full name, while explicit tags win', () => {
+    const campaign = makeCampaign({
+      playerCharacters: [
+        pc('pc-one', 'Rina Vale'),
+        pc('pc-two', 'Rina Storm'),
+        pc('pc-may', 'May Fair'),
+        pc('pc-will', 'Will Turner'),
+        pc('pc-unique', 'Quill North'),
+      ],
+    });
+    const counts = countPcSpotlightInSession(campaign, session({
+      id: 's1',
+      structuredNotes: [
+        note('ambiguous', 'Rina takes the key.'),
+        note('full', 'Rina Vale opens the door.'),
+        note('ordinary', 'May we leave? Will the guard follow?'),
+        note('unicode', 'Quill North answers.'),
+        note('tagged', 'Rina returns.', ['pc-two']),
+      ],
+    }));
+
+    expect(counts.get('pc-one')).toBe(1);
+    expect(counts.get('pc-two')).toBe(1);
+    expect(counts.get('pc-may')).toBe(0);
+    expect(counts.get('pc-will')).toBe(0);
+    expect(counts.get('pc-unique')).toBe(1);
   });
 });
 
@@ -206,7 +286,7 @@ describe('dormant sampler — the Stage cast is present, not offstage', () => {
         { id: 'npc-2', name: 'Gundren', description: '', traits: '', backstory: '', motivations: '', secrets: '', stats: '', exampleQuote: '', knowsPlayerHistory: [], relationships: [], history: [] },
       ],
       sessionLogs: [
-        session({ id: 's1', sessionDate: '2026-01-01', plannedNpcIds: ['npc-1', 'npc-2'] }),
+        session({ id: 's1', sessionDate: '2026-01-01', structuredNotes: [{ ...note('n', 'NPCs at the table', ['npc-1', 'npc-2']), type: 'npc-appearance' }] }),
         session({ id: 's2', sessionDate: '2026-01-08', plannedNpcIds: [] }),
       ],
     });

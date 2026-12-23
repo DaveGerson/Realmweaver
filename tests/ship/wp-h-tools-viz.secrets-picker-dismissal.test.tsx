@@ -13,12 +13,21 @@
  *  1. Escape (anywhere) closes the picker.
  *  2. A mousedown outside the popover closes it.
  *  3. Closing returns focus to the "Link entity" trigger button.
+ *
+ * gave each card a "Party learned this" button whose accessible name holds
+ * the card's title ("Party learned this: <title>"), so a card's title button is found by its exact
+ * name, not by a pattern the new button also matches. No assertion changed.
  */
 
 import React from 'react';
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, fireEvent, screen } from '@testing-library/react';
 import type { Campaign } from '../../types/index';
+import { TEST_TIMEOUT } from '../helpers/waits';
+
+// Each test renders the Secrets tracker: on a loaded machine one passed CI's default 5 s a test
+// (6.5 s at load ~20).
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 const { SecretsTracker } = await import('../../components/tools/SecretsTracker');
 const { ConfirmDialogProvider } = await import('../../hooks/useConfirmDialog');
@@ -67,7 +76,7 @@ const openPicker = () => {
   );
 
   // Expand the secret card, then open the entity picker.
-  fireEvent.click(screen.getByRole('button', { name: /The regent is a changeling/i }));
+  fireEvent.click(screen.getByRole('button', { name: 'The regent is a changeling' }));
   const trigger = screen.getByRole('button', { name: /link entity/i });
   fireEvent.click(trigger);
   expect(screen.getByPlaceholderText(/search entities/i)).toBeTruthy();
@@ -113,12 +122,12 @@ describe('#115 SecretsTracker entity picker dismissal', () => {
       </ConfirmDialogProvider>
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /The regent is a changeling/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'The regent is a changeling' }));
     const triggerA = screen.getByRole('button', { name: /link entity/i });
     fireEvent.click(triggerA);
     expect(screen.getByPlaceholderText(/search entities/i)).toBeTruthy();
 
-    const cardB = screen.getByRole('button', { name: /The lighthouse hides a portal/i });
+    const cardB = screen.getByRole('button', { name: 'The lighthouse hides a portal' });
     fireEvent.mouseDown(cardB);
 
     // Picker A closed...

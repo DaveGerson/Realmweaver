@@ -1,5 +1,6 @@
 import React from 'react';
 import { Button } from './Button';
+import { Icons } from './Icons';
 import { campaignService } from '../../services/campaignService';
 
 // ── Types ─────────────────────────────────────────────────────────────────
@@ -95,37 +96,37 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             return fallback(error, this.reset);
         }
 
-        // Default recovery screen — dark theme matching app styling
+        // Default recovery screen. The root boundary IS the page (App never
+        // rendered), so it paints the app's own backdrop edge to edge; the
+        // view boundary sits inside <main> and stays transparent over it.
+        const isRoot = scope === 'root';
+        const Heading = isRoot ? 'h1' : 'h2';
         return (
-            <div className="flex flex-col items-center justify-center min-h-full p-8 bg-slate-900 text-slate-100">
+            <div
+                className={
+                    isRoot
+                        ? 'app-backdrop flex min-h-screen w-full flex-col items-center justify-center px-4 py-12 text-slate-100'
+                        : 'flex min-h-full w-full flex-col items-center justify-center px-4 py-12 text-slate-100 sm:p-8'
+                }
+            >
                 <div className="w-full max-w-md text-center space-y-6">
-                    {/* Icon */}
+                    {/* A neutral tile, not an alarm: the GM's data is safe. */}
                     <div className="flex justify-center">
-                        <div className="w-16 h-16 rounded-full bg-red-900/30 border border-red-800 flex items-center justify-center">
-                            <svg
-                                className="w-8 h-8 text-red-400"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                                strokeWidth={1.5}
-                                aria-hidden="true"
-                            >
-                                <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
-                                />
-                            </svg>
-                        </div>
+                        <span
+                            className="flex h-14 w-14 items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.04] text-slate-300 shadow-card"
+                            aria-hidden="true"
+                        >
+                            <Icons.AlertTriangle className="h-6 w-6" />
+                        </span>
                     </div>
 
                     {/* Heading */}
                     <div>
-                        <h2 className="text-xl font-bold font-serif text-slate-100 mb-2">
+                        <Heading className="mb-2 font-display text-3xl font-semibold leading-tight text-slate-50">
                             Something went wrong
-                        </h2>
+                        </Heading>
                         <p className="text-slate-400 text-sm leading-relaxed">
-                            {scope === 'root' ? (
+                            {isRoot ? (
                                 <>
                                     An unexpected error crashed the whole app, not just one view.
                                     Your saved campaign data is safe on disk, but nothing here is isolated —
@@ -140,12 +141,13 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
                         </p>
                     </div>
 
-                    {/* Error detail (collapsible) */}
-                    <details className="text-left bg-slate-800 border border-slate-700 rounded-lg overflow-hidden">
-                        <summary className="px-4 py-2 text-xs text-slate-500 cursor-pointer hover:text-slate-300 select-none">
+                    {/* Error detail (collapsible) — for a bug report, not an alarm */}
+                    <details className="group surface-inset rounded-xl text-left">
+                        <summary className="flex min-h-10 cursor-pointer select-none list-none items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-medium text-slate-400 transition-colors hover:text-slate-200 [&::-webkit-details-marker]:hidden">
+                            <Icons.ChevronRight className="h-3.5 w-3.5 flex-shrink-0 transition-transform group-open:rotate-90" aria-hidden="true" />
                             Error details
                         </summary>
-                        <pre className="px-4 pb-3 text-xs text-red-400 overflow-auto max-h-32 leading-relaxed whitespace-pre-wrap break-words">
+                        <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words px-4 pb-3 font-mono text-xs leading-relaxed text-slate-400">
                             {error.message}
                         </pre>
                     </details>

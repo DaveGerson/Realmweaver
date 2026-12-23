@@ -1,6 +1,8 @@
 
 import { campaignService } from '@/services/campaignService';
 import type { NPC, Location, Faction, Item, Adventure, Article, Plot, SessionLog, PlayerCharacter, Scene } from '@/types/index';
+import { proficiencyBonus } from '@/utils/build5e/derive';
+import { pcSummary } from '@/utils/build5e/pcSummary';
 
 // ─── Re-exported type ────────────────────────────────────────────────────────
 // Defined here as the single source of truth; EntityQuickCard re-exports it.
@@ -152,15 +154,21 @@ export function getSessionLogDetails(log: SessionLog): EntityDetail[] {
 export function getPlayerCharacterDetails(pc: PlayerCharacter): EntityDetail[] {
   const details: EntityDetail[] = [];
   const { characterSocial, characterStatistics } = pc;
-  if (characterSocial.species) details.push({ label: 'Race', value: characterSocial.species });
+  // A PC with a 5.5e build is described by it; the legacy fields fill what the build leaves out.
+  const summary = pcSummary(pc);
+  const species = summary?.species || characterSocial.species;
+  const background = summary?.background || characterSocial.background;
+  if (species) details.push({ label: 'Race', value: species });
   const { classes } = characterStatistics;
-  if (classes) {
+  if (summary) {
+    if (summary.classLine) details.push({ label: 'Class', value: summary.classLine });
+  } else if (classes) {
     const classStr = classes.subclass
       ? `${classes.subclass} ${classes.charClass} ${classes.level}`
       : `${classes.charClass} ${classes.level}`;
     details.push({ label: 'Class', value: classStr });
   }
-  if (characterSocial.background) details.push({ label: 'Background', value: characterSocial.background });
+  if (background) details.push({ label: 'Background', value: background });
   if (characterSocial.personality) details.push({ label: 'Personality', value: truncate(characterSocial.personality, 80) });
   return details.slice(0, 4);
 }
@@ -192,7 +200,7 @@ export function getNpcExpandedDetails(npc: NPC, campaign: ReturnType<typeof camp
   details.push({ label: 'Motivations', value: npc.motivations ?? '', fieldKey: 'motivations', editable: true, multiline: true });
   details.push({ label: 'Secrets', value: npc.secrets ?? '', fieldKey: 'secrets', editable: true, multiline: true });
   if (npc.backstory) details.push({ label: 'Backstory', value: npc.backstory, editable: false });
-  details.push({ label: 'Example Quote', value: npc.exampleQuote ?? '', fieldKey: 'exampleQuote', editable: true, multiline: true });
+  details.push({ label: 'Voice sample', value: npc.exampleQuote ?? '', fieldKey: 'exampleQuote', editable: true, multiline: true });
   if (npc.stats) details.push({ label: 'Stats', value: npc.stats, editable: false });
   if (npc.factionId && campaign) {
     const faction = campaign.factions.find(f => f.id === npc.factionId);
@@ -308,24 +316,30 @@ export function getPlayerCharacterExpandedDetails(pc: PlayerCharacter): Expanded
   const { characterSocial, characterStatistics } = pc;
   const details: ExpandedDetail[] = [];
   details.push({ label: 'Name', value: characterSocial.characterName, editable: false });
-  if (characterSocial.species) details.push({ label: 'Race', value: characterSocial.species, editable: false });
+  const summary = pcSummary(pc);
+  const species = summary?.species || characterSocial.species;
+  const background = summary?.background || characterSocial.background;
+  if (species) details.push({ label: 'Race', value: species, editable: false });
   const { classes } = characterStatistics;
-  if (classes) {
+  if (summary) {
+    if (summary.classLine) details.push({ label: 'Class', value: summary.classLine, editable: false });
+  } else if (classes) {
     const classStr = classes.subclass
       ? `${classes.subclass} ${classes.charClass} ${classes.level}`
       : `${classes.charClass} ${classes.level}`;
     details.push({ label: 'Class', value: classStr, editable: false });
   }
-  if (characterSocial.background) details.push({ label: 'Background', value: characterSocial.background, editable: false });
+  if (background) details.push({ label: 'Background', value: background, editable: false });
   if (characterSocial.personality) details.push({ label: 'Personality', value: characterSocial.personality, editable: false });
   if (characterSocial.ideals) details.push({ label: 'Ideals', value: characterSocial.ideals, editable: false });
   if (characterSocial.bonds) details.push({ label: 'Bonds', value: characterSocial.bonds, editable: false });
   if (characterSocial.flaws) details.push({ label: 'Flaws', value: characterSocial.flaws, editable: false });
-  // proficiencyBonus is not on CharacterStatistics; derive from class level if available
-  if (characterStatistics.classes?.level) {
-    const bonus = Math.ceil(characterStatistics.classes.level / 4) + 1;
-    details.push({ label: 'Proficiency', value: `+${bonus}`, editable: false });
-  }
+  // proficiencyBonus is not on CharacterStatistics; derive from class level if available.
+  // A build's bonus comes from its total level across every class.
+  let bonus: number | null = null;
+  if (summary && summary.totalLevel > 0) bonus = proficiencyBonus(summary.totalLevel);
+  else if (characterStatistics.classes?.level) bonus = Math.ceil(characterStatistics.classes.level / 4) + 1;
+  if (bonus !== null) details.push({ label: 'Proficiency', value: `+${bonus}`, editable: false });
   return details;
 }
 

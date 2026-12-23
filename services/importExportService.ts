@@ -1,6 +1,8 @@
 // FIX: Updated type import path to use the barrel file 'types/index.ts'.
 import type { Campaign, Article, SessionLog, NPC, Location, Plot, Scene } from '../types/index';
 import { parseStrongStartPrepNotes } from '../utils/strongStartFormat';
+import { isPlayableSession } from '@/utils/partyKnowledge';
+import { leadsForTonight } from '@/utils/storyDerivations';
 
 // ---------------------------------------------------------------------------
 // Version constants
@@ -743,9 +745,10 @@ const generateMarkdownForCampaign = (campaign: Campaign): string => {
     }
 
     // Session Logs
-    if (campaign.sessionLogs && campaign.sessionLogs.length > 0) {
+    const sessions = (campaign.sessionLogs ?? []).filter(isPlayableSession);
+    if (sessions.length > 0) {
         md += `## Session Logs\n\n`;
-        campaign.sessionLogs.sort((a, b) => new Date(a.sessionDate).getTime() - new Date(b.sessionDate).getTime()).forEach(log => {
+        sessions.sort((a, b) => new Date(a.sessionDate).getTime() - new Date(b.sessionDate).getTime()).forEach(log => {
             md += `### ${log.title} (${new Date(log.sessionDate).toLocaleDateString()})\n\n`;
             if (log.recap) md += `**Recap:**\n${log.recap}\n\n`;
             if (log.notableEvents) md += `**Notable Events:**\n${log.notableEvents}\n\n`;
@@ -770,7 +773,8 @@ const downloadFile = (filename: string, content: string, mimeType: string) => {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    // Some browsers read the file after the click returns.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
 };
 
 // ---------------------------------------------------------------------------
@@ -890,6 +894,23 @@ const quoteAsBlockquote = (text: string): string =>
     .split('\n')
     .map(line => `> ${line}`)
     .join('\n');
+
+/** The leads the party has not learned: those tied to tonight's cast and places, then the ones for any scene. */
+function prepLeadSection(campaign: Campaign, npcIds: string[], locationIds: string[]): string {
+  const { tied, anyScene } = leadsForTonight(campaign, { npcIds, locationIds });
+  if (!tied.length && !anyScene.length) return '';
+  const leadLines = (leads: typeof tied) =>
+    leads.map(s => {
+      const content = collapseToOneLine(s.content);
+      return `- **${s.title}**${content ? ` — ${content}` : ''}`;
+    }).join('\n');
+
+  const groups = [
+    leadLines(tied),
+    anyScene.length ? `### For any scene\n\n${leadLines(anyScene)}` : '',
+  ].filter(Boolean);
+  return `## Leads & Lore\n\n${groups.join('\n\n')}`;
+}
 
 /**
  * Derives the download filename from a session title (pinned by
@@ -1054,20 +1075,8 @@ export const generateSessionPrepSheetMarkdown = (
     sections.push(`## Plot Threads\n\n${lines.join('\n')}`);
   }
 
-  // ---- Secrets & Clues (unrevealed, linked to tonight's cast/locations) ----
-  const rosterSet = new Set<string>([...rosterNpcIds, ...rosterLocationIds]);
-  const campSecrets = camp.secrets ?? [];
-  const relevantSecrets = campSecrets.filter(
-    s => s && !s.isRevealed && (s.linkedEntityIds ?? []).some(id => rosterSet.has(id)),
-  );
-
-  if (relevantSecrets.length > 0) {
-    const lines = relevantSecrets.map(s => {
-      const content = collapseToOneLine(s.content);
-      return `- **${s.title}**${content ? ` — ${content}` : ''}`;
-    });
-    sections.push(`## Secrets & Clues\n\n${lines.join('\n')}`);
-  }
+  const leads = prepLeadSection(camp, rosterNpcIds, rosterLocationIds);
+  if (leads) sections.push(leads);
 
   const body = sections.length > 0 ? `\n\n${sections.join('\n\n')}` : '';
   return `${headerLines.join('\n')}${body}`;

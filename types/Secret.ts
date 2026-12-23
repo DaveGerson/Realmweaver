@@ -1,14 +1,22 @@
 
 // types/Secret.ts
 
+/**
+ * A prepared lead. It does not say whether the party knows it: that is a `discovery` entry in a
+ * Session Log, read through `utils/partyKnowledge`. Saves from before that rule carry `isRevealed`
+ * and `revealedInSessionId` here; `migrateRevealFlags` turns them into entries on load.
+ */
 export interface Secret {
   id: string;
   title: string;
   content: string;          // The actual secret/clue text
   category: 'secret' | 'clue' | 'revelation' | 'rumor';
-  isRevealed: boolean;      // Has this been revealed to players?
-  revealedInSessionId?: string;  // Which session it was revealed in
   linkedEntityIds?: string[];     // Related entities (NPCs, locations, etc.)
+  /**
+   * Optional `rec:<collection>/<id>` qualifiers that say which collection a `linkedEntityIds` entry
+   * means. ID-BEARING, and never a link by itself: it goes when its bare id goes.
+   */
+  linkedEntityRefs?: string[];
   createdAt: string;        // ISO date
   notes?: string;           // DM notes about this secret
 

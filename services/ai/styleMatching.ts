@@ -23,7 +23,8 @@ Output ONLY the style guide text. No preamble, no headers, no bullet points unle
  */
 export async function analyzeWritingStyle(
     samples: string[],
-    campaignContext?: string
+    campaignContext?: string,
+    signal?: AbortSignal
 ): Promise<string> {
     const filteredSamples = samples.filter(s => s && s.trim().length > 20);
     if (filteredSamples.length === 0) {
@@ -36,7 +37,7 @@ export async function analyzeWritingStyle(
 
     const prompt = `Analyze these writing samples from a TTRPG Game Master. Describe their voice, tone, vocabulary level, sentence structure, use of metaphor, and thematic preferences. Output a concise style guide (200 words max) that could be given to another writer to match this style.\n\nWriting samples:\n\n${samplesBlock}`;
 
-    const result = await generateText(prompt, MODEL_NAME, campaignContext);
+    const result = await generateText(prompt, MODEL_NAME, campaignContext, signal);
     // Trim and cap at 1200 chars (~200 words) as a safety measure
     return result.trim().slice(0, 1200);
 }

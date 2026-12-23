@@ -96,6 +96,7 @@ vi.mock('../../services/campaignService', () => ({
     subscribe: () => () => {},
     getState: () => storeState,
     getActiveCampaign: () => undefined,
+    inDocument: (_docId: string, write: () => unknown) => write(),
   },
 }));
 

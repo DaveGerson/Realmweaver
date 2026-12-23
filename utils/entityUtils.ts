@@ -1,6 +1,12 @@
+/**
+ * Entity type settings and factories: `ENTITY_TYPE_CONFIG` gives each entity type its colour, icon and label, and the
+ * `createDefault*` functions make new records. Open it to add an entity type or change how one looks.
+ *
+ */
 
 import type { NPC, Location, Faction, Item, Article, Adventure, Scene, SessionLog, Plot, Note, Secret, Campaign, PlayerCharacter } from '../types/index';
 import { formatPlotClock } from './plotClock';
+import { pcSummary } from './build5e/pcSummary';
 
 /**
  * Closed union of every key `ENTITY_TYPE_CONFIG` carries. The camelCase keys
@@ -89,6 +95,19 @@ export function getEntityTypeConfig(key: string): EntityTypeConfigEntry | undefi
  * needs `factions` (used to resolve an NPC's faction name), so an editor
  * that holds a `factions` array but no full `Campaign` can pass `{ factions }`.
  */
+function formatItemContextLines(e: Item): string {
+    const attune = e.attunement ? (e.attunementBy ? `Attunement: required (${e.attunementBy})` : 'Attunement: required') : '';
+    return [
+        `Name: ${e.name}`,
+        e.rarity ? `Rarity: ${e.rarity}` : '',
+        e.itemType ? `Type: ${e.itemType}` : '',
+        attune,
+        e.description ? `Description: ${e.description}` : '',
+        e.properties ? `Properties: ${e.properties}` : '',
+        e.mechanics?.summary ? `Mechanics: ${e.mechanics.summary}` : '',
+    ].filter(Boolean).join('\n');
+}
+
 export function buildEntityContext(
     entityType: string,
     entity: any,
@@ -130,14 +149,7 @@ export function buildEntityContext(
             ].filter(Boolean).join('\n');
         }
         case 'item': {
-            const e = entity as Item;
-            return [
-                `Name: ${e.name}`,
-                e.rarity ? `Rarity: ${e.rarity}` : '',
-                e.itemType ? `Type: ${e.itemType}` : '',
-                e.description ? `Description: ${e.description}` : '',
-                e.properties ? `Properties: ${e.properties}` : '',
-            ].filter(Boolean).join('\n');
+            return formatItemContextLines(entity as Item);
         }
         case 'scene': {
             const e = entity as Scene;
@@ -189,7 +201,8 @@ export function buildEntityContext(
             return [
                 `Title: ${e.title}`,
                 `Category: ${e.category}`,
-                `Revealed: ${e.isRevealed ? 'yes' : 'no'}`,
+                // No learned state here: `utils/partyKnowledge` reads it from the campaign's logs,
+                // and this builder has no campaign.
                 e.content ? `Content: ${e.content.substring(0, 300)}` : '',
             ].filter(Boolean).join('\n');
         }
@@ -201,11 +214,14 @@ export function buildEntityContext(
 
 /**
  * Estimates PC hit points from character statistics.
- * Uses 10 + (CON modifier * level) as a rough D&D 5e estimate.
+ * A PC with a readable 5.5e build uses the build's own hit point maximum (20 when it prints none).
+ * Otherwise uses 10 + (CON modifier * level) as a rough D&D 5e estimate.
  * Falls back to 20 if data is missing or unparseable.
  */
 export const estimatePcHp = (pc: PlayerCharacter): number => {
     try {
+        const summary = pcSummary(pc);
+        if (summary) return summary.hpMax > 0 ? summary.hpMax : 20;
         const con = pc.characterStatistics?.attributes?.constitution;
         const level = pc.characterStatistics?.classes?.level;
         if (typeof con !== 'number' || typeof level !== 'number') return 20;
@@ -343,7 +359,6 @@ export const createDefaultSecret = (): Secret => ({
     title: 'New Secret',
     content: '',
     category: 'secret',
-    isRevealed: false,
     linkedEntityIds: [],
     createdAt: new Date().toISOString(),
     notes: '',
@@ -426,7 +441,7 @@ export const createDefaultPlayerCharacter = (): Omit<PlayerCharacter, 'id'> => (
  */
 export function normalizePlayerCharacter(pc: PlayerCharacter): PlayerCharacter {
     const defaults = createDefaultPlayerCharacter();
-    return {
+    const normalized: PlayerCharacter = {
         ...defaults,
         ...pc,
         id: pc.id,
@@ -441,4 +456,16 @@ export function normalizePlayerCharacter(pc: PlayerCharacter): PlayerCharacter {
             specialActions: pc.characterStatistics?.specialActions ?? defaults.characterStatistics.specialActions,
         },
     };
+    // `playerFlags` (Table Pulse) is optional, but when present it must be a
+    // string array — a hand-edited save can carry a bare string, and every
+    // reader `.map`s / `.join`s it. Anything else is dropped, not coerced.
+    if ('playerFlags' in pc) {
+        const raw: unknown = pc.playerFlags;
+        if (!Array.isArray(raw)) {
+            delete normalized.playerFlags;
+        } else if (raw.some(f => typeof f !== 'string')) {
+            normalized.playerFlags = raw.filter((f): f is string => typeof f === 'string');
+        }
+    }
+    return normalized;
 }

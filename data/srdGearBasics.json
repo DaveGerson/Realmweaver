@@ -1,0 +1,902 @@
+{
+  "format": "rw.srd-gear-basics/1",
+  "armors": [
+    {
+      "name": "Padded Armor",
+      "category": "light",
+      "baseAC": 11,
+      "dexCap": null,
+      "strMin": null,
+      "stealthDisadv": true,
+      "weight": "8 lb",
+      "ref": "srd521.equipment.p92.armor.table_row.padded-armor-11-dex-modifier"
+    },
+    {
+      "name": "Leather Armor",
+      "category": "light",
+      "baseAC": 11,
+      "dexCap": null,
+      "strMin": null,
+      "stealthDisadv": false,
+      "weight": "10 lb",
+      "ref": "srd521.equipment.p92.armor.table_row.leather-armor-11-dex-modifier"
+    },
+    {
+      "name": "Studded Leather Armor",
+      "category": "light",
+      "baseAC": 12,
+      "dexCap": null,
+      "strMin": null,
+      "stealthDisadv": false,
+      "weight": "13 lb",
+      "ref": "srd521.equipment.p92.armor.table_row.studded-leather-armor-12-dex-modifier"
+    },
+    {
+      "name": "Hide Armor",
+      "category": "medium",
+      "baseAC": 12,
+      "dexCap": 2,
+      "strMin": null,
+      "stealthDisadv": false,
+      "weight": "12 lb",
+      "ref": "srd521.equipment.p92.armor.table_row.hide-armor-12-dex-modifier-max-2"
+    },
+    {
+      "name": "Chain Shirt",
+      "category": "medium",
+      "baseAC": 13,
+      "dexCap": 2,
+      "strMin": null,
+      "stealthDisadv": false,
+      "weight": "20 lb",
+      "ref": "srd521.equipment.p92.armor.table_row.chain-shirt-13-dex-modifier-max-2"
+    },
+    {
+      "name": "Scale Mail",
+      "category": "medium",
+      "baseAC": 14,
+      "dexCap": 2,
+      "strMin": null,
+      "stealthDisadv": true,
+      "weight": "45 lb",
+      "ref": "srd521.equipment.p92.armor.table_row.scale-mail-14-dex-modifier-max-2"
+    },
+    {
+      "name": "Breastplate",
+      "category": "medium",
+      "baseAC": 14,
+      "dexCap": 2,
+      "strMin": null,
+      "stealthDisadv": false,
+      "weight": "20 lb",
+      "ref": "srd521.equipment.p92.armor.table_row.breastplate-14-dex-modifier-max-2"
+    },
+    {
+      "name": "Half Plate Armor",
+      "category": "medium",
+      "baseAC": 15,
+      "dexCap": 2,
+      "strMin": null,
+      "stealthDisadv": true,
+      "weight": "40 lb",
+      "ref": "srd521.equipment.p92.armor.table_row.half-plate-armor-15-dex-modifier-max-2"
+    },
+    {
+      "name": "Ring Mail",
+      "category": "heavy",
+      "baseAC": 14,
+      "dexCap": 0,
+      "strMin": null,
+      "stealthDisadv": true,
+      "weight": "40 lb",
+      "ref": "srd521.equipment.p92.armor.table_row.ring-mail-14"
+    },
+    {
+      "name": "Chain Mail",
+      "category": "heavy",
+      "baseAC": 16,
+      "dexCap": 0,
+      "strMin": 13,
+      "stealthDisadv": true,
+      "weight": "55 lb",
+      "ref": "srd521.equipment.p92.armor.table_row.chain-mail-16"
+    },
+    {
+      "name": "Splint Armor",
+      "category": "heavy",
+      "baseAC": 17,
+      "dexCap": 0,
+      "strMin": 15,
+      "stealthDisadv": true,
+      "weight": "60 lb",
+      "ref": "srd521.equipment.p92.armor.table_row.splint-armor-17"
+    },
+    {
+      "name": "Plate Armor",
+      "category": "heavy",
+      "baseAC": 18,
+      "dexCap": 0,
+      "strMin": 15,
+      "stealthDisadv": true,
+      "weight": "65 lb",
+      "ref": "srd521.equipment.p92.armor.table_row.plate-armor-18"
+    }
+  ],
+  "shield": {
+    "name": "Shield",
+    "category": "shield",
+    "acBonus": 2,
+    "weight": "6 lb",
+    "ref": "srd521.equipment.p92.armor.feature.shield"
+  },
+  "weapons": [
+    {
+      "name": "Club",
+      "category": "simple",
+      "melee": true,
+      "damage": "1d4",
+      "damageType": "bludgeoning",
+      "properties": ["Light"],
+      "range": null,
+      "versatile": null,
+      "mastery": "Slow",
+      "weight": "2 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.club-1d4-bludgeoning-light"
+    },
+    {
+      "name": "Dagger",
+      "category": "simple",
+      "melee": true,
+      "damage": "1d4",
+      "damageType": "piercing",
+      "properties": ["Finesse", "Light", "Thrown"],
+      "range": "20/60",
+      "versatile": null,
+      "mastery": "Nick",
+      "weight": "1 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.dagger-1d4-piercing-finesse-light-thrown-range-20-60"
+    },
+    {
+      "name": "Greatclub",
+      "category": "simple",
+      "melee": true,
+      "damage": "1d8",
+      "damageType": "bludgeoning",
+      "properties": ["Two-Handed"],
+      "range": null,
+      "versatile": null,
+      "mastery": "Push",
+      "weight": "10 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.greatclub-1d8-bludgeoning-two-handed"
+    },
+    {
+      "name": "Handaxe",
+      "category": "simple",
+      "melee": true,
+      "damage": "1d6",
+      "damageType": "slashing",
+      "properties": ["Light", "Thrown"],
+      "range": "20/60",
+      "versatile": null,
+      "mastery": "Vex",
+      "weight": "2 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.handaxe-1d6-slashing-light-thrown-range-20-60"
+    },
+    {
+      "name": "Javelin",
+      "category": "simple",
+      "melee": true,
+      "damage": "1d6",
+      "damageType": "piercing",
+      "properties": ["Thrown"],
+      "range": "30/120",
+      "versatile": null,
+      "mastery": "Slow",
+      "weight": "2 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.javelin-1d6-piercing-thrown-range-30-120"
+    },
+    {
+      "name": "Light Hammer",
+      "category": "simple",
+      "melee": true,
+      "damage": "1d4",
+      "damageType": "bludgeoning",
+      "properties": ["Light", "Thrown"],
+      "range": "20/60",
+      "versatile": null,
+      "mastery": "Nick",
+      "weight": "2 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.light-hammer-1d4-bludgeoning-light-thrown-range-20-60"
+    },
+    {
+      "name": "Mace",
+      "category": "simple",
+      "melee": true,
+      "damage": "1d6",
+      "damageType": "bludgeoning",
+      "properties": [],
+      "range": null,
+      "versatile": null,
+      "mastery": "Sap",
+      "weight": "4 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.mace-1d6-bludgeoning"
+    },
+    {
+      "name": "Quarterstaff",
+      "category": "simple",
+      "melee": true,
+      "damage": "1d6",
+      "damageType": "bludgeoning",
+      "properties": ["Versatile"],
+      "range": null,
+      "versatile": "1d8",
+      "mastery": "Topple",
+      "weight": "4 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.quarterstaff-1d6-bludgeoning-versatile-1d8"
+    },
+    {
+      "name": "Sickle",
+      "category": "simple",
+      "melee": true,
+      "damage": "1d4",
+      "damageType": "slashing",
+      "properties": ["Light"],
+      "range": null,
+      "versatile": null,
+      "mastery": "Nick",
+      "weight": "2 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.sickle-1d4-slashing-light"
+    },
+    {
+      "name": "Spear",
+      "category": "simple",
+      "melee": true,
+      "damage": "1d6",
+      "damageType": "piercing",
+      "properties": ["Thrown", "Versatile"],
+      "range": "20/60",
+      "versatile": "1d8",
+      "mastery": "Sap",
+      "weight": "3 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.spear-1d6-piercing-thrown-range-20-60-versatile-1d8"
+    },
+    {
+      "name": "Dart",
+      "category": "simple",
+      "melee": false,
+      "damage": "1d4",
+      "damageType": "piercing",
+      "properties": ["Finesse", "Thrown"],
+      "range": "20/60",
+      "versatile": null,
+      "mastery": "Vex",
+      "weight": "0.25 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.dart-1d4-piercing-finesse-thrown-range-20-60"
+    },
+    {
+      "name": "Light Crossbow",
+      "category": "simple",
+      "melee": false,
+      "damage": "1d8",
+      "damageType": "piercing",
+      "properties": ["Ammunition", "Loading", "Two-Handed"],
+      "range": "80/320",
+      "versatile": null,
+      "mastery": "Slow",
+      "weight": "5 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.light-crossbow-1d8-piercing-ammunition-range-80-320-bolt-loading"
+    },
+    {
+      "name": "Shortbow",
+      "category": "simple",
+      "melee": false,
+      "damage": "1d6",
+      "damageType": "piercing",
+      "properties": ["Ammunition", "Two-Handed"],
+      "range": "80/320",
+      "versatile": null,
+      "mastery": "Vex",
+      "weight": "2 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.shortbow-1d6-piercing-ammunition-range-80-320-arrow-two-handed"
+    },
+    {
+      "name": "Sling",
+      "category": "simple",
+      "melee": false,
+      "damage": "1d4",
+      "damageType": "bludgeoning",
+      "properties": ["Ammunition"],
+      "range": "30/120",
+      "versatile": null,
+      "mastery": "Slow",
+      "weight": "0 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.sling-1d4-bludgeoning-ammunition-range-30-120-bullet"
+    },
+    {
+      "name": "Battleaxe",
+      "category": "martial",
+      "melee": true,
+      "damage": "1d8",
+      "damageType": "slashing",
+      "properties": ["Versatile"],
+      "range": null,
+      "versatile": "1d10",
+      "mastery": "Topple",
+      "weight": "4 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.battleaxe-1d8-slashing-versatile-1d10"
+    },
+    {
+      "name": "Flail",
+      "category": "martial",
+      "melee": true,
+      "damage": "1d8",
+      "damageType": "bludgeoning",
+      "properties": [],
+      "range": null,
+      "versatile": null,
+      "mastery": "Sap",
+      "weight": "2 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.flail-1d8-bludgeoning"
+    },
+    {
+      "name": "Glaive",
+      "category": "martial",
+      "melee": true,
+      "damage": "1d10",
+      "damageType": "slashing",
+      "properties": ["Heavy", "Reach", "Two-Handed"],
+      "range": null,
+      "versatile": null,
+      "mastery": "Graze",
+      "weight": "6 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.glaive-1d10-slashing-heavy-reach-two-handed"
+    },
+    {
+      "name": "Greataxe",
+      "category": "martial",
+      "melee": true,
+      "damage": "1d12",
+      "damageType": "slashing",
+      "properties": ["Heavy", "Two-Handed"],
+      "range": null,
+      "versatile": null,
+      "mastery": "Cleave",
+      "weight": "7 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.greataxe-1d12-slashing-heavy-two-handed"
+    },
+    {
+      "name": "Greatsword",
+      "category": "martial",
+      "melee": true,
+      "damage": "2d6",
+      "damageType": "slashing",
+      "properties": ["Heavy", "Two-Handed"],
+      "range": null,
+      "versatile": null,
+      "mastery": "Graze",
+      "weight": "6 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.greatsword-2d6-slashing-heavy-two-handed"
+    },
+    {
+      "name": "Halberd",
+      "category": "martial",
+      "melee": true,
+      "damage": "1d10",
+      "damageType": "slashing",
+      "properties": ["Heavy", "Reach", "Two-Handed"],
+      "range": null,
+      "versatile": null,
+      "mastery": "Cleave",
+      "weight": "6 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.halberd-1d10-slashing-heavy-reach-two-handed"
+    },
+    {
+      "name": "Lance",
+      "category": "martial",
+      "melee": true,
+      "damage": "1d10",
+      "damageType": "piercing",
+      "properties": ["Heavy", "Reach", "Two-Handed (unless mounted)"],
+      "range": null,
+      "versatile": null,
+      "mastery": "Topple",
+      "weight": "6 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.lance-1d10-piercing-heavy-reach-two-handed-unless-mounted"
+    },
+    {
+      "name": "Longsword",
+      "category": "martial",
+      "melee": true,
+      "damage": "1d8",
+      "damageType": "slashing",
+      "properties": ["Versatile"],
+      "range": null,
+      "versatile": "1d10",
+      "mastery": "Sap",
+      "weight": "3 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.longsword-1d8-slashing-versatile-1d10"
+    },
+    {
+      "name": "Maul",
+      "category": "martial",
+      "melee": true,
+      "damage": "2d6",
+      "damageType": "bludgeoning",
+      "properties": ["Heavy", "Two-Handed"],
+      "range": null,
+      "versatile": null,
+      "mastery": "Topple",
+      "weight": "10 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.maul-2d6-bludgeoning-heavy-two-handed"
+    },
+    {
+      "name": "Morningstar",
+      "category": "martial",
+      "melee": true,
+      "damage": "1d8",
+      "damageType": "piercing",
+      "properties": [],
+      "range": null,
+      "versatile": null,
+      "mastery": "Sap",
+      "weight": "4 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.morningstar-1d8-piercing"
+    },
+    {
+      "name": "Pike",
+      "category": "martial",
+      "melee": true,
+      "damage": "1d10",
+      "damageType": "piercing",
+      "properties": ["Heavy", "Reach", "Two-Handed"],
+      "range": null,
+      "versatile": null,
+      "mastery": "Push",
+      "weight": "18 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.pike-1d10-piercing-heavy-reach-two-handed"
+    },
+    {
+      "name": "Rapier",
+      "category": "martial",
+      "melee": true,
+      "damage": "1d8",
+      "damageType": "piercing",
+      "properties": ["Finesse"],
+      "range": null,
+      "versatile": null,
+      "mastery": "Vex",
+      "weight": "2 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.rapier-1d8-piercing-finesse"
+    },
+    {
+      "name": "Scimitar",
+      "category": "martial",
+      "melee": true,
+      "damage": "1d6",
+      "damageType": "slashing",
+      "properties": ["Finesse", "Light"],
+      "range": null,
+      "versatile": null,
+      "mastery": "Nick",
+      "weight": "3 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.scimitar-1d6-slashing-finesse-light"
+    },
+    {
+      "name": "Shortsword",
+      "category": "martial",
+      "melee": true,
+      "damage": "1d6",
+      "damageType": "piercing",
+      "properties": ["Finesse", "Light"],
+      "range": null,
+      "versatile": null,
+      "mastery": "Vex",
+      "weight": "2 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.shortsword-1d6-piercing-finesse-light"
+    },
+    {
+      "name": "Trident",
+      "category": "martial",
+      "melee": true,
+      "damage": "1d8",
+      "damageType": "piercing",
+      "properties": ["Thrown", "Versatile"],
+      "range": "20/60",
+      "versatile": "1d10",
+      "mastery": "Topple",
+      "weight": "4 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.trident-1d8-piercing-thrown-range-20-60-versatile-1d10"
+    },
+    {
+      "name": "War Pick",
+      "category": "martial",
+      "melee": true,
+      "damage": "1d8",
+      "damageType": "piercing",
+      "properties": ["Versatile"],
+      "range": null,
+      "versatile": "1d10",
+      "mastery": "Sap",
+      "weight": "2 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.war-pick-1d8-piercing-versatile-1d10"
+    },
+    {
+      "name": "Warhammer",
+      "category": "martial",
+      "melee": true,
+      "damage": "1d8",
+      "damageType": "bludgeoning",
+      "properties": ["Versatile"],
+      "range": null,
+      "versatile": "1d10",
+      "mastery": "Push",
+      "weight": "5 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.warhammer-1d8-bludgeoning-versatile-1d10"
+    },
+    {
+      "name": "Whip",
+      "category": "martial",
+      "melee": true,
+      "damage": "1d4",
+      "damageType": "slashing",
+      "properties": ["Finesse", "Reach"],
+      "range": null,
+      "versatile": null,
+      "mastery": "Slow",
+      "weight": "3 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.whip-1d4-slashing-finesse-reach"
+    },
+    {
+      "name": "Blowgun",
+      "category": "martial",
+      "melee": false,
+      "damage": "1",
+      "damageType": "piercing",
+      "properties": ["Ammunition", "Loading"],
+      "range": "25/100",
+      "versatile": null,
+      "mastery": "Vex",
+      "weight": "1 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.blowgun-1-piercing-ammunition-range-25-100-needle-loading"
+    },
+    {
+      "name": "Hand Crossbow",
+      "category": "martial",
+      "melee": false,
+      "damage": "1d6",
+      "damageType": "piercing",
+      "properties": ["Ammunition", "Light", "Loading"],
+      "range": "30/120",
+      "versatile": null,
+      "mastery": "Vex",
+      "weight": "3 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.hand-crossbow-1d6-piercing-ammunition-range-30-120-bolt-light-loading"
+    },
+    {
+      "name": "Heavy Crossbow",
+      "category": "martial",
+      "melee": false,
+      "damage": "1d10",
+      "damageType": "piercing",
+      "properties": ["Ammunition", "Heavy", "Loading", "Two-Handed"],
+      "range": "100/400",
+      "versatile": null,
+      "mastery": "Push",
+      "weight": "18 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.heavy-crossbow-1d10-piercing-ammunition-range-100-400-bolt-heavy-loading"
+    },
+    {
+      "name": "Longbow",
+      "category": "martial",
+      "melee": false,
+      "damage": "1d8",
+      "damageType": "piercing",
+      "properties": ["Ammunition", "Heavy", "Two-Handed"],
+      "range": "150/600",
+      "versatile": null,
+      "mastery": "Slow",
+      "weight": "2 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.longbow-1d8-piercing-ammunition-range-150-600-arrow-heavy"
+    },
+    {
+      "name": "Musket",
+      "category": "martial",
+      "melee": false,
+      "damage": "1d12",
+      "damageType": "piercing",
+      "properties": ["Ammunition", "Loading", "Two-Handed"],
+      "range": "40/120",
+      "versatile": null,
+      "mastery": "Slow",
+      "weight": "10 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.musket-1d12-piercing-ammunition-range-40-120-bullet-loading"
+    },
+    {
+      "name": "Pistol",
+      "category": "martial",
+      "melee": false,
+      "damage": "1d10",
+      "damageType": "piercing",
+      "properties": ["Ammunition", "Loading"],
+      "range": "30/90",
+      "versatile": null,
+      "mastery": "Vex",
+      "weight": "3 lb",
+      "ref": "srd521.equipment.p91.weapons.table_row.pistol-1d10-piercing-ammunition-range-30-90-bullet-loading"
+    }
+  ],
+  "gear": [
+    {
+      "name": "Potion of Healing",
+      "kind": "consumable",
+      "defaultQty": 1,
+      "weight": "0.5 lb",
+      "note": "Bonus Action: regain 2d4 + 2 HP",
+      "ref": "srd521.equipment.p99.adventuring-gear.feature.potion-of-healing-50-gp"
+    },
+    {
+      "name": "Potion of Greater Healing",
+      "kind": "consumable",
+      "defaultQty": 1,
+      "weight": "0.5 lb",
+      "note": "Bonus Action: regain 4d4 + 4 HP",
+      "ref": "srd521.magic_item.p236.item.potions-of-healing"
+    },
+    {
+      "name": "Potion of Superior Healing",
+      "kind": "consumable",
+      "defaultQty": 1,
+      "weight": "0.5 lb",
+      "note": "Bonus Action: regain 8d4 + 8 HP",
+      "ref": "srd521.magic_item.p236.item.potions-of-healing"
+    },
+    {
+      "name": "Potion of Supreme Healing",
+      "kind": "consumable",
+      "defaultQty": 1,
+      "weight": "0.5 lb",
+      "note": "Bonus Action: regain 10d4 + 20 HP",
+      "ref": "srd521.magic_item.p236.item.potions-of-healing"
+    },
+    {
+      "name": "Bag of Holding",
+      "kind": "container",
+      "defaultQty": 1,
+      "weight": "15 lb",
+      "note": "Holds up to 500 lb (64 cu ft); always weighs 15 lb",
+      "ref": "srd521.magic_item.p212.item.bag-of-holding"
+    },
+    {
+      "name": "Backpack",
+      "kind": "container",
+      "defaultQty": 1,
+      "weight": "5 lb",
+      "note": "Holds 30 lb (1 cu ft)",
+      "ref": "srd521.equipment.p96.adventuring-gear.feature.backpack-2-gp"
+    },
+    {
+      "name": "Pouch",
+      "kind": "container",
+      "defaultQty": 1,
+      "weight": "1 lb",
+      "note": "Holds 6 lb (1/5 cu ft)",
+      "ref": "srd521.equipment.p99.adventuring-gear.feature.pouch-5-sp"
+    },
+    {
+      "name": "Quiver",
+      "kind": "container",
+      "defaultQty": 1,
+      "weight": "1 lb",
+      "note": "Holds up to 20 Arrows",
+      "ref": "srd521.equipment.p99.adventuring-gear.feature.quiver-1-gp"
+    },
+    {
+      "name": "Sack",
+      "kind": "container",
+      "defaultQty": 1,
+      "weight": "0.5 lb",
+      "note": "Holds 30 lb (1 cu ft)",
+      "ref": "srd521.equipment.p99.adventuring-gear.feature.sack-1-cp"
+    },
+    {
+      "name": "Rations",
+      "kind": "consumable",
+      "defaultQty": 1,
+      "weight": "2 lb",
+      "note": "One day of dry trail food",
+      "ref": "srd521.equipment.p99.adventuring-gear.feature.rations-5-sp"
+    },
+    {
+      "name": "Torch",
+      "kind": "gear",
+      "defaultQty": 1,
+      "weight": "1 lb",
+      "note": "Burns 1 hour (20 ft bright, 20 ft dim light)",
+      "ref": "srd521.equipment.p100.adventuring-gear.feature.torch-1-cp"
+    },
+    {
+      "name": "Rope",
+      "kind": "gear",
+      "defaultQty": 1,
+      "weight": "5 lb",
+      "note": "50 ft hempen or silk coil",
+      "ref": "srd521.equipment.p99.adventuring-gear.feature.rope-1-gp"
+    },
+    {
+      "name": "Healer's Kit",
+      "kind": "gear",
+      "defaultQty": 1,
+      "weight": "3 lb",
+      "note": "10 uses; stabilize a creature at 0 HP without a Medicine check",
+      "ref": "srd521.equipment.p97.adventuring-gear.feature.healers-kit-5-gp"
+    },
+    {
+      "name": "Arrows",
+      "kind": "ammunition",
+      "defaultQty": 20,
+      "weight": "0.05 lb",
+      "note": "Bow ammunition (20 per quiver)",
+      "ref": "srd521.equipment.p96.ammunition.table_row.arrows-20-quiver-1-lb-1-gp"
+    },
+    {
+      "name": "Bolts",
+      "kind": "ammunition",
+      "defaultQty": 20,
+      "weight": "0.075 lb",
+      "note": "Crossbow ammunition (20 per case)",
+      "ref": "srd521.equipment.p96.ammunition.table_row.bolts-20-case-112-lb-1-gp"
+    },
+    {
+      "name": "Bullets, Sling",
+      "kind": "ammunition",
+      "defaultQty": 20,
+      "weight": "0.075 lb",
+      "note": "Sling ammunition (20 per pouch)",
+      "ref": "srd521.equipment.p96.ammunition.table_row.bullets-sling-20-pouch-112-lb-4-cp"
+    },
+    {
+      "name": "Bedroll",
+      "kind": "gear",
+      "defaultQty": 1,
+      "weight": "7 lb",
+      "note": "Camp bedding",
+      "ref": "srd521.equipment.p96.adventuring-gear.feature.bedroll-1-gp"
+    },
+    {
+      "name": "Caltrops",
+      "kind": "consumable",
+      "defaultQty": 1,
+      "weight": "2 lb",
+      "note": "5 ft square hazard; DC 15 Dex save or 1 piercing + Speed 0",
+      "ref": "srd521.equipment.p96.adventuring-gear.feature.caltrops-1-gp"
+    },
+    {
+      "name": "Crowbar",
+      "kind": "gear",
+      "defaultQty": 1,
+      "weight": "5 lb",
+      "note": "Advantage on Strength checks where leverage applies",
+      "ref": "srd521.equipment.p97.adventuring-gear.feature.crowbar-2-gp"
+    },
+    {
+      "name": "Grappling Hook",
+      "kind": "gear",
+      "defaultQty": 1,
+      "weight": "4 lb",
+      "note": "Tie to Rope and throw to anchor",
+      "ref": "srd521.equipment.p97.adventuring-gear.feature.grappling-hook-2-gp"
+    },
+    {
+      "name": "Lantern, Hooded",
+      "kind": "gear",
+      "defaultQty": 1,
+      "weight": "2 lb",
+      "note": "30 ft bright, 30 ft dim light for 6 hours per pint of Oil",
+      "ref": "srd521.equipment.p98.adventuring-gear.feature.lantern-hooded-5-gp"
+    },
+    {
+      "name": "Lock",
+      "kind": "gear",
+      "defaultQty": 1,
+      "weight": "1 lb",
+      "note": "Requires key or DC 15 Dex (Thieves' Tools)",
+      "ref": "srd521.equipment.p98.adventuring-gear.feature.lock-10-gp"
+    },
+    {
+      "name": "Oil",
+      "kind": "consumable",
+      "defaultQty": 1,
+      "weight": "1 lb",
+      "note": "Lantern fuel or splash hazard (+5 fire damage when lit)",
+      "ref": "srd521.equipment.p98.adventuring-gear.feature.oil-1-sp"
+    },
+    {
+      "name": "Tinderbox",
+      "kind": "gear",
+      "defaultQty": 1,
+      "weight": "1 lb",
+      "note": "Lights a torch or candle as a Bonus Action",
+      "ref": "srd521.equipment.p100.adventuring-gear.feature.tinderbox-5-sp"
+    },
+    {
+      "name": "Waterskin",
+      "kind": "gear",
+      "defaultQty": 1,
+      "weight": "5 lb",
+      "note": "Holds 4 pints of liquid",
+      "ref": "srd521.equipment.p100.adventuring-gear.feature.waterskin-2-sp"
+    },
+    {
+      "name": "Component Pouch",
+      "kind": "gear",
+      "defaultQty": 1,
+      "weight": "2 lb",
+      "note": "Holds free material spell components",
+      "ref": "srd521.equipment.p97.adventuring-gear.feature.component-pouch-25-gp"
+    },
+    {
+      "name": "Thieves' Tools",
+      "kind": "gear",
+      "defaultQty": 1,
+      "weight": "1 lb",
+      "note": "Pick locks and disarm traps",
+      "ref": "srd521.equipment.p94.adventuring-gear.feature.thieves-tools-25-gp"
+    },
+    {
+      "name": "Antitoxin",
+      "kind": "consumable",
+      "defaultQty": 1,
+      "weight": "0 lb",
+      "note": "Bonus Action: Advantage on saves vs Poisoned for 1 hour",
+      "ref": "srd521.equipment.p96.adventuring-gear.feature.antitoxin-50-gp"
+    },
+    {
+      "name": "Alchemist's Fire",
+      "kind": "consumable",
+      "defaultQty": 1,
+      "weight": "1 lb",
+      "note": "20 ft thrown flask; DC 8+Dex+PB or 1d4 fire + burning",
+      "ref": "srd521.equipment.p94.adventuring-gear.feature.alchemists-fire-50-gp"
+    },
+    {
+      "name": "Acid",
+      "kind": "consumable",
+      "defaultQty": 1,
+      "weight": "1 lb",
+      "note": "20 ft thrown vial; Dex save or 2d6 acid damage",
+      "ref": "srd521.equipment.p94.adventuring-gear.feature.acid-25-gp"
+    },
+    {
+      "name": "Holy Water",
+      "kind": "consumable",
+      "defaultQty": 1,
+      "weight": "1 lb",
+      "note": "20 ft thrown flask; 2d8 radiant to Fiends and Undead",
+      "ref": "srd521.equipment.p97.adventuring-gear.feature.holy-water-25-gp"
+    },
+    {
+      "name": "Dungeoneer's Pack",
+      "kind": "pack",
+      "defaultQty": 1,
+      "weight": "61.5 lb",
+      "note": "Backpack, Caltrops, Crowbar, 2 Oil, 10 Rations, Rope, Tinderbox, 10 Torches, Waterskin",
+      "ref": "srd521.equipment.p97.adventuring-gear.feature.dungeoneers-pack-12-gp"
+    },
+    {
+      "name": "Explorer's Pack",
+      "kind": "pack",
+      "defaultQty": 1,
+      "weight": "59 lb",
+      "note": "Backpack, Bedroll, 2 Oil, 10 Rations, Rope, Tinderbox, 10 Torches, Waterskin",
+      "ref": "srd521.equipment.p97.adventuring-gear.feature.explorers-pack-10-gp"
+    },
+    {
+      "name": "Burglar's Pack",
+      "kind": "pack",
+      "defaultQty": 1,
+      "weight": "44.5 lb",
+      "note": "Backpack, Ball Bearings, Bell, 10 Candles, Crowbar, Hooded Lantern, 2 Oil, 5 Rations, Rope, Tinderbox, Waterskin",
+      "ref": "srd521.equipment.p96.adventuring-gear.feature.burglars-pack-16-gp"
+    }
+  ]
+}

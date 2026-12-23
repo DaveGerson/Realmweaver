@@ -95,6 +95,21 @@ const generateMarkdown = (adventure: Adventure, campaign: Campaign): string => {
 };
 
 
+/**
+ * Typographic weight for one line of the document, by its Markdown shape. The
+ * characters are left exactly as they are — what you read is what Copy puts
+ * on the clipboard — only headings, callout titles and quotes are set apart.
+ */
+const lineClassFor = (line: string): string => {
+    if (/^# /.test(line)) return 'font-display text-[1.6rem] font-semibold leading-snug text-slate-50';
+    if (/^## /.test(line)) return 'text-lg font-semibold text-amber-200';
+    if (/^### /.test(line)) return 'text-base font-semibold text-slate-50';
+    if (/^(> ?)*>\s?\[!/.test(line)) return 'text-sm font-semibold text-amber-200/90';
+    if (/^>/.test(line)) return 'text-slate-300';
+    if (/^\*\*\*\s*$/.test(line)) return 'text-slate-500';
+    return 'text-slate-200';
+};
+
 export const PrepDocumentView: React.FC<PrepDocumentViewProps> = ({ adventure, campaign }) => {
   const [hasCopied, setHasCopied] = useState(false);
   const { addToast } = useToast();
@@ -118,21 +133,27 @@ export const PrepDocumentView: React.FC<PrepDocumentViewProps> = ({ adventure, c
     });
   };
 
+  const lines = useMemo(() => markdownContent.split('\n'), [markdownContent]);
+
   return (
-    <div className="bg-slate-950 p-4 rounded-lg border border-slate-800 space-y-4 animate-fade-in">
-      <div className="flex justify-between items-center">
-        <p className="text-sm text-slate-400">
+    <div className="space-y-4 animate-fade-in">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="min-w-0 flex-1 text-sm text-slate-400">
           A full Markdown document for your adventure. Copy this into your favorite notes app.
         </p>
-        <Button onClick={handleCopy} variant="secondary" size="sm">
-          {hasCopied ? <Icons.Check className="w-4 h-4 mr-2 text-green-400" /> : <Icons.Clipboard className="w-4 h-4 mr-2" />}
+        <Button onClick={handleCopy} variant="secondary" size="sm" className="flex-shrink-0">
+          {hasCopied ? <Icons.Check className="mr-2 h-4 w-4 text-emerald-300" /> : <Icons.Clipboard className="mr-2 h-4 w-4" />}
           {hasCopied ? 'Copied!' : 'Copy to Clipboard'}
         </Button>
       </div>
-      <pre className="w-full h-[60vh] overflow-auto custom-scrollbar bg-slate-900 p-4 rounded-md text-sm whitespace-pre-wrap text-slate-300 border border-slate-700/50">
-        <code>
-          {markdownContent}
-        </code>
+      {/* One recessed well, set as prose — not a code block inside a box inside a box. */}
+      <pre className="surface-inset custom-scrollbar h-[60vh] w-full overflow-auto whitespace-pre-wrap break-words rounded-xl px-5 py-4 font-serif text-[15px] leading-relaxed">
+        {lines.map((line, index) => (
+          <span key={index} className={lineClassFor(line)}>
+            {line}
+            {index < lines.length - 1 ? '\n' : ''}
+          </span>
+        ))}
       </pre>
     </div>
   );

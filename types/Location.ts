@@ -1,6 +1,7 @@
 
 // types/Location.ts
 import type { HistoryEntry } from './common';
+import type { Zone } from './Positions';
 
 export interface LocationConnection {
   id: string;
@@ -32,6 +33,8 @@ export interface LootItem {
 export interface Location {
   id: string;
   name: string;
+  /** Other names this record goes by. Matched in prose like `name`. Non-id-bearing; `undefined` when empty. */
+  aliases?: string[];
   description: string;
   secrets: string;
   loot?: LootItem[];
@@ -51,4 +54,13 @@ export interface Location {
    * `?? []` everywhere. An empty list is stored as `undefined`, never `[]`.
    */
   aspects?: string[];
+  /** The place's battlefield: the zones a fight here is fought across. `undefined` when empty. */
+  zones?: Zone[];
+  /**
+   * Whose lair this is, and its regional effects (GM-only). `of` is ID-BEARING: an NPC, creature
+   * records included. Deleting that NPC clears `of` and keeps the effects.
+   */
+  lair?: { of?: string; regionalEffects?: string };
+  /** GM organisational tags. Non-id-bearing; `undefined` when empty. */
+  tags?: string[];
 }

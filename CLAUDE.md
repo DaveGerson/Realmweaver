@@ -1,6 +1,6 @@
 # CLAUDE.md - AI Assistant Guide for Realmweaver
 
-> **Last Updated:** 2026-11-05
+> **Last Updated:** 2026-12-23
 
 ---
 
@@ -72,7 +72,8 @@ All code lives at the **project root**. Import alias: `@/` maps to root.
 
 ```
 Realmweaver/
-├── App.tsx, index.tsx, index.html, index.css, vite.config.ts, vite-plugin-ai-proxy.ts
+├── App.tsx, index.tsx, index.html, index.css, vite.config.ts, vite-plugin-ai-proxy.ts,
+│   vite-plugin-sheet-reader.ts (D&D Beyond and PDF sheets, no AI; PDFs need `pdftotext`)
 ├── hooks/           # useEntitySelection, useModalState, useConfirmDialog, useToast,
 │                      useEntitySearch, useRovingTabIndex, useDebouncedFieldCommit,
 │                      useAiRequest (abortable AI calls), useIncrementalList (bounded big lists)
@@ -99,8 +100,10 @@ Realmweaver/
 │   ├── editors/     # Detail editors per entity type + CampaignSettingEditor, PrepDocumentView
 │   ├── dialogs/     # DmCoach (+ DmCoachCheckIn), EvocationWizard, WorldSimulationWizard,
 │   │                  ContinuityChecker, SessionPrepWizard (+ prep/ sub-panels),
-│   │                  SessionEndWizard, ExportModal
-│   ├── tools/       # CombatTracker, DiceRoller, SecretsTracker
+│   │                  SessionEndWizard, ExportModal, StartTableDialog, AddSavedModuleDialog,
+│   │                  SavedCharacterSheetDialog
+│   ├── characterLibrary/ # characters across campaigns, copy a hero
+│   ├── tools/       # CombatTracker, EncounterZonesPanel, PlannedFightBar, DiceRoller, SecretsTracker
 │   ├── visualizers/ # RelationshipGraph, PlotTimeline
 │   └── RealmChat/   # RealmChatWidget (indigo accent ONLY here)
 ├── services/
@@ -110,14 +113,16 @@ Realmweaver/
 │   ├── contextBuilder.ts     # Tiered token-budget-aware context assembly
 │   ├── continuityChecker.ts  # Rule-based consistency checks
 │   ├── importExportService.ts
+│   ├── sheetReader.ts        # client of vite-plugin-sheet-reader.ts
 │   ├── linking/              # matchingEngine.ts (TextMatchingEngine), engineRegistry.ts,
-│   │                           autoLinker.ts — swappable entity-name matching
+│   │                           autoLinker.ts, sceneLinks.ts, batchLinks.ts — swappable entity-name matching
 │   └── ai/                   # core.ts, modelConfig.ts, realmWeaver.ts, dmCoach.ts,
 │                               evocationWizard.ts, realmChat.ts, worldSimulation.ts,
-│                               styleMatching.ts, audioTranscription.ts, mockService.ts,
+│                               styleMatching.ts, audioTranscription.ts, notesCopilot.ts,
+│                               statBlocks.ts, mockService.ts,
 │                               providers/ (registry, claude-cli, anthropic-api, retry, types)
 ├── types/           # One file per entity, barrel export via index.ts
-├── utils/           # entityUtils.ts (factories + ENTITY_TYPE_CONFIG), backlinkUtils,
+├── utils/           # build5e/, statBlock5e/, nativeSheet/ (character sheets and stat blocks), entityUtils.ts (factories + ENTITY_TYPE_CONFIG), backlinkUtils,
 │                      dmStyleUtils, entityFieldSave, formReconciliation, demoTemplates,
 │                      diceUtils, keyboardShortcuts, popoverPosition, entityDetailExtractors,
 │                      storyDerivations (Tonight's Table derivations, campaign-wide scene
@@ -126,7 +131,9 @@ Realmweaver/
 │                      prep wizard + Session Runner), plotClock (countdown normalisation),
 │                      canonCapture (note → entity drafts), lazyChecklist (prep checklist rows),
 │                      continuityThreads (ranked loose ends for prep/runner), encounterDifficulty
-│                      (5e XP budget), abort (AbortError helpers), modalStack (dialog inert stack)
+│                      (5e XP budget), abort (AbortError helpers), modalStack (dialog inert stack),
+│                      partyKnowledge (what the party has learned), recordEntry (one shape check for
+│                      optional record fields), mirrorReconcile (repairs two-ended links on import)
 ├── data/            # templates/ (4 campaign JSONs), randomTables.ts (canned Quick Tables)
 ├── tests/           # Vitest — top-level suites + components/, services/, helpers/,
 │                      and ship/ (the ship-readiness regression suite, wp-*.test.ts[x])
@@ -247,7 +254,8 @@ campaignService.createNpc(data) / updateNpc(id, updates) / deleteNpc(id)
 // e.g. deleteAdventure(id) — deletion cascades to clean up all related references
 ```
 
-**Relationships have no dedicated link methods.** Edit the relationship field through the normal
+**Relationships have no dedicated link methods.** (Membership can also be edited from the faction, with
+`updateFaction(id, { memberIds })`.) Edit the relationship field through the normal
 updater — `updateNpc(id, { factionId })`, `updateLocation(id, { parentLocationId })`,
 `updateArticle(id, { parentArticleId })`, `updateScene(adventureId, sceneId, { locationId, npcIds })` — and the store
 applies bidirectional sync and cycle validation internally — `_synchronizeNpcFactionLink` for
@@ -260,9 +268,14 @@ Lifecycle methods: `init`, `destroy`, `saveCampaign`, `flushPendingSave`, `resol
 
 **Combat:** `endCombat(campaignId?, sessionId?)` archives a non-empty `activeEncounter` onto the
 session's `encounterLog` and resets it (mid-session fights are never lost); `endSession()` archives a
-still-live fight and never logs an empty one. `Combatant` carries optional `ac`, `cr`, `level`, and
+still-live fight and never logs an empty one. `endSession(review)` writes the wrap-up wizard's recap, loose ends, plot
+changes and appearances in the same update, and returns `false` if that session is no longer live. `Combatant` carries optional `ac`, `cr`, `level`, and
 `conditions[{ name, roundsRemaining? }]` (ticked on round advance); `utils/encounterDifficulty`
 rates a fight from party levels + monster CRs.
+
+**Several groups and reused modules:** `startTable(campaignId, { title })` copies a campaign's preparation for another
+group and leaves behind everything that was played; `copyModules(sourceId, adventureIds)` brings adventures over from
+another campaign with what their scenes rely on. New fields that record *play* must be cleared in `startTable`.
 
 **Live-session methods (the Stage & the scene menu — `docs/design/unstructured-play.md`).** A session
 does not need a scene track. `SessionLog.stage?: SessionStage` (`{ locationId?, place?, npcIds, focus? }`)
@@ -308,8 +321,19 @@ Optional, non-array fields added by the storyteller / unstructured-play waves (s
 integrity contract each one carries): `NPC.voiceNotes?`, `Secret.revealsSecretId?` / `isVital?` /
 `cluesNeeded?`, `SessionLog.stage?` (**id-bearing** — in the purge sweep and both remap passes),
 `Plot.clock?` / `Plot.ifIgnored?` (read through `utils/plotClock`), `PlayerCharacter.playerFlags?`,
-`Location.aspects?`. Every one of them is optional on every surface and never lints as a gap; an old save
+`Location.aspects?`. The shared-model fields (`aliases?`, `tags?`, `statBlock?`, `lifeStatus?`, `Item.holderId?`,
+`Location.lair?`, `Scene.encounter?`, `PlayerCharacter.storyProfile?` and the rest) are listed in `types/CLAUDE.md`;
+they come from the AI DM app's model so a campaign can move between the two apps without loss. Every one of them is optional on every surface and never lints as a gap; an old save
 without them is exactly as valid as a new one.
+
+### What the party knows
+
+A `Secret` does not say whether it has been revealed. The record is a `discovery` entry in a `SessionLog`
+(`discovery-alone` when one character learned it), and `utils/partyKnowledge.readPartyKnowledge` is the only reader.
+Write it with `campaignService.recordPartyLearned(secretId, sessionId?, characterId?)` and undo it with
+`takeBackDiscovery(secretId, scope?)`. With no session it goes in the one log whose status is `outside-session`; that
+log is not a session, so filter with `isPlayableSession` wherever logs are counted, numbered or listed as sessions.
+Old saves' `isRevealed` / `revealedInSessionId` become entries on load (`migrateRevealFlags`).
 
 ### Adding a New Entity Type (13 Steps)
 
@@ -412,7 +436,7 @@ first, capped at a quarter of the budget).
 | AI facade only | Import from `aiService.ts`, never `ai/` modules directly — audio transcription included |
 | Mock mode required | Every AI function needs a mock in `mockService.ts` |
 | Always pass campaignContext | AI content needs world context for consistency |
-| Spoiler control is the prompt plus the GM's review | Realmweaver is the GM's private workspace: the GM reads all AI output and reviews anything before sharing it. `Secret` reveal state (`isRevealed`, clue → revelation edges) tracks what the party has discovered. The context builder chooses what is relevant and what fits the budget, not what is safe to show. A prompt whose output players will hear or read carries one sentence telling the model to keep undiscovered material out — the unrevealed-secrets header, the session recap and the cold open do. Anything beyond that sentence (extra variants, field filters, split calls, never-leak tests) needs an explicit request from the user. This rule covers campaign content only — data durability, credential and proxy safeguards stay |
+| Spoiler control is the prompt plus the GM's review | Realmweaver is the GM's private workspace: the GM reads all AI output and reviews anything before sharing it. `Secret` reveal state (`discovery` entries in Session Logs, clue → revelation edges) tracks what the party has discovered. The context builder chooses what is relevant and what fits the budget, not what is safe to show. A prompt whose output players will hear or read carries one sentence telling the model to keep undiscovered material out — the unrevealed-secrets header, the session recap and the cold open do. Anything beyond that sentence (extra variants, field filters, split calls, never-leak tests) needs an explicit request from the user. This rule covers campaign content only — data durability, credential and proxy safeguards stay |
 | Check a value's shape where it enters | Saved campaigns and file imports pass through `migrateCampaignsData`, templates through `importTemplateData`, and generated entities through their module's normaliser. Readers past those points use a plain `?? []` for optional fields and add no `Array.isArray` or `typeof` re-checks. A new loose field, or a new path that writes model output into the store, gets its one check at that entry |
 | No direct state mutation | Use campaignService methods (Immer internally) |
 | `useSyncExternalStore` | React subscription pattern for campaignService |

@@ -3,9 +3,11 @@
  * SPEC — the near-zero-prep on-ramp and the pressure/spotlight surfaces on
  * Tonight's Table and the Session Manager (docs/design/unstructured-play.md)
  *
- *  1. Tonight's Table offers "Just start playing" next to the prep button;
- *     it calls onQuickStart, is disabled while a session is live, and is
- *     absent when no handler is wired.
+ *  1. Tonight's Table offers "Start a live session" next to the prep button
+ *     (secondary: the prep button stays the one gilded action); it calls
+ *     onQuickStart, is disabled while a session is live, and is absent when no
+ *     handler is wired. (It was "Just start playing", which read as the solo AI
+ *     DM's door; that door is the strip under the header now.)
  *  2. The Session Manager offers "Start Now" under the same rules.
  *  3. Tonight's Table shows a Spotlight panel — quietest character first —
  *     with an invitation when there are no characters.
@@ -20,6 +22,11 @@ import type { Campaign, SessionLog, PlayerCharacter } from '../types/index';
 import { ToastProvider } from '../hooks/useToast';
 import { ConfirmDialogProvider } from '../hooks/useConfirmDialog';
 import { createDefaultPlayerCharacter } from '../utils/entityUtils';
+import { TEST_TIMEOUT } from './helpers/waits';
+
+// Each test renders Tonight's Table: at load ~20 one took 3.1 s of CI's default 5 s a test, so the
+// file's tests get a loaded machine's budget.
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 vi.mock('@/components/dialogs/SessionPrepWizard', () => ({
     SessionPrepWizard: () => <div role="dialog" aria-label="Session Prep Wizard" />,
@@ -56,24 +63,27 @@ const wrap = (node: React.ReactElement) => (
 
 afterEach(cleanup);
 
-describe('1. Tonight\'s Table — Just start playing', () => {
+describe('1. Tonight\'s Table — Start a live session', () => {
     it('calls onQuickStart and sits beside the prep button', () => {
         const onQuickStart = vi.fn();
         render(wrap(<TonightsTable campaign={makeCampaign()} onNavigate={() => {}} onGoLive={() => {}} onQuickStart={onQuickStart} />));
-        fireEvent.click(screen.getByRole('button', { name: 'Just start playing' }));
+        const start = screen.getByRole('button', { name: 'Start a live session' });
+        fireEvent.click(start);
         expect(onQuickStart).toHaveBeenCalledTimes(1);
         expect(screen.getByRole('button', { name: "Prep tonight's session" })).toBeTruthy();
+        expect(start.className).not.toMatch(/\bbg-gilded\b/);
+        expect(screen.queryByRole('button', { name: /just start playing/i })).toBeNull();
     });
 
     it('is disabled while a session is live', () => {
         const campaign = makeCampaign({ sessionLogs: [session({ id: 'live', status: 'active' })], activeSessionId: 'live' });
         render(wrap(<TonightsTable campaign={campaign} onNavigate={() => {}} onGoLive={() => {}} onQuickStart={() => {}} />));
-        expect((screen.getByRole('button', { name: 'Just start playing' }) as HTMLButtonElement).disabled).toBe(true);
+        expect((screen.getByRole('button', { name: 'Start a live session' }) as HTMLButtonElement).disabled).toBe(true);
     });
 
     it('is absent when no handler is wired', () => {
         render(wrap(<TonightsTable campaign={makeCampaign()} onNavigate={() => {}} onGoLive={() => {}} />));
-        expect(screen.queryByRole('button', { name: 'Just start playing' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Start a live session' })).toBeNull();
     });
 });
 
@@ -127,10 +137,11 @@ describe('3. Tonight\'s Table — Spotlight', () => {
         expect(onNavigate).toHaveBeenCalledWith('player-character', 'pc-1');
     });
 
-    it('invites the GM to bring in characters when there are none', () => {
+    it('points character setup to the shared invitation when no story signals exist', () => {
         render(wrap(<TonightsTable campaign={makeCampaign()} onNavigate={() => {}} onGoLive={() => {}} />));
-        const region = screen.getByRole('region', { name: 'Spotlight' });
-        expect(within(region).getByText(/Bring in your players' characters/)).toBeTruthy();
+        expect(screen.queryByRole('region', { name: 'Spotlight' })).toBeNull();
+        const invitation = screen.getByRole('region', { name: 'Give the story another thread to follow' });
+        expect(within(invitation).getByText(/Party & Characters holds the heroes/)).toBeTruthy();
     });
 });
 

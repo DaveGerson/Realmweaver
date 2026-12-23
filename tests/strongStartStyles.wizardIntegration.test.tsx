@@ -29,7 +29,8 @@
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, cleanup, screen, fireEvent, within, act, waitFor } from '@testing-library/react';
+import { cleanup, screen, fireEvent, within, act, waitFor } from '@testing-library/react';
+import { renderWithConfirm as render } from './helpers/renderWithConfirm';
 import type { Campaign, SessionLog } from '../types/index';
 import type { DormantPiece } from '../utils/dormantMaterial';
 import { STRONG_START_OPEN, STRONG_START_CLOSE } from './helpers/strongStartFormat';
@@ -43,6 +44,7 @@ interface StrongStartTestRequest {
 }
 
 const h = vi.hoisted(() => ({
+  getActiveCampaign: vi.fn(),
   createSessionLog: vi.fn((_newLogData: Omit<SessionLog, 'id'>) => 'sess-new'),
   goLive: vi.fn(),
   hasColdOpenMaterial: vi.fn(() => false),
@@ -54,7 +56,12 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('../services/campaignService', () => ({
-  campaignService: { createSessionLog: h.createSessionLog, goLive: h.goLive },
+  campaignService: {
+    inDocument: <T,>(_id: string, write: () => T) => write(),
+    getActiveCampaign: h.getActiveCampaign,
+    createSessionLog: h.createSessionLog,
+    goLive: h.goLive,
+  },
 }));
 
 vi.mock('../services/aiService', () => ({
@@ -64,6 +71,11 @@ vi.mock('../services/aiService', () => ({
 }));
 
 import { SessionPrepWizard } from '../components/dialogs/SessionPrepWizard';
+import { TEST_TIMEOUT } from './helpers/waits';
+
+// Each test renders the Session Prep wizard: at load ~20 one took 4.3 s of CI's default 5 s a test,
+// so the file's tests get a loaded machine's budget.
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -125,6 +137,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  h.getActiveCampaign.mockReturnValue(emptyCampaign);
   h.createSessionLog.mockClear();
   h.goLive.mockClear();
   h.hasColdOpenMaterial.mockClear();
@@ -219,6 +232,60 @@ describe('"Drop into action" calls generateStrongStart, never generateColdOpen',
 
     await waitFor(() => expect(h.generateStrongStart).toHaveBeenCalledTimes(1));
     expect(h.generateStrongStart.mock.calls[0][1]).toBe(true);
+  });
+
+  it('grounds the strong start in the wizard’s curated scenes, plots, cast, and locations', async () => {
+    const curatedCampaign = {
+      ...emptyCampaign,
+      adventures: [
+        {
+          id: 'adv-1',
+          title: 'Sunken Crown',
+          hook: 'Rising tides threaten the coast.',
+          scenes: [
+            {
+              id: 'scene-obs',
+              title: 'Flooded Observatory',
+              type: 'exploration',
+              status: 'planned',
+              npcIds: ['npc-astron'],
+              locationId: 'loc-dome',
+              readAloudText: 'Seaweed clings to the brass telescope.',
+              gmNotes: 'The astrolabe is jammed.',
+            },
+            {
+              id: 'scene-done',
+              title: 'Old Tavern',
+              type: 'social',
+              status: 'completed',
+              npcIds: [],
+            },
+          ],
+        },
+      ],
+      npcs: [{ id: 'npc-astron', name: 'Vaelen the Star-Watcher', description: 'Blind astrologer' }],
+      locations: [{ id: 'loc-dome', name: 'Drowned Dome', description: 'Half-submerged brass rotunda' }],
+      plots: [{ id: 'plot-heir', title: 'Missing Heir', description: 'Prince Corin vanished at sea.', status: 'active', relatedEntityIds: [] }],
+    } as unknown as Campaign;
+
+    render(<SessionPrepWizard campaign={curatedCampaign} onComplete={() => {}} onClose={() => {}} />);
+    // Step 1: Select the adventure (auto-selects planned scene "Flooded Observatory" and its NPC/location)
+    fireEvent.click(screen.getByRole('button', { name: /Sunken Crown/i }));
+    // Step 4: Select the plot "Missing Heir"
+    gotoStep(/^Plot Threads/);
+    fireEvent.click(screen.getByRole('button', { name: /Missing Heir/i }));
+    // Step 5: Go Live step -> click "Drop into action"
+    gotoStep(/^Go Live/);
+    fireEvent.click(actionChip());
+
+    await waitFor(() => expect(h.generateStrongStart).toHaveBeenCalledTimes(1));
+    const [request] = h.generateStrongStart.mock.calls[0];
+    expect(request.campaignContext).toContain('--- CURATED SESSION PREP FOCUS ---');
+    expect(request.campaignContext).toContain('Flooded Observatory');
+    expect(request.campaignContext).toContain('Seaweed clings to the brass telescope.');
+    expect(request.campaignContext).toContain('Missing Heir');
+    expect(request.campaignContext).toContain('Vaelen the Star-Watcher');
+    expect(request.campaignContext).toContain('Drowned Dome');
   });
 });
 

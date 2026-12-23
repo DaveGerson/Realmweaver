@@ -291,7 +291,7 @@ export async function openMobileSidebar(page: Page): Promise<boolean> {
  *
  * Common sidebar labels:
  *   "Session Timeline", "Party & Characters", "Combat Tracker",
- *   "Plots & Arcs", "World Graph", "Secrets & Clues",
+ *   "Plots & Arcs", "World Graph", "Leads & Lore",
  *   "Adventures", "Setting Overview", "Lorebook",
  *   "NPCs", "Locations", "Factions", "Items"
  */
@@ -320,6 +320,17 @@ export async function waitForDashboard(page: Page): Promise<void> {
 // ---------------------------------------------------------------------------
 // Campaign selector helpers
 // ---------------------------------------------------------------------------
+
+/** Opens an entity collection's creation workspace, which starts on the chat draft. */
+export async function openEntityCreator(page: Page): Promise<void> {
+  await page.locator('main').getByRole('button', { name: /^(?:Create an?|Write a) / }).first().click();
+}
+
+/** Opens an entity collection's creation workspace on the quick-generation form. */
+export async function openQuickForm(page: Page): Promise<void> {
+  await openEntityCreator(page);
+  await page.getByRole('button', { name: 'Use quick generation', exact: true }).click();
+}
 
 /**
  * Open the campaign dropdown in the header.
@@ -391,4 +402,23 @@ export async function switchMobileSessionTab(
   if (await isVisibleWithin(tab, 1000)) {
     await tab.click();
   }
+}
+
+/**
+ * Opens a ready-made campaign: writes it to localStorage as the only one and loads the app on it.
+ * Missing entity arrays are filled in by the app's own migration.
+ */
+export async function seedCampaign(page: Page, campaign: { id: string; title: string } & Record<string, unknown>): Promise<void> {
+  await gotoFresh(page);
+  await page.evaluate((seed) => {
+    localStorage.setItem('realmweaver-campaigns', JSON.stringify([seed]));
+    localStorage.setItem('realmweaver-active-campaign-id', seed.id);
+  }, campaign);
+  await page.reload();
+  await expect(page.locator('aside').getByRole('heading', { name: campaign.title })).toBeAttached({ timeout: 10000 });
+}
+
+/** The campaigns as saved in localStorage. */
+export async function savedCampaigns(page: Page): Promise<Array<Record<string, any>>> {
+  return page.evaluate(() => JSON.parse(localStorage.getItem('realmweaver-campaigns') ?? '[]'));
 }

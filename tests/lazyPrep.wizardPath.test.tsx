@@ -5,7 +5,7 @@
  * Source: docs/design/lazy-dm-lens.md §4 R1 and §2 steps 2–3. Shea's method preps a
  * session in four moves — a strong start, a loose list of scenes, a glance at the
  * secrets, then go. Realmweaver already ships the third and fourth of those
- * (`SessionLog.beats`, the Secrets & Clues Tracker) but the prep wizard surfaces
+ * (`SessionLog.beats`, the tracker, now Leads & Lore) but the prep wizard surfaces
  * neither, so a DM who wants to outline five loose beats before the table sits down
  * has to open the LIVE Session Runner to do it.
  *
@@ -19,11 +19,13 @@
  *    It COMPOSES with the adventure choice rather than replacing it — an adventure
  *    picked before or after the toggle stays picked, its planned scenes stay
  *    auto-selected, and its scene-linked cast stays auto-gathered. That is what
- *    gives the Secrets Check step (lazyPrep.secretsCheck.test.tsx) a real roster to
+ *    gives the Leads for tonight step (lazyPrep.secretsCheck.test.tsx) a real roster to
  *    filter against; a freeform lazy session simply has an empty one.
  *
  * 2. ON, THE STEP ORDER IS EXACTLY:
- *       Adventure → Strong Start → Beats → Secrets Check → Go Live
+ *       Adventure → Strong Start → Beats → Leads for tonight → Go Live
+ *    ("Leads for tonight" was "Secrets Check" until ; its step id is still
+ *    `secretsCheck`.)
  *    Scenes, NPCs & Locations and Plot Threads are not in the lazy flow. Turning the
  *    toggle back off restores the standard order (five steps with an adventure,
  *    three without) with the adventure selection intact.
@@ -65,23 +67,32 @@
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, cleanup, screen, fireEvent, within } from '@testing-library/react';
+import { cleanup, screen, fireEvent, within } from '@testing-library/react';
+import { renderWithConfirm as render } from './helpers/renderWithConfirm';
 import type { Campaign, SessionLog, Beat } from '../types/index';
 import { composeStrongStartPrepNotes, STRONG_START_OPEN, STRONG_START_CLOSE } from './helpers/strongStartFormat';
 
 const h = vi.hoisted(() => ({
+    getActiveCampaign: vi.fn(),
     createSessionLog: vi.fn((_newLogData: Omit<SessionLog, 'id'>) => 'sess-new'),
     goLive: vi.fn(),
 }));
 
 vi.mock('../services/campaignService', () => ({
     campaignService: {
+        inDocument: <T,>(_id: string, write: () => T) => write(),
+        getActiveCampaign: h.getActiveCampaign,
         createSessionLog: h.createSessionLog,
         goLive: h.goLive,
     },
 }));
 
 import { SessionPrepWizard } from '../components/dialogs/SessionPrepWizard';
+import { TEST_TIMEOUT } from './helpers/waits';
+
+// Each test renders the Session Prep wizard: at load ~20 one took 2.8 s, over half of CI's default
+// 5 s a test, so the file's tests get a loaded machine's budget.
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -174,6 +185,7 @@ const pressGoLive = () => {
 const payload = () => h.createSessionLog.mock.calls[0][0] as unknown as Omit<SessionLog, 'id'>;
 
 beforeEach(() => {
+    h.getActiveCampaign.mockReturnValue(campaign);
     h.createSessionLog.mockClear();
     h.goLive.mockClear();
 });
@@ -193,13 +205,13 @@ describe('SessionPrepWizard — the lazy prep path is offered alongside the exis
         expect(stepLabels()).toEqual(['Adventure', 'Plot Threads', 'Go Live']);
     });
 
-    it('rewrites the step order to Strong Start → Beats → Secrets Check → Go Live when turned on', () => {
+    it('rewrites the step order to Strong Start → Beats → Leads for tonight → Go Live when turned on', () => {
         render(<SessionPrepWizard campaign={campaign} onComplete={() => {}} onClose={() => {}} />);
 
         fireEvent.click(lazyToggle());
 
         expect(pressed(lazyToggle())).toBe('true');
-        expect(stepLabels()).toEqual(['Adventure', 'Strong Start', 'Beats', 'Secrets Check', 'Go Live']);
+        expect(stepLabels()).toEqual(['Adventure', 'Strong Start', 'Beats', 'Leads for tonight', 'Go Live']);
         expect(stepLabels()).not.toContain('Scenes');
         expect(stepLabels()).not.toContain('NPCs & Locations');
         expect(stepLabels()).not.toContain('Plot Threads');
@@ -211,7 +223,7 @@ describe('SessionPrepWizard — the lazy prep path is offered alongside the exis
         fireEvent.click(screen.getByRole('button', { name: /The Ashen Vault/ }));
         fireEvent.click(lazyToggle());
 
-        expect(stepLabels()).toEqual(['Adventure', 'Strong Start', 'Beats', 'Secrets Check', 'Go Live']);
+        expect(stepLabels()).toEqual(['Adventure', 'Strong Start', 'Beats', 'Leads for tonight', 'Go Live']);
 
         pressGoLive();
 
@@ -524,10 +536,11 @@ describe('SessionPrepWizard — the lazy path reaches the same Go Live step', ()
     });
 
     it('runs end to end on a campaign with nothing in it', () => {
+        h.getActiveCampaign.mockReturnValue(emptyCampaign);
         render(<SessionPrepWizard campaign={emptyCampaign} onComplete={() => {}} onClose={() => {}} />);
 
         fireEvent.click(lazyToggle());
-        expect(stepLabels()).toEqual(['Adventure', 'Strong Start', 'Beats', 'Secrets Check', 'Go Live']);
+        expect(stepLabels()).toEqual(['Adventure', 'Strong Start', 'Beats', 'Leads for tonight', 'Go Live']);
 
         gotoStep(/^Strong Start/);
         type(
@@ -537,7 +550,7 @@ describe('SessionPrepWizard — the lazy path reaches the same Go Live step', ()
         gotoStep(/^Beats/);
         type(screen.getByRole('textbox', { name: /add a beat/i }), 'Escape');
         fireEvent.click(screen.getByRole('button', { name: /^Add beat$/i }));
-        gotoStep(/^Secrets Check/);
+        gotoStep(/^Leads for tonight/);
         pressGoLive();
 
         expect(h.createSessionLog).toHaveBeenCalledTimes(1);
@@ -547,5 +560,31 @@ describe('SessionPrepWizard — the lazy path reaches the same Go Live step', ()
         expect(payload().prepNotes).toBe(
             `${STRONG_START_OPEN}\nYou wake up in a cell.\n${STRONG_START_CLOSE}`
         );
+    });
+});
+
+// ── 8. The "Outside a session" log never numbers a session ──
+
+describe('SessionPrepWizard — the "Outside a session" log is not a session', () => {
+    it('titles the first session "Session 1" after a tap outside a session', () => {
+        // A "Party learned this" tap made while no session was live made this undated log.
+        const outside = {
+            id: 'log-outside',
+            title: 'Outside a session',
+            status: 'outside-session',
+            sessionDate: '',
+            structuredNotes: [{ id: 'e1', timestamp: '2026-10-26T00:00:00.000Z', content: 'Party learned: The steward is an ashling', type: 'discovery', taggedEntityIds: ['sec-1'] }],
+        } as unknown as SessionLog;
+        const currentCampaign = { ...emptyCampaign, sessionLogs: [outside] } as Campaign;
+        h.getActiveCampaign.mockReturnValue(currentCampaign);
+        render(<SessionPrepWizard campaign={currentCampaign} onComplete={() => {}} onClose={() => {}} />);
+
+        // The dialog's eyebrow names the session it preps.
+        expect(screen.getByRole('dialog').textContent).toContain('Session 1');
+        expect(screen.getByRole('dialog').textContent).not.toContain('Session 2');
+
+        pressGoLive();
+        expect(h.createSessionLog).toHaveBeenCalledTimes(1);
+        expect(payload().title).toBe('Session 1');
     });
 });

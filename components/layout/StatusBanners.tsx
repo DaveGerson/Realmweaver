@@ -1,6 +1,7 @@
 import React from 'react';
 import { Button } from '../common/Button';
 import { Icons } from '../common/Icons';
+import { trackBanner } from '@/utils/bannerStack';
 import { MODAL_INERT_EXEMPT_ATTR } from '@/utils/modalStack';
 
 /**
@@ -14,6 +15,9 @@ import { MODAL_INERT_EXEMPT_ATTR } from '@/utils/modalStack';
  *    clickable even over e.g. the auto-opened FirstCampaignWizard.
  */
 const STATUS_BANNER_LAYER = { [MODAL_INERT_EXEMPT_ATTR]: '' } as const;
+
+/** Tells open dialogs how much room the banners take, so a dialog starts below them. */
+const stackedBanner = (el: HTMLDivElement | null) => (el ? trackBanner(el) : undefined);
 
 interface ConflictBannerProps {
   /** campaignService's state.conflictDetected */
@@ -36,6 +40,7 @@ export const ConflictBanner: React.FC<ConflictBannerProps> = ({ isOpen, onResolv
   if (!isOpen) return null;
   return (
     <div
+      ref={stackedBanner}
       role="alert"
       aria-live="assertive"
       {...STATUS_BANNER_LAYER}
@@ -74,6 +79,7 @@ export const BackupRecoveryBanner: React.FC<BackupRecoveryBannerProps> = ({ isOp
   if (!isOpen) return null;
   return (
     <div
+      ref={stackedBanner}
       role="status"
       aria-live="polite"
       {...STATUS_BANNER_LAYER}

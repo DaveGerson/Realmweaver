@@ -48,7 +48,7 @@ edge, used identically on every surface. Never invent a synonym; never show the 
 | A scene **features** NPCs. | `Scene.npcIds` |
 | A scene **carries** read-aloud text, GM notes, skill checks, rewards. | scene content fields |
 | A secret **concerns** the entities it is linked to. | `Secret.linkedEntityIds` |
-| A secret **is marked revealed** / **was revealed in** a session. | `isRevealed` / `revealedInSessionId` |
+| A secret **is marked revealed** / **was revealed in** a session. | a `discovery` entry in a `SessionLog` tags it |
 | A session **plans** scenes, NPCs, and locations. | `plannedSceneIds` / `plannedNpcIds` / `plannedLocationIds` |
 | A session's running log **records** events as they happen. | `structuredNotes` |
 | A session **records how each plot moved** — advanced, stalled, or unchanged. | `plotProgressions` |

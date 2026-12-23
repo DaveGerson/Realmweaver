@@ -175,12 +175,11 @@ describe('createDefaultNote / createDefaultSecret', () => {
         expect(note.lastModified).toBe(note.createdAt);
     });
 
-    it('createDefaultSecret returns an unrevealed secret with an empty id', () => {
+    it('createDefaultSecret returns a secret with an empty id', () => {
         const secret = createDefaultSecret();
         expect(secret.id).toBe('');
         expect(secret.title).toBe('New Secret');
         expect(secret.category).toBe('secret');
-        expect(secret.isRevealed).toBe(false);
         expect(secret.linkedEntityIds).toEqual([]);
         expect(Number.isNaN(Date.parse(secret.createdAt))).toBe(false);
     });
@@ -334,7 +333,7 @@ describe('buildEntityContext', () => {
     it('builds secret context', () => {
         const secret = { ...createDefaultSecret(), title: 'The Duke is a lich', content: 'Phylactery in the chapel', category: 'revelation' as const };
         expect(buildEntityContext('secret', secret))
-            .toBe('Title: The Duke is a lich\nCategory: revelation\nRevealed: no\nContent: Phylactery in the chapel');
+            .toBe('Title: The Duke is a lich\nCategory: revelation\nContent: Phylactery in the chapel');
     });
 
     it('never emits the old "Not specified" filler', () => {

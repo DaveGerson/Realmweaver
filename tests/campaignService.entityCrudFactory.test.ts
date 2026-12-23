@@ -48,7 +48,7 @@ const ENTITY_TYPES: Array<{
     { type: 'player-character', create: s => s.createPlayerCharacter(createDefaultPlayerCharacter()), update: (s, id, u) => s.updatePlayerCharacter(id, u), remove: (s, id) => s.deletePlayerCharacter(id), list: c => c.playerCharacters },
     { type: 'plot', create: s => s.createPlot(noId(createDefaultPlot())), update: (s, id, u) => s.updatePlot(id, u), remove: (s, id) => s.deletePlot(id), list: c => c.plots },
     { type: 'note', create: s => s.createNote({ title: 'N', content: '', tags: [] }), update: (s, id, u) => s.updateNote(id, u), remove: (s, id) => s.deleteNote(id), list: c => c.notes },
-    { type: 'secret', create: s => s.createSecret({ title: 'S', content: '', category: 'secret', isRevealed: false, linkedEntityIds: [] }), update: (s, id, u) => s.updateSecret(id, u), remove: (s, id) => s.deleteSecret(id), list: c => c.secrets ?? [] },
+    { type: 'secret', create: s => s.createSecret({ title: 'S', content: '', category: 'secret', linkedEntityIds: [] }), update: (s, id, u) => s.updateSecret(id, u), remove: (s, id) => s.deleteSecret(id), list: c => c.secrets ?? [] },
 ];
 
 describe('Generic entity CRUD factory (X1)', () => {
@@ -65,7 +65,7 @@ describe('Generic entity CRUD factory (X1)', () => {
             const { service, campaign } = makeTestStore(createCampaignStore);
             const id = create(service);
             const plotId = service.createPlot({ ...noId(createDefaultPlot()), relatedEntityIds: [id], mentionedEntityIds: [id] });
-            const secretId = service.createSecret({ title: 'S', content: '', category: 'secret', isRevealed: false, linkedEntityIds: [id] });
+            const secretId = service.createSecret({ title: 'S', content: '', category: 'secret', linkedEntityIds: [id] });
             const witnessId = service.createNpc({ ...noId(createDefaultNpc()), mentionedEntityIds: [id] });
             service.pinEntity(type, id);
 
@@ -114,7 +114,7 @@ describe('Generic entity CRUD factory (X1)', () => {
     it('creates optional collections lazily (secrets missing on an old campaign)', () => {
         const { service, campaign } = makeTestStore(createCampaignStore);
         service._updateState(d => { delete d.campaigns[0].secrets; });
-        const id = service.createSecret({ title: 'S', content: '', category: 'secret', isRevealed: false, linkedEntityIds: [] });
+        const id = service.createSecret({ title: 'S', content: '', category: 'secret', linkedEntityIds: [] });
         expect(campaign().secrets!.map(s => s.id)).toEqual([id]);
     });
 

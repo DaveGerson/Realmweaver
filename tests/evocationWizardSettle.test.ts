@@ -6,10 +6,10 @@ import { setupTestEnvironment } from './helpers/testStoreFactory';
 // used by other component-level unit tests (see tests/mentionInput.test.ts).
 setupTestEnvironment();
 
-let settleFulfilled: typeof import('../components/dialogs/EvocationWizard').settleFulfilled;
+let settleFulfilled: typeof import('../components/dialogs/evocationBatch').settleFulfilled;
 
 beforeAll(async () => {
-  const mod = await import('../components/dialogs/EvocationWizard');
+  const mod = await import('../components/dialogs/evocationBatch');
   settleFulfilled = mod.settleFulfilled;
 });
 

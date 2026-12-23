@@ -81,7 +81,8 @@ export const LooseEndsPanel: React.FC<LooseEndsPanelProps> = ({ campaign, onNavi
                             <button
                                 type="button"
                                 onClick={() => setShowAll(s => !s)}
-                                className="text-[10px] text-amber-400 hover:text-amber-300 px-1.5"
+                                aria-expanded={showAll}
+                                className="inline-flex min-h-8 items-center rounded-md px-1.5 text-xs font-medium text-amber-300 transition-colors hover:text-amber-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
                             >
                                 {showAll ? 'Show fewer' : `Show all ${threads.length}`}
                             </button>

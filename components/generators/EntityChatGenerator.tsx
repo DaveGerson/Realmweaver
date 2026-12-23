@@ -1,15 +1,15 @@
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
-import type { ChatMessage, DraftEntity, NPC, Location, Faction, Item, Adventure, Article } from '../../types/index';
-import { chatWithRealmWeaver } from '../../services/aiService';
-import type { RealmChatResponse } from '../../types/index';
-import { useAiRequest } from '../../hooks/useAiRequest';
-import { twMerge } from 'tailwind-merge';
+import { inputBaseClasses } from '../common/Textarea';
+import { quietChipClasses } from '../common/fieldStyles';
+import type { ChatMessage } from '../../types/index';
+import { LocalDraftFieldCommitContext } from '../../hooks/useDebouncedFieldCommit';
+import { entityTypeLabel, useEntityDraftChat, type ChatEntityType } from './useEntityDraftChat';
 
 interface EntityChatGeneratorProps {
-  entityType: 'npc' | 'location' | 'faction' | 'item' | 'adventure' | 'article' | 'scene';
+  entityType: ChatEntityType;
   onEntityCreated: (data: any) => void;
   renderPreview: (data: any, onUpdate: (data: any) => void) => React.ReactNode;
   initialData: any;
@@ -18,223 +18,186 @@ interface EntityChatGeneratorProps {
   promptChips?: string[];
 }
 
-export const EntityChatGenerator: React.FC<EntityChatGeneratorProps> = ({
-    entityType,
-    onEntityCreated,
-    renderPreview,
-    initialData,
-    isMockMode,
-    campaignContext,
-    promptChips,
-}) => {
-  const [history, setHistory] = useState<ChatMessage[]>([]);
-  const [input, setInput] = useState('');
-  const { run, cancel, isLoading } = useAiRequest<RealmChatResponse>();
-  const [draftData, setDraftData] = useState<any>(initialData);
-  const [draftId, setDraftId] = useState<string>(crypto.randomUUID()); // Local session ID for the draft
-  const [isFinalizing, setIsFinalizing] = useState(false);
+/** Small caps label for the two column headers. */
+const COLUMN_LABEL = 'text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400';
 
-  const chatEndRef = useRef<HTMLDivElement>(null);
+/** One-tap messages: the AI's own suggestions, or the generator's starting ideas. */
+function PromptChips({ chips, disabled, onSend }: {
+  chips?: string[]; disabled: boolean; onSend: (text: string) => void;
+}) {
+  if (!chips?.length) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {chips.map((chip, i) => (
+        <button
+          key={i}
+          type="button"
+          onClick={() => onSend(chip)}
+          disabled={disabled}
+          className={quietChipClasses}
+        >
+          {chip}
+        </button>
+      ))}
+    </div>
+  );
+}
 
-  // Scroll to bottom on new messages
+/** The other party's lines are prose on the page; the GM's are gold-tinted bubbles (design-system §7). */
+function ChatLine({ msg, disabled, onSend }: {
+  msg: ChatMessage; disabled: boolean; onSend: (text: string) => void;
+}) {
+  if (msg.role === 'user') {
+    return (
+      <div className="flex justify-end">
+        <p className="max-w-[88%] whitespace-pre-wrap rounded-2xl rounded-br-md border border-amber-300/25 bg-amber-400/[0.12] px-3.5 py-2 text-sm leading-relaxed text-amber-50">
+          {msg.text}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2.5">
+      <p className="whitespace-pre-wrap font-serif text-[15px] leading-relaxed text-slate-200">
+        {msg.text}
+      </p>
+      <PromptChips chips={msg.suggestions} disabled={disabled} onSend={onSend} />
+    </div>
+  );
+}
+
+function ThinkingRow({ onCancel }: { onCancel: () => void }) {
+  return (
+    <div className="flex items-center gap-3">
+      <span role="status" aria-label="Thinking" className="flex items-center gap-1.5 py-2">
+        {[0, 1, 2].map(i => (
+          <span
+            key={i}
+            aria-hidden="true"
+            className="h-1.5 w-1.5 rounded-full bg-amber-300 animate-ember"
+            style={{ animationDelay: `${i * 0.3}s` }}
+          />
+        ))}
+      </span>
+      <Button variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>
+    </div>
+  );
+}
+
+/**
+ * The messages. Capped on a phone so the input below stays close; from md up
+ * the list fills the column and scrolls on its own.
+ */
+function MessageList({ history, isLoading, onSend, onCancel }: {
+  history: ChatMessage[]; isLoading: boolean; onSend: (text: string) => void; onCancel: () => void;
+}) {
+  const listRef = useRef<HTMLDivElement>(null);
+
+  // Scroll the message list (only it) to the newest message. Not
+  // scrollIntoView: that also scrolls every scrollable ancestor, so a panel
+  // that mounts below the fold dragged the whole dashboard down to it.
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const list = listRef.current;
+    if (list) list.scrollTo?.({ top: list.scrollHeight, behavior: 'smooth' });
   }, [history]);
 
-  // Initial greeting
-  useEffect(() => {
-      if (history.length === 0) {
-          setHistory([{
-              id: 'init',
-              role: 'model',
-              text: `Hi! I'm ready to help you create a new ${getLabelForType(entityType)}. Tell me what you have in mind, or I can suggest some ideas.`,
-              suggestions: [`Random ${getLabelForType(entityType)}`, `Suggest a unique ${getLabelForType(entityType)}`, `I have a specific idea`],
-              timestamp: Date.now()
-          }]);
-      }
-  }, []);
+  return (
+    <div ref={listRef} className="custom-scrollbar max-h-[26rem] min-h-[10rem] flex-1 space-y-5 overflow-y-auto px-4 py-4 md:max-h-none md:min-h-0">
+      {history.map(msg => <ChatLine key={msg.id} msg={msg} disabled={isLoading} onSend={onSend} />)}
+      {isLoading && <ThinkingRow onCancel={onCancel} />}
+    </div>
+  );
+}
 
-  const getLabelForType = (type: string) => {
-      switch(type) {
-          case 'npc': return 'NPC';
-          case 'location': return 'Location';
-          case 'faction': return 'Faction';
-          case 'item': return 'Item';
-          case 'adventure': return 'Adventure';
-          case 'article': return 'Article';
-          case 'scene': return 'Scene';
-          default: return 'Entity';
-      }
-  }
+/** Pinned to the bottom of the chat column. */
+function Composer({ input, onInput, isLoading, promptChips, onSend }: {
+  input: string; onInput: (text: string) => void; isLoading: boolean; promptChips?: string[]; onSend: (text: string) => void;
+}) {
+  return (
+    <div className="flex-shrink-0 space-y-2.5 border-t border-white/[0.06] px-4 py-3">
+      <PromptChips chips={promptChips} disabled={isLoading} onSend={onSend} />
+      <div className="flex items-center gap-2">
+        <input
+          type="text"
+          value={input}
+          onChange={(e) => onInput(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && onSend(input)}
+          placeholder="Type a message..."
+          aria-label="Message"
+          data-creation-first-field="true"
+          className={`${inputBaseClasses} min-h-10 min-w-0 flex-1 px-3 py-2 text-sm`}
+          disabled={isLoading}
+        />
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => onSend(input)}
+          disabled={isLoading || !input.trim()}
+          aria-label="Send"
+          title="Send"
+          className="h-10 w-10 flex-shrink-0 px-0"
+        >
+          <Icons.Send className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      </div>
+    </div>
+  );
+}
 
-  const handleSend = async (textOverride?: string) => {
-    const textToSend = textOverride || input;
-    if (!textToSend.trim()) return;
-
-    const newUserMsg: ChatMessage = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      text: textToSend,
-      timestamp: Date.now(),
-    };
-
-    setHistory(prev => [...prev, newUserMsg]);
-    setInput('');
-
-    // Construct current draft object to send to AI so it knows the current state
-    const currentDraft: DraftEntity = {
-        id: draftId,
-        type: entityType,
-        status: 'draft',
-        data: draftData
-    };
-
-    const context = `${campaignContext || ''}\nUser is using the "Create via Chat" tool for a specific ${entityType}.`;
-
-    // useAiRequest aborts this on unmount (and on Cancel), and reports a
-    // response that lands afterwards as 'cancelled' so it is never applied.
-    const outcome = await run(signal => chatWithRealmWeaver(
-        [...history, newUserMsg],
-        [currentDraft],
-        [], // No approved log needed for focused session
-        context,
-        'standard', // balanced speed/quality tier
-        isMockMode,
-        entityType,
-        signal
-    ));
-
-    if (outcome.status === 'cancelled') return;
-    if (outcome.status === 'error') {
-      console.error(outcome.error);
-      setHistory(prev => [...prev, { id: crypto.randomUUID(), role: 'model', text: "Sorry, I encountered an error talking to the Weave.", timestamp: Date.now() }]);
-      return;
-    }
-    const response = outcome.data;
-    const newAiMsg: ChatMessage = {
-      id: crypto.randomUUID(),
-      role: 'model',
-      text: response.message,
-      suggestions: response.suggestions,
-      timestamp: Date.now()
-    };
-
-    setHistory(prev => [...prev, newAiMsg]);
-
-    // Update local draft if the AI returned an update for our ID
-    const updatedDraft = response.draftEntities.find(d => d.id === draftId && d.type === entityType);
-    if (updatedDraft) {
-        setDraftData((prev: any) => ({ ...prev, ...updatedDraft.data }));
-    }
-  };
-
-  const handleDraftUpdate = (newData: any) => {
-      setDraftData((prev: any) => ({ ...prev, ...newData }));
-  };
-
-  const handleFinalize = () => {
-      if (isFinalizing) return;
-      setIsFinalizing(true);
-      onEntityCreated(draftData);
-  };
+/**
+ * Chat-driven creation: a conversation on the left, the live draft (the
+ * entity's own editor, in preview mode) on the right.
+ *
+ * Frameless by design — the host supplies the box (`EntityCreationPanel`, or
+ * the "Conversational Creator" dialog in `QuickGeneratorForm`). From `md` up
+ * the two columns sit side by side at the host's height and each scrolls on
+ * its own, with the message input pinned to the bottom of the chat column;
+ * on a phone they stack and grow naturally.
+ */
+export const EntityChatGenerator: React.FC<EntityChatGeneratorProps> = ({
+  entityType,
+  onEntityCreated,
+  renderPreview,
+  initialData,
+  isMockMode,
+  campaignContext,
+  promptChips,
+}) => {
+  const chat = useEntityDraftChat({ entityType, initialData, isMockMode, campaignContext });
+  const handleSend = (text: string) => void chat.send(text);
 
   return (
-    <div className="flex flex-col h-full bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
-        <div className="flex-1 flex overflow-hidden">
-            {/* Chat Column */}
-            <div className="w-1/3 flex flex-col border-r border-slate-800 min-w-[300px] bg-slate-950/30">
-                <div className="p-3 border-b border-slate-800 flex items-center gap-2 bg-slate-900/50">
-                    <Icons.Chat className="w-4 h-4 text-amber-400" />
-                    <span className="text-sm font-semibold text-slate-200">Chat Assistant</span>
-                </div>
-
-                <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar">
-                    {history.map(msg => (
-                        <div key={msg.id} className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}>
-                             <div className={twMerge(
-                                "max-w-[90%] p-3 rounded-lg text-sm whitespace-pre-wrap",
-                                msg.role === 'user' ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-200 border border-slate-700'
-                             )}>
-                                {msg.text}
-                            </div>
-                            {msg.suggestions && msg.suggestions.length > 0 && (
-                                <div className="flex flex-wrap gap-2 mt-2">
-                                    {msg.suggestions.map((s, i) => (
-                                        <button
-                                            key={i}
-                                            onClick={() => handleSend(s)}
-                                            disabled={isLoading}
-                                            className="text-xs bg-slate-800 border border-amber-500/30 text-amber-300 px-2 py-1 rounded-full hover:bg-amber-900/50 transition-colors text-left"
-                                        >
-                                            {s}
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                    ))}
-                     {isLoading && (
-                        <div className="flex items-center gap-2">
-                            <div className="self-start bg-slate-800 p-3 rounded-lg border border-slate-700 w-16 flex justify-center">
-                                <div className="w-2 h-2 bg-slate-500 rounded-full animate-bounce mr-1" style={{ animationDelay: '0s' }}></div>
-                                <div className="w-2 h-2 bg-slate-500 rounded-full animate-bounce mr-1" style={{ animationDelay: '0.1s' }}></div>
-                                <div className="w-2 h-2 bg-slate-500 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
-                            </div>
-                            <Button variant="ghost" size="sm" onClick={cancel}>Cancel</Button>
-                        </div>
-                    )}
-                    <div ref={chatEndRef} />
-                </div>
-
-                <div className="p-3 border-t border-slate-800 bg-slate-900 space-y-2">
-                    {/* Prompt chips */}
-                    {promptChips && promptChips.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5">
-                            {promptChips.map((chip, i) => (
-                                <button
-                                    key={i}
-                                    onClick={() => handleSend(chip)}
-                                    disabled={isLoading}
-                                    className="text-xs bg-amber-900/40 border border-amber-700/50 text-amber-300 px-2.5 py-1 rounded-full hover:bg-amber-800/50 hover:border-amber-600/70 transition-colors disabled:opacity-50 disabled:pointer-events-none min-h-[28px]"
-                                >
-                                    {chip}
-                                </button>
-                            ))}
-                        </div>
-                    )}
-                    <div className="flex gap-2">
-                        <input
-                            type="text"
-                            value={input}
-                            onChange={(e) => setInput(e.target.value)}
-                            onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                            placeholder="Type a message..."
-                            className="flex-1 bg-slate-950 border border-slate-700 rounded-md px-3 py-2 text-sm focus:ring-1 focus:ring-amber-500 outline-none text-slate-200 placeholder:text-slate-500"
-                            disabled={isLoading}
-                        />
-                        <Button onClick={() => handleSend()} disabled={isLoading || !input.trim()} size="sm">
-                            <Icons.Combat className="w-4 h-4 rotate-90" />
-                        </Button>
-                    </div>
-                </div>
-            </div>
-
-            {/* Preview Column */}
-            <div className="w-2/3 flex flex-col bg-slate-900">
-                 <div className="p-3 border-b border-slate-800 flex items-center justify-between bg-slate-900/50">
-                    <div className="flex items-center gap-2">
-                        <Icons.Sparkles className="w-4 h-4 text-amber-400" />
-                        <span className="text-sm font-semibold text-slate-200">Live Preview</span>
-                    </div>
-                    <Button size="sm" onClick={handleFinalize} disabled={isFinalizing} className="bg-green-600 hover:bg-green-500">
-                        <Icons.CheckCircle className="w-4 h-4 mr-2" /> Create Entity
-                    </Button>
-                </div>
-                <div className="flex-1 overflow-hidden relative">
-                     {renderPreview(draftData, handleDraftUpdate)}
-                </div>
-            </div>
+    <div className="flex flex-col md:h-full md:flex-row">
+      {/* Chat Column */}
+      <div className="flex min-h-0 flex-col border-b border-white/[0.06] md:w-[38%] md:min-w-[280px] md:max-w-[420px] md:flex-shrink-0 md:border-b-0 md:border-r">
+        <div className="flex flex-shrink-0 items-center gap-2 border-b border-white/[0.06] px-4 py-3">
+          <Icons.Chat className="h-3.5 w-3.5 text-amber-300/90" aria-hidden="true" />
+          <span className={COLUMN_LABEL}>Chat Assistant</span>
         </div>
+        <MessageList history={chat.history} isLoading={chat.isLoading} onSend={handleSend} onCancel={chat.stopWaiting} />
+        <Composer
+          input={chat.input} onInput={chat.setInput} isLoading={chat.isLoading}
+          promptChips={promptChips} onSend={handleSend}
+        />
+      </div>
+
+      {/* Preview Column — one quiet column: the draft's editor, unframed */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] px-4 py-2">
+          <div className="flex items-center gap-2">
+            <Icons.Sparkles className="h-3.5 w-3.5 text-amber-300/90" aria-hidden="true" />
+            <span className={COLUMN_LABEL}>Draft — not saved</span>
+          </div>
+          <Button size="sm" onClick={() => chat.finalize(onEntityCreated)} disabled={chat.isFinalizing || chat.isLoading} className="min-h-10 sm:min-h-0">
+            <Icons.CheckCircle className="w-4 h-4 mr-2" /> Create {entityTypeLabel(entityType)}
+          </Button>
+        </div>
+        <div className="custom-scrollbar relative min-h-0 flex-1 md:overflow-y-auto">
+          <LocalDraftFieldCommitContext.Provider value={true}>
+            {renderPreview(chat.draftData, chat.updateDraft)}
+          </LocalDraftFieldCommitContext.Provider>
+        </div>
+      </div>
     </div>
   );
 };

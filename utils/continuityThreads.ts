@@ -219,8 +219,8 @@ export const computeContinuityThreads = (campaign: Campaign): ContinuityThread[]
                 title: gun.secretTitle,
                 lastTouchedSessionId: touched?.session.id,
                 summary: names.length > 0
-                    ? `${lead}: unrevealed ${gun.category} tied to ${names.join(', ')}.`
-                    : `${lead}: unrevealed ${gun.category}.`,
+                    ? `${lead}: ${gun.category} not yet learned, tied to ${names.join(', ')}.`
+                    : `${lead}: ${gun.category} not yet learned.`,
                 ...(target?.r ? { navigateTo: { type: target.r.type, id: target.id } } : {}),
             });
         }

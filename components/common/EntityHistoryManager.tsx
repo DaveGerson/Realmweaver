@@ -3,7 +3,10 @@ import React, { useState, useMemo } from 'react';
 import type { Campaign, HistoryEntry, NPC, Location } from '../../types/index';
 import { Icons } from './Icons';
 import { Button } from './Button';
+import { inputBaseClasses } from './Textarea';
+import { fieldLabelClasses } from './fieldStyles';
 import { produce } from 'immer';
+import { newId } from '../../utils/newId';
 
 interface EntityHistoryManagerProps {
     subjectId: string;
@@ -127,7 +130,7 @@ export const EntityHistoryManager: React.FC<EntityHistoryManagerProps> = ({ subj
             else if (campaign.articles.some(a => a.id === targetId)) refType = 'article';
 
             const newEntry: HistoryEntry = {
-                id: crypto.randomUUID(),
+                id: newId(),
                 summary,
                 referenceType: refType,
                 referenceId: targetId || undefined
@@ -153,7 +156,7 @@ export const EntityHistoryManager: React.FC<EntityHistoryManagerProps> = ({ subj
             // subject (no matching union member) falls back to 'manual' here rather than being
             // mislabeled as 'article' — the reverse lookup above resolves the real name by id.
             const newEntry: HistoryEntry = {
-                id: crypto.randomUUID(),
+                id: newId(),
                 summary,
                 referenceType: subjectType === 'session' ? 'session' : subjectType === 'article' ? 'article' : 'manual',
                 referenceId: subjectId
@@ -208,8 +211,8 @@ export const EntityHistoryManager: React.FC<EntityHistoryManagerProps> = ({ subj
 
     return (
         <div className="space-y-4">
-            <div className="flex justify-between items-center">
-                <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider">
+            <div className="flex flex-wrap justify-between items-center gap-2">
+                <h3 className={fieldLabelClasses}>
                     {isEntitySubject ? 'History & References' : 'Linked Entity Events'}
                 </h3>
                 <Button size="sm" variant="secondary" onClick={() => setIsAdding(true)}>
@@ -218,12 +221,13 @@ export const EntityHistoryManager: React.FC<EntityHistoryManagerProps> = ({ subj
             </div>
 
             {isAdding && (
-                <div className="bg-slate-900 p-3 rounded-md border border-slate-700 animate-in fade-in">
-                    <div className="flex gap-2 mb-2">
+                <div className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 animate-in fade-in">
+                    <div className="grid gap-2 mb-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
                         <select 
                             value={targetId} 
                             onChange={(e) => setTargetId(e.target.value)}
-                            className="w-1/3 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-amber-500"
+                            aria-label={isEntitySubject ? 'Context' : 'Entity'}
+                            className={`${inputBaseClasses} w-full min-w-0 px-3 py-2 text-sm`}
                         >
                             <option value="">{isEntitySubject ? '-- Select Context (Optional) --' : '-- Select Entity --'}</option>
                             {renderTargetOptions()}
@@ -233,7 +237,8 @@ export const EntityHistoryManager: React.FC<EntityHistoryManagerProps> = ({ subj
                             value={summary} 
                             onChange={(e) => setSummary(e.target.value)}
                             placeholder="What happened?"
-                            className="flex-grow bg-slate-950 border border-slate-700 rounded px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-amber-500"
+                            aria-label="What happened?"
+                            className={`${inputBaseClasses} w-full min-w-0 px-3 py-2 text-sm`}
                             autoFocus
                         />
                     </div>
@@ -245,29 +250,39 @@ export const EntityHistoryManager: React.FC<EntityHistoryManagerProps> = ({ subj
             )}
 
             <div className="space-y-2">
+                {/* A shared fact can have an entry on each involved entity. Its provenance ID
+                    is unique within that source's history, not across this aggregated list. */}
                 {events.map(event => (
-                    <div key={event.id} className="group flex items-start gap-3 p-3 bg-slate-900/50 border border-slate-800 rounded-lg hover:border-slate-700 transition-colors">
+                    <div key={JSON.stringify([event.sourceEntityType, event.sourceEntityId, event.id])} className="group flex items-start gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 transition-colors hover:border-white/[0.12]">
                         <div className="mt-0.5 text-slate-500">
-                            <Icons.Link className="w-4 h-4" />
+                            <Icons.Link className="w-4 h-4" aria-hidden="true" />
                         </div>
-                        <div className="flex-grow text-sm">
-                            <div className="flex justify-between items-start">
-                                <span className="font-semibold text-amber-300">
+                        <div className="min-w-0 flex-grow text-sm">
+                            <div className="flex justify-between items-start gap-2">
+                                <span className="font-semibold text-amber-300 break-words">
                                     {isEntitySubject ? event.linkedEntityName : event.linkedEntityName}
                                 </span>
-                                <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    <button onClick={() => handleDelete(event.id, event.sourceEntityId, event.sourceEntityType)} className="text-slate-500 hover:text-red-400 transition-colors">
+                                {/* Always visible on touch; on a mouse screen it appears on hover
+                                    and whenever keyboard focus is inside the row. */}
+                                <div className="flex items-center gap-2 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+                                    <Button
+                                        variant="icon"
+                                        onClick={() => handleDelete(event.id, event.sourceEntityId, event.sourceEntityType)}
+                                        aria-label={`Delete event: ${event.summary}`}
+                                        title="Delete event"
+                                        className="-m-1.5 text-slate-500 hover:text-red-300"
+                                    >
                                         <Icons.Trash className="w-3.5 h-3.5" />
-                                    </button>
+                                    </Button>
                                 </div>
                             </div>
-                            <p className="text-slate-300 mt-0.5">{event.summary}</p>
-                            {event.date && <p className="text-xs text-slate-600 mt-1">{new Date(event.date).toLocaleDateString()}</p>}
+                            <p className="text-slate-300 mt-0.5 break-words">{event.summary}</p>
+                            {event.date && <p className="text-xs tabular-nums text-slate-500 mt-1">{new Date(event.date).toLocaleDateString()}</p>}
                         </div>
                     </div>
                 ))}
                 {events.length === 0 && (
-                    <div className="text-center py-4 text-slate-500 text-sm italic bg-slate-900/30 rounded-lg border border-dashed border-slate-800">
+                    <div className="text-center py-4 text-slate-400 text-sm italic rounded-xl border border-dashed border-white/[0.08]">
                         No linked events found.
                     </div>
                 )}

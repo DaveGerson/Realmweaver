@@ -67,7 +67,6 @@ function seedMystery(service: Store) {
         title: 'The Duke is the drowned god',
         content: 'He has been dead for nine years.',
         category: 'revelation',
-        isRevealed: false,
         isVital: true,
         cluesNeeded: 2,
     });
@@ -75,14 +74,12 @@ function seedMystery(service: Store) {
         title: 'The wet footprints',
         content: 'They lead away from the throne, never toward it.',
         category: 'clue',
-        isRevealed: false,
         revealsSecretId: revelationId,
     });
     const clueBId = service.createSecret({
         title: 'The sealed casket',
         content: 'It weighs nothing at all.',
         category: 'clue',
-        isRevealed: false,
         revealsSecretId: revelationId,
     });
     return { revelationId, clueAId, clueBId };
@@ -113,7 +110,6 @@ describe('Secret — the three optional mystery fields round-trip through the st
             title: 'An older save',
             content: 'Written before the mystery edges existed.',
             category: 'secret',
-            isRevealed: false,
         });
 
         const secret = secretById(service, id)!;
@@ -129,7 +125,6 @@ describe('Secret — the three optional mystery fields round-trip through the st
             title: 'A rumour with a home',
             content: 'They say the tide obeys him.',
             category: 'clue',
-            isRevealed: false,
         });
 
         service.updateSecret(loneId, { revealsSecretId: revelationId });
@@ -164,7 +159,6 @@ describe('_purgeEntityReferences — deleting a revelation clears every clue poi
             title: 'An unrelated rumour',
             content: 'Nothing to do with the Duke.',
             category: 'rumor',
-            isRevealed: false,
         });
 
         service.deleteSecret(unrelatedId);
@@ -268,7 +262,6 @@ describe('duplicateCampaign — the mystery edge is remapped into the copy', () 
             title: 'A clue with nowhere to go',
             content: 'Its revelation was deleted by hand in an exported file.',
             category: 'clue',
-            isRevealed: false,
             revealsSecretId: 'a-revelation-that-never-existed',
         });
         const sourceId = service.getState().campaigns[0].id;
@@ -308,7 +301,6 @@ function mysteryTemplate(): Record<string, unknown> {
                 title: 'The Duke is the drowned god',
                 content: 'He has been dead for nine years.',
                 category: 'revelation',
-                isRevealed: false,
                 isVital: true,
                 cluesNeeded: 4,
             },
@@ -317,7 +309,6 @@ function mysteryTemplate(): Record<string, unknown> {
                 title: 'The wet footprints',
                 content: 'They lead away from the throne.',
                 category: 'clue',
-                isRevealed: false,
                 revealsSecretId: 'tpl-revelation',
             },
             {
@@ -325,7 +316,6 @@ function mysteryTemplate(): Record<string, unknown> {
                 title: 'A clue from a half-edited export',
                 content: 'Its revelation is not in this file.',
                 category: 'clue',
-                isRevealed: false,
                 revealsSecretId: 'tpl-revelation-that-is-not-here',
             },
             {
@@ -333,7 +323,6 @@ function mysteryTemplate(): Record<string, unknown> {
                 title: 'A plain secret',
                 content: 'No edges at all.',
                 category: 'secret',
-                isRevealed: false,
             },
         ],
     };

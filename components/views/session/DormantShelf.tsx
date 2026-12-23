@@ -8,6 +8,9 @@ import { campaignService } from '@/services/campaignService';
 import { collectDormantCandidates, DORMANT_KIND_ORDER } from '@/utils/dormantMaterial';
 import type { DormantPiece, DormantKind } from '@/utils/dormantMaterial';
 import { generateCallbackComplication } from '@/services/aiService';
+import { useAiRequest } from '@/hooks/useAiRequest';
+import { CancelRequestButton } from '@/components/dialogs/CancelRequestButton';
+import { sceneLine, twistErrorMessage } from './GmIntrusionCard';
 import { buildCampaignContext } from '@/services/contextBuilder';
 
 /**
@@ -28,174 +31,194 @@ import { buildCampaignContext } from '@/services/contextBuilder';
  */
 
 const BUCKET_LABELS: Record<DormantKind, string> = {
-    npc: 'Offstage cast',
-    secret: 'Unrevealed secrets',
-    plot: 'Stalled threads',
-    scene: 'Unused scenes',
+  npc: 'Offstage cast',
+  secret: 'Leads not yet learned',
+  plot: 'Stalled threads',
+  scene: 'Unused scenes',
 };
 
+/** What the last finished run left. It is kept while another runs, so Cancel brings it back. */
 type SpendPhase =
     | { status: 'idle' }
-    | { status: 'loading'; pieceId: string }
     | { status: 'error'; message: string }
     | {
-          status: 'result';
-          complication: string;
-          /** Set only once `addAutoEvent` actually landed — a false return must not claim success. */
-          usedMessage: string | null;
-      };
+      status: 'result';
+      complication: string;
+      /** Set only once `addAutoEvent` actually landed — a false return must not claim success. */
+      usedMessage: string | null;
+    };
 
 export interface DormantShelfProps {
-    campaign: Campaign;
-    activeScene: Scene | null;
-    activeSceneNpcs: { id: string; name: string }[];
-    /** Everyone on stage right now (scene cast ∪ Stage cast) — forwarded verbatim to `collectDormantCandidates`. */
-    presentNpcIds?: string[];
-    /** Unstructured play's derived stage line, when the runner supplies one. */
-    stageSummary?: string;
-    isMockMode: boolean;
+  campaign: Campaign;
+  activeScene: Scene | null;
+  activeSceneNpcs: { id: string; name: string }[];
+  /** Everyone on stage right now (scene cast ∪ Stage cast) — forwarded verbatim to `collectDormantCandidates`. */
+  presentNpcIds?: string[];
+  /** Unstructured play's derived stage line, when the runner supplies one. */
+  stageSummary?: string;
+  isMockMode: boolean;
 }
 
 export const DormantShelf: React.FC<DormantShelfProps> = ({
-    campaign,
-    activeScene,
-    activeSceneNpcs,
-    presentNpcIds,
-    stageSummary,
-    isMockMode,
+  campaign,
+  activeScene,
+  activeSceneNpcs,
+  presentNpcIds,
+  stageSummary,
+  isMockMode,
 }) => {
-    const [expanded, setExpanded] = useState(false);
-    const [spend, setSpend] = useState<SpendPhase>({ status: 'idle' });
-    const inFlightRef = useRef(false);
+  const [expanded, setExpanded] = useState(false);
+  const [spend, setSpend] = useState<SpendPhase>({ status: 'idle' });
+  const [spendingId, setSpendingId] = useState<string | null>(null);
+  const request = useAiRequest<string>();
+  const { isLoading } = request;
+  const inFlightRef = useRef(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
 
-    const pools = useMemo(
-        () => collectDormantCandidates(campaign, activeScene?.id ?? null, presentNpcIds),
-        [campaign, activeScene?.id, presentNpcIds]
-    );
+  const pools = useMemo(
+    () => collectDormantCandidates(campaign, activeScene?.id ?? null, presentNpcIds),
+    [campaign, activeScene?.id, presentNpcIds],
+  );
 
-    const nonEmptyKinds = DORMANT_KIND_ORDER.filter((kind) => pools[kind].length > 0);
+  const nonEmptyKinds = DORMANT_KIND_ORDER.filter((kind) => pools[kind].length > 0);
 
-    const handleSpend = (piece: DormantPiece) => {
-        if (inFlightRef.current) return;
-        inFlightRef.current = true;
-        setSpend({ status: 'loading', pieceId: piece.id });
+  const handleSpend = async (piece: DormantPiece) => {
+    if (inFlightRef.current) return;
 
-        const sceneSummary = stageSummary?.trim()
-            ? stageSummary.trim()
-            : activeScene
-                ? `The current scene is "${activeScene.title}"${activeSceneNpcs.length ? `, with ${activeSceneNpcs.map(n => n.name).join(', ')} present` : ''}.`
-                : undefined;
+    const sceneSummary = sceneLine(stageSummary, activeScene, activeSceneNpcs);
 
-        const campaignContext = buildCampaignContext({
-            variant: 'coach',
-            campaign,
-            activeSceneId: campaign.activeSceneId,
-            activeSessionId: campaign.activeSessionId,
-        });
+    const campaignContext = buildCampaignContext({
+      variant: 'coach',
+      campaign,
+      activeSceneId: campaign.activeSceneId,
+      activeSessionId: campaign.activeSessionId,
+    });
 
-        generateCallbackComplication({ material: [piece], sceneSummary, campaignContext }, isMockMode)
-            .then((complication) => {
-                setSpend({ status: 'result', complication, usedMessage: null });
-            })
-            .catch((err) => {
-                setSpend({
-                    status: 'error',
-                    message: err instanceof Error ? err.message : 'Something went wrong generating that complication.',
-                });
-            })
-            .finally(() => {
-                inFlightRef.current = false;
-            });
-    };
+    inFlightRef.current = true;
+    setSpendingId(piece.id);
+    if (spend.status === 'error') setSpend({ status: 'idle' });
+    const outcome = await request.run(signal =>
+      generateCallbackComplication({ material: [piece], sceneSummary, campaignContext }, isMockMode, signal));
+    // Cancel already freed the latch, and a newer run may hold it by now.
+    if (outcome.status === 'cancelled') return;
+    inFlightRef.current = false;
+    if (outcome.status === 'success') {
+      setSpend({ status: 'result', complication: outcome.data, usedMessage: null });
+      return;
+    }
+    setSpend({
+      status: 'error',
+      message: twistErrorMessage(outcome.error, 'Something went wrong generating that complication.'),
+    });
+  };
 
-    const handleUseIt = () => {
-        if (spend.status !== 'result' || spend.usedMessage) return;
-        const logged = campaignService.addAutoEvent('coach-used', `Complication: ${spend.complication}`);
-        setSpend({ ...spend, usedMessage: logged ? 'Logged to the running log.' : null });
-    };
+  const handleCancel = () => {
+    request.cancel();
+    inFlightRef.current = false;
+  };
 
-    return (
-        <div className="border-t border-slate-800">
-            <button
-                type="button"
-                onClick={() => setExpanded((prev) => !prev)}
-                aria-expanded={expanded}
-                className="w-full flex items-center gap-2 px-3 py-2.5 text-xs font-bold text-slate-400 hover:text-slate-200 uppercase tracking-wider transition-colors"
-            >
-                <Icons.FolderOpen className="w-3.5 h-3.5" />
-                Browse dormant material
-                <Icons.ChevronDown className={twMerge('w-3 h-3 ml-auto transition-transform', expanded && 'rotate-180')} />
-            </button>
+  const handleUseIt = () => {
+    if (spend.status !== 'result' || spend.usedMessage) return;
+    const logged = campaignService.addAutoEvent('coach-used', `Complication: ${spend.complication}`);
+    setSpend({ ...spend, usedMessage: logged ? 'Logged to the running log.' : null });
+  };
 
-            {expanded && (
-                <div className="px-3 pb-3 space-y-3">
-                    {nonEmptyKinds.length === 0 && (
-                        <p role="status" className="text-xs text-slate-500 italic">
-                            Nothing dormant to browse yet — maybe it's time to write something new.
-                        </p>
-                    )}
+  return (
+    <div className="border-t border-white/[0.06]">
+      <button
+        ref={toggleRef}
+        type="button"
+        onClick={() => setExpanded((prev) => !prev)}
+        aria-expanded={expanded}
+        className="w-full min-h-11 flex items-center gap-2 px-3 py-2.5 text-left text-[11px] font-semibold text-slate-400 hover:text-slate-200 uppercase tracking-[0.18em] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400/70"
+      >
+        <Icons.FolderOpen className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
+        Browse dormant material
+        <Icons.ChevronDown className={twMerge('w-3.5 h-3.5 ml-auto flex-shrink-0 transition-transform', expanded && 'rotate-180')} aria-hidden="true" />
+      </button>
 
-                    {nonEmptyKinds.map((kind) => (
-                        <div key={kind}>
-                            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                                {BUCKET_LABELS[kind]}
-                            </p>
-                            <ul className="space-y-1">
-                                {pools[kind].map((piece) => (
-                                    <li
-                                        key={piece.id}
-                                        className="flex items-start justify-between gap-2 bg-slate-800/60 rounded-md px-2 py-1.5"
-                                    >
-                                        <div className="min-w-0">
-                                            <p className="text-xs text-slate-200 font-medium truncate">{piece.label}</p>
-                                            <p className="text-[11px] text-slate-500">{piece.reason}</p>
-                                        </div>
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            onClick={() => handleSpend(piece)}
-                                            disabled={spend.status === 'loading'}
-                                            className="flex-shrink-0"
-                                            aria-label={`Spend this: ${piece.label}`}
-                                        >
-                                            {spend.status === 'loading' && spend.pieceId === piece.id ? (
-                                                <Icons.Loader className="w-3.5 h-3.5 animate-spin" />
-                                            ) : (
-                                                'Spend this'
-                                            )}
-                                        </Button>
-                                    </li>
-                                ))}
-                            </ul>
-                        </div>
-                    ))}
+      {expanded && (
+        <div className="px-3 pb-3 space-y-3">
+          {nonEmptyKinds.length === 0 && (
+            <p role="status" className="text-xs text-slate-400 italic">
+              Nothing dormant to browse yet — maybe it's time to write something new.
+            </p>
+          )}
 
-                    {spend.status === 'error' && (
-                        <p role="alert" className="text-xs text-red-400 flex items-start gap-2">
-                            <Icons.AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-                            {spend.message}
-                        </p>
-                    )}
+          {nonEmptyKinds.map((kind) => (
+            <div key={kind}>
+              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-[0.14em] mb-1.5">
+                {BUCKET_LABELS[kind]}
+              </p>
+              <ul className="space-y-1">
+                {pools[kind].map((piece) => (
+                  // The piece gets the column's full width; Spend this sits under it.
+                  <li
+                    key={piece.id}
+                    className="flex flex-col items-start gap-0.5 rounded-lg border border-white/[0.06] bg-white/[0.025] px-2.5 py-2"
+                  >
+                    <p className="text-xs text-slate-100 font-medium leading-snug break-words">{piece.label}</p>
+                    <p className="text-[11px] leading-snug text-slate-400">{piece.reason}</p>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleSpend(piece)}
+                      disabled={isLoading}
+                      className="-ml-2 mt-0.5 h-8 text-xs text-slate-300 hover:text-amber-200"
+                      aria-label={`Spend this: ${piece.label}`}
+                    >
+                      {isLoading && spendingId === piece.id ? (
+                        <Icons.Loader className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <>
+                          <Icons.Zap className="w-3.5 h-3.5 mr-1 text-amber-300" aria-hidden="true" />
+                          Spend this
+                        </>
+                      )}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
 
-                    {spend.status === 'result' && (
-                        <div className="rounded-md border border-amber-700/40 bg-amber-900/10 p-3 space-y-2">
-                            <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1">
-                                <Icons.Zap className="w-3 h-3" />
-                                Complication
-                            </h4>
-                            <p className="text-sm text-slate-200 leading-relaxed">{spend.complication}</p>
-                            {/* Named per tool: Complicate This's own Use It can be on screen at the same time. */}
-                            <Button variant="secondary" size="sm" onClick={handleUseIt} aria-label="Use it — from the shelf">
-                                <Icons.Check className="w-3.5 h-3.5 mr-1.5" />
-                                Use It
-                            </Button>
-                            {spend.usedMessage && (
-                                <p className="text-[11px] text-emerald-400">{spend.usedMessage}</p>
-                            )}
-                        </div>
-                    )}
-                </div>
-            )}
+          {!isLoading && spend.status === 'error' && (
+            <p role="alert" className="text-xs text-red-300 flex items-start gap-2">
+              <Icons.AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" aria-hidden="true" />
+              {spend.message}
+            </p>
+          )}
+
+          {!isLoading && spend.status === 'result' && (
+            <div className="surface-page rounded-xl p-3.5 space-y-2.5">
+              <h4 className="text-[11px] font-semibold text-amber-300/90 uppercase tracking-[0.16em] flex items-center gap-1.5">
+                <Icons.Zap className="w-3.5 h-3.5" aria-hidden="true" />
+                Complication
+              </h4>
+              <p className="font-serif text-[15px] text-slate-100 leading-relaxed">{spend.complication}</p>
+              {/* Named per tool: Complicate This's own Use It can be on screen at the same time. */}
+              <Button variant="secondary" size="sm" onClick={handleUseIt} aria-label="Use it — from the shelf" className="h-9">
+                <Icons.Check className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                Use It
+              </Button>
+              {spend.usedMessage && (
+                <p className="text-[11px] text-green-300">{spend.usedMessage}</p>
+              )}
+            </div>
+          )}
         </div>
-    );
+      )}
+
+      {/* Outside the disclosure, so Cancel stays when it is closed or the piece leaves the list. */}
+      {isLoading && (
+        <div role="status" aria-label="Dormant material" className="sticky bottom-2 mx-3 mb-3 flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-slate-900 px-2.5 py-1.5">
+          <span className="text-xs text-slate-400 flex items-center gap-2">
+            <Icons.Loader className="w-3.5 h-3.5 flex-shrink-0 animate-spin" aria-hidden="true" />
+            Bringing it back into play...
+          </span>
+          <CancelRequestButton onCancel={handleCancel} focusAfter={toggleRef} />
+        </div>
+      )}
+    </div>
+  );
 };

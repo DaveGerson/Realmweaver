@@ -69,7 +69,7 @@ export const ItemGenerator: React.FC<ItemGeneratorProps> = ({
         setItemType('');
       }}
       renderExtraFields={(isLoading) => (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <GeneratorSelectField
             label="Rarity"
             value={rarity}
@@ -98,9 +98,11 @@ export const ItemGenerator: React.FC<ItemGeneratorProps> = ({
       renderChatPreview={(data, onUpdate) => (
         <ItemEditor
           item={{ ...data, id: 'preview' }}
+          isPreview
           onUpdate={(_, updates) => onUpdate(updates)}
           onDelete={() => {}}
           isMockMode={isMockMode}
+          campaignContext={campaignContext}
         />
       )}
     />

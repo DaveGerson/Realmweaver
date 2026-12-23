@@ -35,7 +35,8 @@
 
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, fireEvent, waitFor, screen } from '@testing-library/react';
+import { restoreViewport, setLayoutViewport } from './helpers/layoutViewport';
+import { act, render, cleanup, fireEvent, waitFor, screen } from '@testing-library/react';
 import type { Campaign, Location } from '../types/index';
 
 const generateLocationAspects = vi.fn<(...args: unknown[]) => Promise<string[]>>();
@@ -62,6 +63,7 @@ const { ConfirmDialogProvider } = await import('../hooks/useConfirmDialog');
 afterEach(() => {
   generateLocationAspects.mockReset();
   cleanup();
+  restoreViewport();
 });
 
 const baseLocation = (overrides: Partial<Location> = {}): Location => ({
@@ -173,18 +175,33 @@ describe('LocationEditor — the Aspects list', () => {
 // ---------------------------------------------------------------------------
 
 describe('LocationEditor — Suggest aspects (zero-typed-prompt AI)', () => {
-  it('calls the facade with only name/description — no typed prompt reaches it', async () => {
-    generateLocationAspects.mockResolvedValue(['A brand new aspect.']);
-    renderEditor(baseLocation({ aspects: [] }));
-
+  it('keeps an aspect typed while the GM waits for a suggestion', async () => {
+    let finish!: (answer: string[]) => void;
+    generateLocationAspects.mockReturnValue(new Promise<string[]>(resolve => { finish = resolve; }));
+    const { onUpdate } = renderEditor(baseLocation({ aspects: [] }));
     fireEvent.click(suggestButton());
+    const input = screen.getByLabelText('New aspect');
+    fireEvent.change(input, { target: { value: 'Damp chalk.' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(suggestButton().disabled).toBe(true);
+    await act(async () => finish(['A cracked bell.', 'Damp chalk.']));
 
-    await waitFor(() => expect(generateLocationAspects).toHaveBeenCalledTimes(1));
-    expect(generateLocationAspects).toHaveBeenCalledWith(
-      { name: 'The Sunken Ward', description: 'A flooded district.' },
-      false,
-      undefined,
-    );
+    expect(onUpdate).toHaveBeenLastCalledWith('loc-1', { aspects: ['Damp chalk.', 'A cracked bell.'] });
+    expect(await screen.findByText('Damp chalk.')).toBeTruthy();
+    expect(screen.getByText('A cracked bell.')).toBeTruthy();
+  });
+
+  it('ignores the answer after the GM cancels a suggestion', async () => {
+    let finish!: (answer: string[]) => void;
+    generateLocationAspects.mockReturnValue(new Promise<string[]>(resolve => { finish = resolve; }));
+    const { onUpdate } = renderEditor(baseLocation({ aspects: [] }));
+    fireEvent.click(suggestButton());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => finish(['A late suggestion.']));
+
+    expect(suggestButton().disabled).toBe(false);
+    expect(screen.queryByText('A late suggestion.')).toBeNull();
+    expect(onUpdate).not.toHaveBeenCalled();
   });
 
   it('merges the suggestion into the existing list, deduplicated, and commits it', async () => {

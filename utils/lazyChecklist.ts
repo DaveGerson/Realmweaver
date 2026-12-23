@@ -114,8 +114,8 @@ export function deriveLazyChecklistRows(input: DeriveLazyChecklistInput): Checkl
       label: 'Secrets and clues',
       detail:
         unrevealedSecretsCount > 0
-          ? `${pluralize(unrevealedSecretsCount, 'secret')} unrevealed, ready to drop in.`
-          : 'Nothing unrevealed to glance at yet.',
+          ? `${pluralize(unrevealedSecretsCount, 'lead')} ready to drop in.`
+          : 'No leads for tonight yet.',
       ...(lazyStepsAvailable ? { stepId: 'secretsCheck' as const } : {}),
     },
     {

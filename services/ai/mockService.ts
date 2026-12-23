@@ -1,12 +1,24 @@
 
-import type { NPC, Location, Faction, RollableTable, Item, Scene, SceneType, AdventureForBatchAdd, Article, PointOfInterest, PlayerCharacter, RealmChatResponse, ChatMessage, DraftEntity, Campaign } from '../../types/index';
+import type { NPC, Location, Faction, RollableTable, Item, Scene, SceneType, AdventureForBatchAdd, Article, PointOfInterest, PlayerCharacter, RealmChatResponse, ChatMessage, DraftEntity, Campaign, Note, SessionLog, StatBlock5e, TacticsBrief } from '../../types/index';
 import type { ModelTier, LegacyRealmChatTier } from './modelConfig';
 import { abortableDelay } from '@/utils/abort';
 import type { BatchAddData } from '../../types/index';
 import type { WorldEvent } from './worldSimulation';
 import type { CallbackComplicationRequest, ColdOpenRequest, ExtraNpc, SceneMenuDraft, StrongStartRequest } from './dmCoach';
 import { hasColdOpenMaterial } from './dmCoach';
-import type { SecretDraft } from './realmWeaver';
+import type { SecretDraft, FillItemMechanicsInput, FillItemMechanicsResult } from './realmWeaver';
+import type { StatBlockSubject } from './statBlocks';
+import { readItemMechanics } from '../../utils/mechanicsReaders';
+import { throwIfAborted } from '@/utils/abort';
+import {
+  buildLocalCampaignNotesAsk,
+  buildLocalCampaignNotesDigest,
+  resolveNotesCopilotOptions,
+  type CampaignNotesAskResult,
+  type CampaignNotesDigestResult,
+  type CampaignNotesDigestScope,
+  type NotesCopilotOptions,
+} from './notesCopilot';
 import type { AudioTranscriptionConfig, AudioTranscriptionSession } from './audioTranscription';
 
 // --- Mock Data ---
@@ -206,7 +218,7 @@ export const generateItem = async (prompt: string, campaignContext?: string, sig
   return Promise.resolve(mockItemData);
 };
 
-export const generateScene = async (prompt: string, campaignContext?: string, signal?: AbortSignal): Promise<Omit<Scene, 'id' | 'locationId' | 'npcIds'>> => {
+export const generateScene = async (prompt: string, campaignContext?: string, signal?: AbortSignal): Promise<Omit<Scene, 'id'>> => {
   console.log(`[MOCK MODE] Called generateScene with prompt: "${prompt}"`);
   logContext(campaignContext);
   await abortableDelay(MOCK_DELAY, signal);
@@ -227,17 +239,17 @@ export const generateArticle = async (prompt: string, campaignContext?: string, 
   return Promise.resolve(mockArticleData);
 };
 
-export const generateNarration = async (prompt: string, campaignContext?: string, useLiteModel: boolean = false, isMockMode: boolean = true): Promise<string> => {
+export const generateNarration = async (prompt: string, campaignContext?: string, useLiteModel: boolean = false, isMockMode: boolean = true, signal?: AbortSignal): Promise<string> => {
     console.log(`[MOCK MODE] Called generateNarration with prompt: "${prompt}"`);
     logContext(campaignContext);
-    await new Promise(resolve => setTimeout(resolve, MOCK_DELAY));
+    await abortableDelay(MOCK_DELAY, signal);
     return Promise.resolve(`This is a mock narration for: "${prompt}". The forest is indeed very spooky, with gnarled trees that look like grasping claws and a chilling wind that whispers through the branches.`);
 }
 
-export const generateImprovisation = async (prompt: string, campaignContext?: string, useLiteModel: boolean = false, isMockMode: boolean = true): Promise<string> => {
+export const generateImprovisation = async (prompt: string, campaignContext?: string, useLiteModel: boolean = false, isMockMode: boolean = true, signal?: AbortSignal): Promise<string> => {
     console.log(`[MOCK MODE] Called generateImprovisation with prompt: "${prompt}"`);
     logContext(campaignContext);
-    await new Promise(resolve => setTimeout(resolve, MOCK_DELAY));
+    await abortableDelay(MOCK_DELAY, signal);
     return Promise.resolve(`This is a mock improvisation for: "${prompt}". The captain is shocked. The other guards draw their swords. A crowd begins to form, some gasping, others looking for an opportunity.`);
 }
 
@@ -268,17 +280,17 @@ export const generateColdOpen = async (request: ColdOpenRequest, signal?: AbortS
     return `Previously on ${campaign.title}: the party's choices from last session are still echoing, and the table is about to find out what they cost.`;
 };
 
-export const generateRollableTable = async (prompt: string, campaignContext?: string, useLiteModel: boolean = false, isMockMode: boolean = true): Promise<RollableTable> => {
+export const generateRollableTable = async (prompt: string, campaignContext?: string, useLiteModel: boolean = false, isMockMode: boolean = true, signal?: AbortSignal): Promise<RollableTable> => {
   console.log(`[MOCK MODE] Called generateRollableTable with prompt: "${prompt}"`);
   logContext(campaignContext);
-  await new Promise(resolve => setTimeout(resolve, MOCK_DELAY));
+  await abortableDelay(MOCK_DELAY, signal);
   return Promise.resolve(mockRollableTableData);
 };
 
-export const generateCampaignFill = async (prompt: string, options: { npcs: boolean, locations: boolean, factions: boolean, adventures: boolean, items: boolean }, isMockMode: boolean = false, campaignContext?: string): Promise<BatchAddData> => {
+export const generateCampaignFill = async (prompt: string, options: { npcs: boolean, locations: boolean, factions: boolean, adventures: boolean, items: boolean }, isMockMode: boolean = false, campaignContext?: string, signal?: AbortSignal): Promise<BatchAddData> => {
     console.log(`[MOCK MODE] Called generateCampaignFill with prompt: "${prompt}" and options:`, options);
     logContext(campaignContext);
-    await new Promise(resolve => setTimeout(resolve, MOCK_DELAY * 2));
+    await abortableDelay(MOCK_DELAY * 2, signal);
     
     const data = JSON.parse(JSON.stringify(mockComplexCampaignFillData));
     
@@ -293,17 +305,17 @@ export const generateCampaignFill = async (prompt: string, options: { npcs: bool
     return Promise.resolve(result);
 };
 
-export const generateEnhancedText = async (prompt: string, campaignContext?: string): Promise<string> => {
+export const generateEnhancedText = async (prompt: string, campaignContext?: string, signal?: AbortSignal): Promise<string> => {
     console.log(`[MOCK MODE] Called generateEnhancedText with prompt: "${prompt}"`);
     logContext(campaignContext);
-    await new Promise(resolve => setTimeout(resolve, MOCK_DELAY));
+    await abortableDelay(MOCK_DELAY, signal);
     return Promise.resolve(`This is mocked enhanced text based on the prompt: "${prompt}". It is creative and evocative.`);
 };
 
-export const generatePoiFromLoot = async (prompt: string, campaignContext?: string, isMockMode: boolean = false): Promise<Omit<PointOfInterest, 'id'>> => {
+export const generatePoiFromLoot = async (prompt: string, campaignContext?: string, isMockMode: boolean = false, signal?: AbortSignal): Promise<Omit<PointOfInterest, 'id'>> => {
     console.log(`[MOCK MODE] Called generatePoiFromLoot with prompt: "${prompt}"`);
     logContext(campaignContext);
-    await new Promise(resolve => setTimeout(resolve, MOCK_DELAY));
+    await abortableDelay(MOCK_DELAY, signal);
     return Promise.resolve({
         name: `POI for "${prompt.substring(0, 20)}..."`,
         passivePerceptionDC: 14,
@@ -315,10 +327,10 @@ export const generatePoiFromLoot = async (prompt: string, campaignContext?: stri
     });
 };
 
-export const parseCharacterSheetPdf = async (pdfBase64: string, campaignContext?: string, isMockMode?: boolean): Promise<Omit<PlayerCharacter, 'id'>> => {
+export const parseCharacterSheetPdf = async (pdfBase64: string, campaignContext?: string, isMockMode?: boolean, signal?: AbortSignal): Promise<Omit<PlayerCharacter, 'id'>> => {
     console.log(`[MOCK MODE] Called parseCharacterSheetPdf`);
     logContext(campaignContext);
-    await new Promise(resolve => setTimeout(resolve, MOCK_DELAY * 2));
+    await abortableDelay(MOCK_DELAY * 2, signal);
     return Promise.resolve({
         playerName: "Djinsidevoice",
         characterSocial: {
@@ -372,10 +384,10 @@ export const parseCharacterSheetPdf = async (pdfBase64: string, campaignContext?
     });
 };
 
-export const generateChatResponse = async (history: { role: 'user' | 'model', text: string }[], campaignContext?: string, isMockMode?: boolean): Promise<string> => {
+export const generateChatResponse = async (history: { role: 'user' | 'model', text: string }[], campaignContext?: string, isMockMode?: boolean, signal?: AbortSignal): Promise<string> => {
     console.log(`[MOCK MODE] Called generateChatResponse with history:`, history);
     logContext(campaignContext);
-    await new Promise(resolve => setTimeout(resolve, MOCK_DELAY));
+    await abortableDelay(MOCK_DELAY, signal);
     const lastUserMessage = history.filter(h => h.role === 'user').pop();
     return Promise.resolve(`This is a mocked response to your message: "${lastUserMessage?.text || '...'}"`);
 };
@@ -457,11 +469,12 @@ export const chatWithRealmWeaver = async (
 export const generateSessionRecap = async (
     sessionNotes: string,
     plotSummaries: string,
-    campaignContext?: string
+    campaignContext?: string,
+    signal?: AbortSignal
 ): Promise<{ recap: string; looseEnds: string[]; playerFacingRecap: string }> => {
     console.log(`[MOCK MODE] Called generateSessionRecap with notes length: ${sessionNotes.length}`);
     logContext(campaignContext);
-    await new Promise(resolve => setTimeout(resolve, MOCK_DELAY * 2));
+    await abortableDelay(MOCK_DELAY * 2, signal);
     return Promise.resolve({
         recap: "The session began with the party arriving at the ancient ruins of Thornkeep, where they discovered the entrance had been recently disturbed. After navigating a trapped corridor, they encountered a band of cultists performing a dark ritual.\n\nA fierce battle ensued in the ritual chamber. The party's fighter held the line while the rogue flanked from the shadows. The cultist leader escaped through a hidden passage, but not before the wizard disrupted the ritual, preventing the summoning of a shadow demon.\n\nWith the immediate threat neutralized, the party explored the deeper chambers and found evidence linking the cultists to the missing merchant guild members. A coded journal recovered from the scene hints at a larger conspiracy involving the city's nobility.",
         looseEnds: [
@@ -478,20 +491,21 @@ export const generateNpcRoleplay = async (
     npcContext: string,
     conversationHistory: Array<{ role: string; text: string }>,
     userMessage: string,
-    campaignContext?: string
+    campaignContext?: string,
+    signal?: AbortSignal
 ): Promise<{ dialogue: string; moodCue: string }> => {
     console.log(`[MOCK MODE] Called generateNpcRoleplay. Message: "${userMessage}"`);
     logContext(campaignContext);
-    await new Promise(resolve => setTimeout(resolve, MOCK_DELAY));
+    await abortableDelay(MOCK_DELAY, signal);
     return Promise.resolve({
         dialogue: "Well, well... another adventurer seeking favors. Tell me, what makes you think I should help you? I've heard many promises from your kind — most of them hollow.",
         moodCue: "crosses arms, raises an eyebrow skeptically",
     });
 };
 
-export const analyzeSessionNotes = async (notes: string, knownEntityNames: string[], campaignContext?: string, isMockMode?: boolean): Promise<{entries: {content: string, relatedEntityNames: string[]}[]}> => {
+export const analyzeSessionNotes = async (notes: string, knownEntityNames: string[], campaignContext?: string, isMockMode?: boolean, signal?: AbortSignal): Promise<{entries: {content: string, relatedEntityNames: string[]}[]}> => {
     console.log(`[MOCK MODE] Called analyzeSessionNotes with notes length: ${notes.length}`);
-    await new Promise(resolve => setTimeout(resolve, MOCK_DELAY));
+    await abortableDelay(MOCK_DELAY, signal);
     return Promise.resolve({
         entries: [
             { content: "The party entered the dungeon and fought three goblins.", relatedEntityNames: [] },
@@ -501,10 +515,10 @@ export const analyzeSessionNotes = async (notes: string, knownEntityNames: strin
     });
 }
 
-export const generateStarterNpcs = async (worldDescription: string, campaignContext?: string): Promise<Array<Omit<NPC, 'id' | 'factionId'>>> => {
+export const generateStarterNpcs = async (worldDescription: string, campaignContext?: string, signal?: AbortSignal): Promise<Array<Omit<NPC, 'id' | 'factionId'>>> => {
     console.log(`[MOCK MODE] Called generateStarterNpcs with worldDescription length: ${worldDescription.length}`);
     logContext(campaignContext);
-    await new Promise(resolve => setTimeout(resolve, MOCK_DELAY));
+    await abortableDelay(MOCK_DELAY, signal);
     return Promise.resolve([
         {
             name: "Aldric the Innkeeper",
@@ -548,10 +562,10 @@ export const generateStarterNpcs = async (worldDescription: string, campaignCont
     ]);
 };
 
-export const generateStarterLocations = async (worldDescription: string, npcs: Array<Omit<NPC, 'id' | 'factionId'>>, campaignContext?: string): Promise<Array<Omit<Location, 'id' | 'parentLocationId' | 'subLocationIds'>>> => {
+export const generateStarterLocations = async (worldDescription: string, npcs: Array<Omit<NPC, 'id' | 'factionId'>>, campaignContext?: string, signal?: AbortSignal): Promise<Array<Omit<Location, 'id' | 'parentLocationId' | 'subLocationIds'>>> => {
     console.log(`[MOCK MODE] Called generateStarterLocations with worldDescription length: ${worldDescription.length}`);
     logContext(campaignContext);
-    await new Promise(resolve => setTimeout(resolve, MOCK_DELAY));
+    await abortableDelay(MOCK_DELAY, signal);
     return Promise.resolve([
         {
             name: "The Ashwood Inn",
@@ -592,10 +606,10 @@ export const generateStarterLocations = async (worldDescription: string, npcs: A
     ]);
 };
 
-export const generateStarterAdventure = async (worldDescription: string, npcs: Array<Omit<NPC, 'id' | 'factionId'>>, locations: Array<Omit<Location, 'id' | 'parentLocationId' | 'subLocationIds'>>, campaignContext?: string): Promise<{ title: string; hook: string; theme: string; level: number; scenes: Array<{ title: string; type: string; readAloudText: string; gmNotes: string; rewards: string; npcIds: string[]; locationId?: string; status: string; skillChecks: [] }> }> => {
+export const generateStarterAdventure = async (worldDescription: string, npcs: Array<Omit<NPC, 'id' | 'factionId'>>, locations: Array<Omit<Location, 'id' | 'parentLocationId' | 'subLocationIds'>>, campaignContext?: string, signal?: AbortSignal): Promise<{ title: string; hook: string; theme: string; level: number; scenes: Array<{ title: string; type: string; readAloudText: string; gmNotes: string; rewards: string; npcIds: string[]; locationId?: string; status: string; skillChecks: [] }> }> => {
     console.log(`[MOCK MODE] Called generateStarterAdventure`);
     logContext(campaignContext);
-    await new Promise(resolve => setTimeout(resolve, MOCK_DELAY * 2));
+    await abortableDelay(MOCK_DELAY * 2, signal);
     const npcName0 = npcs[0]?.name || 'The Innkeeper';
     const npcName2 = npcs[2]?.name || 'The Stranger';
     const locName0 = locations[0]?.name || 'The Inn';
@@ -645,11 +659,12 @@ export const generateStarterAdventure = async (worldDescription: string, npcs: A
 
 export const analyzeWritingStyle = async (
     samples: string[],
-    campaignContext?: string
+    campaignContext?: string,
+    signal?: AbortSignal
 ): Promise<string> => {
     console.log(`[MOCK MODE] Called analyzeWritingStyle with ${samples.length} samples.`);
     logContext(campaignContext);
-    await new Promise(resolve => setTimeout(resolve, MOCK_DELAY * 2));
+    await abortableDelay(MOCK_DELAY * 2, signal);
     return Promise.resolve(
         'Terse, atmospheric prose with a preference for concrete sensory detail over abstraction. ' +
         'Sentences run short and punchy in moments of tension, then expand into longer, image-laden ' +
@@ -664,11 +679,12 @@ export const analyzeWritingStyle = async (
 export const generateWorldEvents = async (
     campaign: Campaign,
     daysPassed: number,
-    campaignContext?: string
+    campaignContext?: string,
+    signal?: AbortSignal
 ): Promise<WorldEvent[]> => {
     console.log(`[MOCK MODE] Called generateWorldEvents. Days: ${daysPassed}, Campaign: "${campaign.title}"`);
     logContext(campaignContext);
-    await new Promise(resolve => setTimeout(resolve, MOCK_DELAY * 2));
+    await abortableDelay(MOCK_DELAY * 2, signal);
 
     // Use actual campaign entity IDs if available, otherwise fall back to placeholders
     const firstFaction = campaign.factions[0];
@@ -974,4 +990,177 @@ export const generateStrongStart = async (request: StrongStartRequest, signal?: 
         return `The scene opens already in motion, built around ${dormantPiece.label}: ${dormantPiece.reason.toLowerCase()} — and tonight it finally matters again.`;
     }
     return `Drop the party straight into motion: doors already breaking, voices already raised, no time to catch their breath before the first decision is theirs to make.`;
+};
+
+const MOCK_RECHARGE_KEYWORDS: readonly [string, string][] = [
+    ['dawn', 'dawn'],
+    ['dusk', 'dusk'],
+    ['midnight', 'midnight'],
+    ['short rest', 'short_rest'],
+    ['long rest', 'long_rest'],
+    ['daily', 'day'],
+    ['per day', 'day'],
+];
+
+function parseMockRecharge(text: string): { chargesMax?: number; recharge?: string; rechargeAmount?: string } {
+    const chargesMatch = text.match(/(\d+)\s+charges?\b/i);
+    const chargesMax = chargesMatch ? Number(chargesMatch[1]) : undefined;
+    const regainsMatch = text.match(/regains?\s+([0-9]+d[0-9]+(?:\s*[+-]\s*\d+)?|\d+|all)\b/i);
+    const rechargeAmount = regainsMatch ? regainsMatch[1].replace(/\s+/g, '') : undefined;
+    const lower = text.toLowerCase();
+    const recharge = MOCK_RECHARGE_KEYWORDS.find(([kw]) => lower.includes(kw))?.[1];
+    return { chargesMax, recharge, rechargeAmount };
+}
+
+function parseMockSetsAbility(text: string): Record<string, number> | undefined {
+    const abilityMap: Record<string, string> = {
+        strength: 'str', str: 'str',
+        dexterity: 'dex', dex: 'dex',
+        constitution: 'con', con: 'con',
+        intelligence: 'int', int: 'int',
+        wisdom: 'wis', wis: 'wis',
+        charisma: 'cha', cha: 'cha',
+    };
+    const out: Record<string, number> = {};
+    const regex = /\b(strength|dexterity|constitution|intelligence|wisdom|charisma|str|dex|con|int|wis|cha)\s+(?:score\s+)?(?:is|becomes|equals|to)\s+(\d+)/gi;
+    for (const match of text.matchAll(regex)) {
+        const key = abilityMap[match[1].toLowerCase()];
+        const val = Number(match[2]);
+        if (key && val > 0) out[key] = val;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function parseMockSpells(text: string): string[] | undefined {
+    const quoted = [...text.matchAll(/['"]([^'"]+)['"]\s+spell\b/gi)].map(m => m[1].trim());
+    const castMatches = [...text.matchAll(/\bcasts?\s+(?:the\s+)?([A-Z][a-z]+(?:\s+(?:of|the|and|[A-Z][a-z]+))*)/g)]
+        .map(m => m[1].replace(/\s+spell$/i, '').trim());
+    const combined = [...new Set([...quoted, ...castMatches])].filter(Boolean);
+    return combined.length > 0 ? combined : undefined;
+}
+
+const MOCK_NUMBER_PATTERNS: ReadonlyArray<[string, RegExp]> = [
+    ['acBonus', /\+(\d+)\s+bonus\s+to\s+AC\b/i],
+    ['attackBonus', /\+(\d+)\s+bonus\s+to\s+(?:weapon\s+)?attack\b/i],
+    ['damageBonus', /\+(\d+)\s+bonus\s+to\s+damage\b/i],
+    ['saveBonus', /\+(\d+)\s+bonus\s+to\s+saving\s+throws?\b/i],
+    ['spellDc', /\b(?:spell\s+save\s+)?DC\s+(\d+)\b/i],
+    ['spellAttack', /\+(\d+)\s+(?:bonus\s+to\s+)?spell\s+attack\b/i],
+];
+
+function extractMockItemMechanics(text: string) {
+    const numbers: Record<string, number | undefined> = {};
+    for (const [key, pattern] of MOCK_NUMBER_PATTERNS) {
+        const match = text.match(pattern);
+        if (match) numbers[key] = Number(match[1]);
+    }
+    const diceMatch = text.match(/\b(\d+d\d+)\s+([a-z]+)\s+damage\b/i);
+    const { chargesMax, recharge, rechargeAmount } = parseMockRecharge(text);
+    const grantedSpells = parseMockSpells(text);
+    const hasAction = Boolean(grantedSpells || chargesMax);
+    return readItemMechanics({
+        format: 'rw.item-5e/1',
+        ...numbers,
+        damageDice: diceMatch?.[1],
+        damageType: diceMatch?.[2].toLowerCase(),
+        setsAbility: parseMockSetsAbility(text),
+        chargesMax,
+        recharge,
+        rechargeAmount,
+        grantedSpells,
+        actionType: hasAction ? 'action' : undefined,
+        summary: text.split(/[.!?]/)[0]?.trim() || undefined,
+    });
+}
+
+export const fillItemMechanicsFromRulesText = async (
+    item: FillItemMechanicsInput,
+    campaignContext?: string,
+    signal?: AbortSignal,
+): Promise<FillItemMechanicsResult> => {
+    console.log(`[MOCK MODE] Called fillItemMechanicsFromRulesText for: "${item.name ?? 'item'}"`);
+    logContext(campaignContext);
+    await abortableDelay(MOCK_DELAY, signal);
+    const text = item.properties || '';
+    const byMatch = text.match(/attunement\s+(by\s+[^.,;\n]+)/i);
+    const mechanics = extractMockItemMechanics(text);
+    const result: FillItemMechanicsResult = {};
+    if (/attunement/i.test(text)) result.attunement = true;
+    if (byMatch) result.attunementBy = byMatch[1].trim();
+    if (mechanics) result.mechanics = mechanics;
+    return result;
+};
+
+/** Mock counterpart of `notesCopilot.summarizeCampaignNotesAndLogs` using the deterministic local digest. */
+export const summarizeCampaignNotesAndLogs = async (
+  notes: Note[],
+  sessionLogs: SessionLog[],
+  scope: CampaignNotesDigestScope = 'recent',
+  signalOrOptions?: AbortSignal | NotesCopilotOptions,
+  maybeOptions?: NotesCopilotOptions,
+): Promise<CampaignNotesDigestResult> => {
+  const { signal } = resolveNotesCopilotOptions(signalOrOptions, maybeOptions);
+  throwIfAborted(signal);
+  return buildLocalCampaignNotesDigest(notes, sessionLogs, scope);
+};
+
+/** Mock counterpart of `notesCopilot.askCampaignNotesAndLogs` using deterministic local citation search. */
+export const askCampaignNotesAndLogs = async (
+  question: string,
+  notes: Note[],
+  sessionLogs: SessionLog[],
+  signalOrOptions?: AbortSignal | NotesCopilotOptions,
+  maybeOptions?: NotesCopilotOptions,
+): Promise<CampaignNotesAskResult> => {
+  if (!question.trim()) {
+    throw new Error('Enter a question about your campaign notes or session logs.');
+  }
+  const { signal } = resolveNotesCopilotOptions(signalOrOptions, maybeOptions);
+  throwIfAborted(signal);
+  return buildLocalCampaignNotesAsk(question, notes, sessionLogs);
+};
+
+export const generateNpcStatBlock = async (
+    subject: StatBlockSubject,
+    campaignContext?: string,
+    signal?: AbortSignal,
+): Promise<StatBlock5e> => {
+    console.log(`[MOCK MODE] Called generateNpcStatBlock for: "${subject.name}"`);
+    logContext(campaignContext);
+    await abortableDelay(MOCK_DELAY, signal);
+    return {
+        format: 'rw.stat-block-5e/1',
+        name: subject.name,
+        size: 'medium',
+        creatureType: 'Humanoid',
+        cr: '3',
+        xp: 700,
+        proficiencyBonus: 2,
+        ac: { value: 15 },
+        hp: { average: 58, formula: '9d8 + 18' },
+        speed: { walk: 30 },
+        abilities: { str: 16, dex: 12, con: 14, int: 10, wis: 12, cha: 11 },
+        actions: [{ name: 'Longsword', text: 'Melee Attack Roll: +5, reach 5 ft. Hit: 8 (1d10 + 3) Slashing damage.' }],
+        source: { kind: 'ai_built' },
+    };
+};
+
+export const generateNpcTactics = async (
+    subject: StatBlockSubject,
+    block: StatBlock5e,
+    campaignContext?: string,
+    signal?: AbortSignal,
+): Promise<TacticsBrief> => {
+    console.log(`[MOCK MODE] Called generateNpcTactics for: "${subject.name}"`);
+    logContext(campaignContext);
+    await abortableDelay(MOCK_DELAY, signal);
+    const move = block.actions?.[0]?.name ?? 'its best attack';
+    return {
+        wants: 'To hold the doorway until help comes.',
+        opening: `Steps into the gap and uses ${move}.`,
+        targets: 'Whoever tries to get past.',
+        signature: `${move} on anyone who turns their back.`,
+        breaksWhen: 'The door behind it falls.',
+        writtenBy: 'ai',
+    };
 };

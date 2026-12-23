@@ -7,10 +7,11 @@ import { twMerge } from 'tailwind-merge';
 import { campaignService } from '@/services/campaignService';
 import { EntityLink } from '@/components/common/EntityLink';
 import { LinkedText } from '@/components/common/LinkedText';
-import { textareaBaseClasses } from '@/components/common/Textarea';
+import { inputBaseClasses, textareaBaseClasses } from '@/components/common/Textarea';
 import { rollDice } from '@/utils/diceUtils';
 import type { QuickCardEntityType } from '@/components/common/EntityQuickCard';
 import { StagePanel } from './StagePanel';
+import { newId } from '@/utils/newId';
 
 // ─── The quote ledger (Wave 2 / P3) ──────────────────────────────────────────
 //
@@ -117,7 +118,7 @@ export const logNpcQuote = (
     }
 
     const entry: HistoryEntry = {
-        id: crypto.randomUUID(),
+        id: newId(),
         summary: formatQuoteLedgerSummary(trimmed),
         referenceType,
         ...(sessionId ? { referenceId: sessionId } : {}),
@@ -127,29 +128,46 @@ export const logNpcQuote = (
     return true;
 };
 
+// ─── Look ─────────────────────────────────────────────────────────────────────
+// Tonight's Table's panel family: one quiet panel per section, rows inside it,
+// never a box in a box in a box. Entity names in Literata in their accent's 200
+// tint; read-aloud prose on the page (`surface-page`).
+
+/** A section of the centre column. */
+const PANEL = 'rounded-xl border border-white/[0.07] bg-slate-800/45 p-4 @min-[60rem]/runner:p-5 shadow-card backdrop-blur-sm';
+/** A section's heading: small letter-spaced caps with a quiet icon. */
+const PANEL_HEADING = 'flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400';
+/** A row inside a panel (an NPC on stage, a skill check). */
+const ROW = 'rounded-xl border border-white/[0.07] bg-white/[0.025]';
+
 /** Copy-to-clipboard button with 2-second visual feedback. */
 const CopyButton: React.FC<{ text: string; className?: string }> = ({ text, className }) => {
     const [copied, setCopied] = useState(false);
     const handleCopy = () => {
+        // In a non-secure context (plain http on the home network) `navigator.clipboard` is
+        // undefined, so `.writeText` would throw: guard first, and ignore a refused write.
+        if (!navigator.clipboard?.writeText) return;
         navigator.clipboard.writeText(text).then(() => {
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
-        });
+        }).catch(() => {});
     };
     return (
         <button
+            type="button"
             onClick={handleCopy}
             className={twMerge(
-                "p-1.5 rounded-md transition-colors",
+                "flex h-9 w-9 items-center justify-center rounded-lg transition-colors",
+                "focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70",
                 copied
-                    ? "text-green-400"
-                    : "text-amber-600 hover:text-amber-400 hover:bg-amber-900/30",
+                    ? "text-green-300"
+                    : "text-slate-400 hover:text-amber-200 hover:bg-white/[0.06]",
                 className
             )}
             title={copied ? 'Copied!' : 'Copy read-aloud text'}
             aria-label={copied ? 'Copied!' : 'Copy read-aloud text'}
         >
-            {copied ? <Icons.Check className="w-4 h-4" /> : <Icons.Duplicate className="w-4 h-4" />}
+            {copied ? <Icons.Check className="w-4 h-4" aria-hidden="true" /> : <Icons.Duplicate className="w-4 h-4" aria-hidden="true" />}
         </button>
     );
 };
@@ -265,7 +283,7 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
         setSkillCheckRolls(prev => ({ ...prev, [checkIndex]: { d20, modifier, total, passed } }));
 
         const roll: DiceRoll = {
-            id: crypto.randomUUID(),
+            id: newId(),
             formula: modifier !== 0 ? `1d20${modifier >= 0 ? '+' : ''}${modifier}` : '1d20',
             results,
             total,
@@ -285,30 +303,35 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
 
     return (
         <div className={twMerge(
-            "flex-1 overflow-y-auto p-4 md:p-6",
-            mobileTab === 'active' ? "flex flex-col md:block" : "hidden md:block"
+            "min-w-0 flex-1 overflow-y-auto custom-scrollbar p-4 @min-[60rem]/runner:p-6",
+            mobileTab === 'active' ? "flex flex-col @min-[60rem]/runner:block" : "hidden @min-[60rem]/runner:block"
         )}>
-            <div className="max-w-3xl mx-auto space-y-6">
+            <div className="max-w-3xl w-full mx-auto space-y-5">
                 {/* Previously... Recap Banner — shown whether or not a scene is
                     active; a freeform session opens on it too. */}
                 {showRecap && previousSession?.recap && (
-                    <div className="bg-slate-800/40 border border-slate-700/40 rounded-lg p-4 relative">
+                    <section className={twMerge(PANEL, 'relative')}>
                         <Button
                             variant="icon"
                             onClick={() => setShowRecap(false)}
+                            aria-label="Hide the recap"
+                            title="Hide the recap"
                             className="absolute top-2 right-2"
                         >
-                            <Icons.X className="w-4 h-4" />
+                            <Icons.X className="w-4 h-4" aria-hidden="true" />
                         </Button>
-                        <h3 className="text-xs font-bold text-amber-400 uppercase tracking-wider mb-2">Previously...</h3>
-                        <p className="text-sm text-slate-300 leading-relaxed">{previousSession.recap}</p>
+                        <h3 className={PANEL_HEADING}>
+                            <Icons.History className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                            Previously...
+                        </h3>
+                        <p className="mt-2.5 pr-8 font-serif text-[15px] leading-relaxed text-slate-100 whitespace-pre-wrap">{previousSession.recap}</p>
                         {previousSession.looseEnds && (
-                            <div className="mt-2 pt-2 border-t border-slate-700/30">
-                                <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider mb-1">Unresolved Threads</h4>
-                                <p className="text-xs text-amber-200">{previousSession.looseEnds}</p>
+                            <div className="mt-3 pt-3 border-t border-white/[0.06]">
+                                <h4 className={PANEL_HEADING}>Unresolved Threads</h4>
+                                <p className="mt-1.5 text-sm leading-relaxed text-slate-300 whitespace-pre-wrap">{previousSession.looseEnds}</p>
                             </div>
                         )}
-                    </div>
+                    </section>
                 )}
 
                 {/* The Stage — the live truth of the table, scene or no scene. */}
@@ -332,28 +355,34 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
                 {activeScene ? (
                     <>
                         {/* Scene Title */}
-                        <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center gap-2 md:gap-3 min-w-0 flex-wrap">
-                                <SceneIcon type={activeScene.type} />
-                                <h2 className="text-xl md:text-2xl font-bold text-white font-serif">{activeScene.title}</h2>
-                                <span className="text-xs px-2 py-0.5 rounded-full bg-slate-700 text-slate-300 uppercase">{activeScene.type}</span>
-                                {activeSceneAdventureTitle && (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-900/30 text-orange-300 border border-orange-800/40" title="Pulled from another adventure's shelf">
-                                        {activeSceneAdventureTitle}
+                        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 pt-1">
+                            {/* A real minimum width, so on a phone the controls wrap under the
+                                title instead of squeezing it to a letter per line. */}
+                            <div className="min-w-[min(100%,14rem)] flex-1">
+                                <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                                    <span className="flex items-center text-[11px] font-semibold uppercase tracking-[0.18em] text-blue-300/90">
+                                        <SceneIcon type={activeScene.type} className="text-blue-300" />
+                                        {activeScene.type}
                                     </span>
-                                )}
+                                    {activeSceneAdventureTitle && (
+                                        <span className="rounded-full border border-orange-400/25 bg-orange-400/10 px-2 py-0.5 text-[10px] font-medium text-orange-200" title="Pulled from another adventure's shelf">
+                                            {activeSceneAdventureTitle}
+                                        </span>
+                                    )}
+                                </div>
+                                <h2 className="font-display text-[1.75rem] @min-[60rem]/runner:text-[2rem] font-semibold leading-tight text-slate-50 break-words">{activeScene.title}</h2>
                             </div>
-                            <div className="flex items-center gap-1.5 flex-shrink-0 flex-wrap justify-end">
+                            <div className="flex flex-wrap items-center gap-2">
                                 {onFinishScene && (
                                     <Button
                                         variant="primary"
                                         size="sm"
                                         onClick={onFinishScene}
-                                        className="min-h-[44px]"
+                                        className="h-10 px-3.5"
                                         title="Finish this scene — the room stays on stage"
                                     >
-                                        <Icons.CheckCircle className="w-4 h-4" />
-                                        <span className="hidden sm:inline ml-1.5">Done</span>
+                                        <Icons.CheckCircle className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                                        Done
                                     </Button>
                                 )}
                                 {hasNextScene && (
@@ -361,11 +390,11 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
                                         variant={onFinishScene ? 'secondary' : 'primary'}
                                         size="sm"
                                         onClick={onAdvanceScene}
-                                        className="min-h-[44px]"
+                                        className="h-10 px-3.5"
                                         title="Finish this scene and open the next one in tonight's list"
                                     >
-                                        <Icons.SkipForward className="w-4 h-4" />
-                                        <span className="hidden sm:inline ml-1.5">Next Scene</span>
+                                        <Icons.SkipForward className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                                        Next Scene
                                     </Button>
                                 )}
                                 {onSetAsideScene && (
@@ -373,96 +402,100 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
                                         variant="ghost"
                                         size="sm"
                                         onClick={onSetAsideScene}
-                                        className="min-h-[44px] text-slate-400"
+                                        className="h-10 px-3 text-slate-300"
                                         title="Step out without finishing — come back any time"
                                     >
-                                        <Icons.Stalled className="w-4 h-4" />
-                                        <span className="hidden sm:inline ml-1.5">Set Aside</span>
+                                        <Icons.Stalled className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                                        Set Aside
                                     </Button>
                                 )}
                             </div>
                         </div>
 
-                        {/* Read-Aloud Text */}
+                        {/* Read-Aloud Text — prose, on the page */}
                         {activeScene.readAloudText && (
-                            <div className="bg-amber-900/20 border border-amber-800/40 rounded-lg p-4 relative">
-                                <div className="flex items-center justify-between mb-2">
-                                    <h3 className="text-xs font-bold text-amber-400 uppercase tracking-wider">Read Aloud</h3>
-                                    <CopyButton text={activeScene.readAloudText} />
+                            <section className="surface-page rounded-xl px-4 py-4 @min-[60rem]/runner:px-6 @min-[60rem]/runner:py-5">
+                                <div className="mb-2 flex items-center justify-between gap-2">
+                                    <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-amber-300/90">
+                                        <Icons.Quote className="w-3.5 h-3.5" aria-hidden="true" />
+                                        Read Aloud
+                                    </h3>
+                                    <CopyButton text={activeScene.readAloudText} className="-mr-2" />
                                 </div>
-                                <p className="text-lg italic text-amber-100/90 leading-relaxed font-serif border-l-4 border-amber-700/40 pl-4 whitespace-pre-wrap">
+                                <p className="font-serif text-[17px] @min-[60rem]/runner:text-lg leading-[1.75] text-slate-100 whitespace-pre-wrap">
                                     {onNavigate
                                         ? <LinkedText text={activeScene.readAloudText} onNavigate={onNavigate} />
                                         : activeScene.readAloudText
                                     }
                                 </p>
-                            </div>
+                            </section>
                         )}
 
                         {/* GM Notes */}
                         {activeScene.gmNotes && (
-                            <div className="bg-slate-800/50 border border-slate-700 rounded-lg p-4">
-                                <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">GM Notes</h3>
-                                <p className="text-slate-200 leading-relaxed whitespace-pre-wrap">
+                            <section className={PANEL}>
+                                <h3 className={PANEL_HEADING}>
+                                    <Icons.Notes className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                                    GM Notes
+                                </h3>
+                                <p className="mt-2.5 text-[15px] leading-relaxed text-slate-200 whitespace-pre-wrap">
                                     {onNavigate
                                         ? <LinkedText text={activeScene.gmNotes} onNavigate={onNavigate} />
                                         : activeScene.gmNotes
                                     }
                                 </p>
-                            </div>
+                            </section>
                         )}
                     </>
                 ) : !hasStage ? (
-                    <div className="flex items-center justify-center h-full text-slate-500 py-16">
-                        <div className="text-center">
-                            <Icons.Adventures className="w-12 h-12 mx-auto mb-3 opacity-30" />
-                            <p>No active scene. Select a scene from the list or advance.</p>
-                        </div>
+                    <div className="flex flex-col items-center justify-center py-16 text-center">
+                        <Icons.Adventures className="w-10 h-10 mb-3 text-slate-600" aria-hidden="true" />
+                        <p className="text-sm italic text-slate-400">No active scene. Select a scene from the list or advance.</p>
                     </div>
                 ) : null}
 
                 {/* Location — the place in effect, scene or Stage */}
                 {locationToShow && (
-                    <div className="bg-slate-800/50 border border-slate-700 rounded-lg p-4">
-                        <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
-                            <Icons.Locations className="w-3 h-3 inline mr-1" />
+                    <section className={PANEL}>
+                        <h3 className={PANEL_HEADING}>
+                            <Icons.Locations className="w-3.5 h-3.5 text-emerald-400/80" aria-hidden="true" />
                             Location
                         </h3>
-                        <p className="text-white font-semibold">
+                        <p className="mt-2 font-serif text-lg font-semibold leading-snug text-emerald-200">
                             {onNavigate
-                                ? <EntityLink entityType="location" entityId={locationToShow.id} label={locationToShow.name} onNavigate={onNavigate} />
+                                ? <EntityLink entityType="location" entityId={locationToShow.id} label={locationToShow.name} onNavigate={onNavigate} className="text-emerald-200 hover:text-emerald-100" />
                                 : locationToShow.name
                             }
                         </p>
                         {/* Aspects (Lazy DM step 5): the sensory one-liners, read before the paragraph. */}
                         {(locationToShow.aspects ?? []).filter(a => a.trim()).length > 0 && (
-                            <ul className="mt-2 space-y-0.5" aria-label={`Aspects of ${locationToShow.name}`}>
+                            <ul className="mt-2 space-y-1" aria-label={`Aspects of ${locationToShow.name}`}>
                                 {(locationToShow.aspects ?? []).filter(a => a.trim()).map((aspect, idx) => (
-                                    <li key={idx} className="text-emerald-200/90 text-sm italic flex gap-2">
-                                        <span aria-hidden="true" className="text-emerald-500/70">•</span>
+                                    <li key={idx} className="flex gap-2 font-serif text-[15px] italic text-emerald-100/90">
+                                        <span aria-hidden="true" className="text-emerald-400/70">•</span>
                                         <span>{aspect}</span>
                                     </li>
                                 ))}
                             </ul>
                         )}
                         {locationToShow.description && (
-                            <p className="text-slate-300 text-sm mt-1">{locationToShow.description}</p>
+                            <p className="mt-2 text-sm leading-relaxed text-slate-300">{locationToShow.description}</p>
                         )}
-                    </div>
+                    </section>
                 )}
 
                 {/* NPCs Present — everyone in the room, scene cast and Stage alike */}
                 {npcsToShow.length > 0 && (
-                    <div className="bg-slate-800/50 border border-slate-700 rounded-lg p-4">
-                        <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">
-                            <Icons.NPCs className="w-3 h-3 inline mr-1" />
+                    <section className={PANEL}>
+                        <h3 className={PANEL_HEADING}>
+                            <Icons.NPCs className="w-3.5 h-3.5 text-amber-400/80" aria-hidden="true" />
                             NPCs Present
                         </h3>
                         {/* Cast dynamics summary */}
                         {castDynamicsSummary && (
-                            <p className="text-slate-500 text-xs italic mb-3">{castDynamicsSummary}</p>
+                            <p className="mt-2 text-xs italic leading-relaxed text-slate-400">{castDynamicsSummary}</p>
                         )}
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div className="mt-3 grid grid-cols-1 @min-[60rem]/runner:grid-cols-2 gap-3">
                             {npcsToShow.map(npc => {
                                 const faction = npc.factionId ? campaign.factions.find(f => f.id === npc.factionId) : null;
                                 const npcRels = sceneNpcRelationshipMap.get(npc.id) ?? [];
@@ -470,18 +503,18 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
                                 const recentLines = selectRecentQuoteLines(npc);
                                 const isComposerOpen = quoteComposerNpcId === npc.id;
                                 return (
-                                    <div key={npc.id} className="bg-slate-900/50 rounded-md p-3">
+                                    <div key={npc.id} className={twMerge(ROW, 'p-3.5')}>
                                         <div className="flex items-center gap-2 flex-wrap">
-                                            <p className="text-white font-semibold text-sm">
+                                            <p className="font-serif text-base font-semibold leading-snug text-amber-200">
                                                 {onNavigate
-                                                    ? <EntityLink entityType="npc" entityId={npc.id} label={npc.name} onNavigate={onNavigate} />
+                                                    ? <EntityLink entityType="npc" entityId={npc.id} label={npc.name} onNavigate={onNavigate} className="text-amber-200 hover:text-amber-100" />
                                                     : npc.name
                                                 }
                                             </p>
                                             {faction && (
-                                                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-violet-500/20 text-violet-300 uppercase font-bold">
+                                                <span className="rounded-full border border-violet-400/25 bg-violet-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-violet-200">
                                                     {onNavigate
-                                                        ? <EntityLink entityType="faction" entityId={faction.id} label={faction.name} onNavigate={onNavigate} className="text-[10px] uppercase font-bold no-underline" />
+                                                        ? <EntityLink entityType="faction" entityId={faction.id} label={faction.name} onNavigate={onNavigate} className="text-[10px] uppercase font-semibold no-underline text-violet-200 hover:text-violet-100" />
                                                         : faction.name
                                                     }
                                                 </span>
@@ -490,20 +523,20 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
                                         {/* Voice (Wave 2 / P3) — leads the card: mid-scene the DM needs to
                                             know how she sounds before who she hates. */}
                                         {hasVoice && (
-                                            <p className="text-amber-300 text-xs mt-1">
-                                                <span className="font-semibold uppercase tracking-wide text-[10px] text-amber-500/80 mr-1">Voice</span>
+                                            <p className="mt-1.5 text-[13px] leading-snug text-amber-100/90">
+                                                <span className="mr-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-amber-300/80">Voice</span>
                                                 {npc.voiceNotes}
                                             </p>
                                         )}
-                                        {npc.traits && <p className="text-slate-400 text-xs mt-1">{npc.traits}</p>}
-                                        {npc.motivations && <p className="text-slate-500 text-xs mt-1 italic">{npc.motivations}</p>}
-                                        {npc.exampleQuote && <p className="text-amber-400/70 text-xs mt-1 italic">"{npc.exampleQuote}"</p>}
+                                        {npc.traits && <p className="mt-1.5 text-[13px] leading-snug text-slate-300">{npc.traits}</p>}
+                                        {npc.motivations && <p className="mt-1 text-[13px] leading-snug italic text-slate-400">{npc.motivations}</p>}
+                                        {npc.exampleQuote && <p className="mt-1.5 font-serif text-[13px] italic leading-snug text-amber-100/75">"{npc.exampleQuote}"</p>}
                                         {/* The quote ledger (Wave 2 / P3) — the 3 most recent lines actually
                                             heard at the table, next to the aspirational exampleQuote. */}
                                         {recentLines.length > 0 && (
                                             <div className="mt-1 space-y-0.5">
                                                 {recentLines.map((line, idx) => (
-                                                    <p key={idx} className="text-amber-300/60 text-xs italic">"{line}"</p>
+                                                    <p key={idx} className="font-serif text-[13px] italic leading-snug text-amber-200/65">"{line}"</p>
                                                 ))}
                                             </div>
                                         )}
@@ -513,16 +546,16 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
                                                 {npcRels.map((r, idx) => {
                                                     const relLower = r.relationType.toLowerCase();
                                                     const badgeClass = relLower.includes('rival') || relLower.includes('enemy') || relLower.includes('foe')
-                                                        ? 'bg-red-500/15 text-red-400 border-red-500/30'
+                                                        ? 'bg-red-500/10 text-red-300 border-red-400/25'
                                                         : relLower.includes('ally') || relLower.includes('friend') || relLower.includes('allied')
-                                                            ? 'bg-green-500/15 text-green-400 border-green-500/30'
+                                                            ? 'bg-green-500/10 text-green-300 border-green-400/25'
                                                             : relLower.includes('family') || relLower.includes('sibling') || relLower.includes('parent') || relLower.includes('child')
-                                                                ? 'bg-blue-500/15 text-blue-400 border-blue-500/30'
-                                                                : 'bg-slate-500/15 text-slate-400 border-slate-500/30';
+                                                                ? 'bg-blue-500/10 text-blue-300 border-blue-400/25'
+                                                                : 'bg-white/[0.04] text-slate-300 border-white/10';
                                                     return (
                                                         <span
                                                             key={idx}
-                                                            className={twMerge('text-[10px] px-1.5 py-0.5 rounded-full border font-medium', badgeClass)}
+                                                            className={twMerge('text-[10px] px-2 py-0.5 rounded-full border font-medium', badgeClass)}
                                                         >
                                                             {r.relationType} of{' '}
                                                             {onNavigate
@@ -535,7 +568,7 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
                                             </div>
                                         )}
                                         {/* The quote ledger's "log a line" affordance (Wave 2 / P3) */}
-                                        <div className="mt-2 pt-2 border-t border-slate-800/60">
+                                        <div className="mt-2.5 pt-2 border-t border-white/[0.06]">
                                             {isComposerOpen ? (
                                                 <div className="space-y-1.5">
                                                     <textarea
@@ -544,10 +577,10 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
                                                         onChange={e => setQuoteComposerText(e.target.value)}
                                                         rows={2}
                                                         placeholder={`What did ${npc.name} just say?`}
-                                                        className={twMerge(textareaBaseClasses, 'w-full px-2 py-1.5 text-xs')}
+                                                        className={twMerge(textareaBaseClasses, 'w-full px-2.5 py-2 text-sm')}
                                                     />
                                                     <div className="flex gap-1.5 justify-end">
-                                                        <Button variant="ghost" size="sm" onClick={handleCloseQuoteComposer} className="text-xs">
+                                                        <Button variant="ghost" size="sm" onClick={handleCloseQuoteComposer} className="h-9 text-xs">
                                                             Cancel
                                                         </Button>
                                                         <Button
@@ -556,7 +589,7 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
                                                             onClick={() => handleSaveQuoteLine(npc.id)}
                                                             disabled={!quoteComposerText.trim()}
                                                             aria-label={`Save line for ${npc.name}`}
-                                                            className="text-xs"
+                                                            className="h-9 text-xs"
                                                         >
                                                             Save line
                                                         </Button>
@@ -572,9 +605,9 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
                                                     size="sm"
                                                     onClick={() => handleOpenQuoteComposer(npc.id)}
                                                     aria-label={`Log a line for ${npc.name}`}
-                                                    className="text-xs text-slate-500 hover:text-amber-400"
+                                                    className="-ml-2 h-9 text-xs text-slate-400 hover:text-amber-200"
                                                 >
-                                                    <Icons.Mic className="w-3 h-3 mr-1.5" />
+                                                    <Icons.Mic className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
                                                     Log a line
                                                 </Button>
                                             )}
@@ -583,70 +616,77 @@ export const ActiveScenePanel: React.FC<ActiveScenePanelProps> = ({
                                 );
                             })}
                         </div>
-                    </div>
+                    </section>
                 )}
 
                 {/* Skill Checks */}
                 {activeScene && activeScene.skillChecks.length > 0 && (
-                    <div className="bg-slate-800/50 border border-slate-700 rounded-lg p-4">
-                        <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
-                            <Icons.Dice className="w-3 h-3 inline mr-1" />
+                    <section className={PANEL}>
+                        <h3 className={PANEL_HEADING}>
+                            <Icons.Dice className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
                             Skill Checks
                         </h3>
-                        <div className="space-y-2">
+                        <ul className="mt-3 space-y-2">
                             {activeScene.skillChecks.map((check, i) => {
                                 const rollResult = skillCheckRolls[i];
                                 const modifier = skillCheckModifiers[i] ?? 0;
                                 return (
-                                    <div key={i} className="flex items-center gap-3 text-sm flex-wrap">
-                                        <span className="text-amber-400 font-mono font-bold">DC {check.dc}</span>
-                                        <span className="text-white">{check.skill}</span>
-                                        {check.description && <span className="text-slate-400">— {check.description}</span>}
-                                        <div className="flex items-center gap-1.5">
+                                    <li key={i} className={twMerge(ROW, 'flex flex-wrap items-center gap-x-4 gap-y-2.5 px-3 py-2.5 text-sm')}>
+                                        <div className="min-w-[12rem] flex-1">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span className="rounded-md border border-amber-300/25 bg-amber-400/10 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-amber-200">DC {check.dc}</span>
+                                                <span className="font-medium text-slate-100">{check.skill}</span>
+                                            </div>
+                                            {check.description && <p className="mt-1 leading-relaxed text-slate-400">{check.description}</p>}
+                                        </div>
+                                        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+                                            {rollResult && (
+                                                <span className={twMerge(
+                                                    "mr-1 rounded-full border px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums",
+                                                    rollResult.passed
+                                                        ? "border-green-400/25 bg-green-500/10 text-green-300"
+                                                        : "border-red-400/25 bg-red-500/10 text-red-300"
+                                                )}>
+                                                    {rollResult.d20}{rollResult.modifier !== 0 ? (rollResult.modifier > 0 ? `+${rollResult.modifier}` : rollResult.modifier) : ''} = {rollResult.total} — {rollResult.passed ? 'Pass' : 'Fail'}
+                                                </span>
+                                            )}
                                             <label className="text-xs text-slate-400 sr-only" htmlFor={`modifier-${i}`}>Modifier</label>
                                             <input
                                                 id={`modifier-${i}`}
                                                 type="number"
                                                 value={modifier}
                                                 onChange={e => setSkillCheckModifiers(prev => ({ ...prev, [i]: parseInt(e.target.value, 10) || 0 }))}
-                                                className="w-14 bg-slate-700 border border-slate-600 rounded-md px-2 py-1 text-xs text-slate-100 text-center focus:outline-none focus:ring-1 focus:ring-amber-500/50"
+                                                className={twMerge(inputBaseClasses, 'h-10 w-16 px-2 text-center text-sm font-mono tabular-nums')}
                                                 title="Modifier (e.g. +5 for proficiency)"
                                                 aria-label="Roll modifier"
                                             />
                                             <Button
-                                                variant="primary"
+                                                variant="secondary"
                                                 size="sm"
                                                 onClick={() => handleSkillCheckRoll(i, check.dc, check.skill)}
-                                                className="min-h-[44px]"
+                                                className="h-10 px-3"
                                                 title={`Roll 1d20${modifier >= 0 ? '+' : ''}${modifier} vs DC ${check.dc}`}
                                             >
-                                                <Icons.Dice className="w-3 h-3 mr-1" />
+                                                <Icons.Dice className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
                                                 Roll
                                             </Button>
                                         </div>
-                                        {rollResult && (
-                                            <span className={twMerge(
-                                                "text-xs font-mono font-bold px-2 py-0.5 rounded-full",
-                                                rollResult.passed
-                                                    ? "bg-green-500/20 text-green-400"
-                                                    : "bg-red-500/20 text-red-400"
-                                            )}>
-                                                {rollResult.d20}{rollResult.modifier !== 0 ? (rollResult.modifier > 0 ? `+${rollResult.modifier}` : rollResult.modifier) : ''} = {rollResult.total} — {rollResult.passed ? 'Pass' : 'Fail'}
-                                            </span>
-                                        )}
-                                    </div>
+                                    </li>
                                 );
                             })}
-                        </div>
-                    </div>
+                        </ul>
+                    </section>
                 )}
 
                 {/* Rewards */}
                 {activeScene?.rewards && (
-                    <div className="bg-slate-800/50 border border-slate-700 rounded-lg p-4">
-                        <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Rewards</h3>
-                        <p className="text-slate-200 text-sm whitespace-pre-wrap">{activeScene.rewards}</p>
-                    </div>
+                    <section className={PANEL}>
+                        <h3 className={PANEL_HEADING}>
+                            <Icons.Gem className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                            Rewards
+                        </h3>
+                        <p className="mt-2.5 text-sm leading-relaxed text-slate-200 whitespace-pre-wrap">{activeScene.rewards}</p>
+                    </section>
                 )}
             </div>
         </div>

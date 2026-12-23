@@ -2,9 +2,19 @@
 /**
  * EntityLink — renders an entity name as a styled inline link.
  *
- * On desktop hover (after a 200ms delay) it shows an EntityQuickCard popover.
- * On mobile tap it shows the card as a bottom sheet.
- * Clicking the link text navigates to the entity editor via `onNavigate`.
+ * The card's open/close rules are `useHoverCard`'s, shared with the story's
+ * name cards: with a mouse, hovering (after a 200ms delay) shows an
+ * EntityQuickCard popover, and moving away closes it again. A click — or a
+ * tap, or Enter on the focused link — toggles the card, and a card opened that
+ * way stays open until it is dismissed (Escape, a press outside it, its close
+ * button, or another click on the link). Clicking a card that hover opened
+ * pins it. Touch and pen pointers never drive the hover logic.
+ *
+ * On a phone the card renders as a bottom sheet (see EntityQuickCard), which
+ * hover never opens or closes: its backdrop covers the link, so a mouse resting
+ * on the link left it as the sheet opened and entered it again as the sheet
+ * closed, and the sheet came back after every close.
+ * Navigation to the entity is the caller's job, via `onNavigate`.
  *
  * Usage:
  *   <EntityLink
@@ -15,10 +25,12 @@
  *   />
  */
 
-import React, { useState, useRef, useCallback, useEffect } from 'react';
+import React, { useCallback } from 'react';
 import { twMerge } from 'tailwind-merge';
-import { EntityQuickCard } from '@/components/common/EntityQuickCard';
+import { EntityQuickCard, quickCardIsSheet } from '@/components/common/EntityQuickCard';
 import type { QuickCardEntityType } from '@/components/common/EntityQuickCard';
+import { useHoverCard } from '@/components/common/useHoverCard';
+import { leaveHeld } from '@/utils/leaveGuard';
 
 // ─── Accent color per entity type ────────────────────────────────────────────
 
@@ -31,7 +43,7 @@ const ENTITY_TEXT_CLASS: Record<QuickCardEntityType, string> = {
   article: 'text-cyan-400 hover:text-cyan-300',
   plot: 'text-yellow-400 hover:text-yellow-300',
   'session-log': 'text-rose-400 hover:text-rose-300',
-  'player-character': 'text-amber-400 hover:text-amber-300',
+  'player-character': 'text-teal-400 hover:text-teal-300',
   scene: 'text-blue-400 hover:text-blue-300',
 };
 
@@ -53,8 +65,6 @@ export interface EntityLinkProps {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-const HOVER_DELAY_MS = 200;
-
 export const EntityLink: React.FC<EntityLinkProps> = ({
   entityType,
   entityId,
@@ -62,92 +72,19 @@ export const EntityLink: React.FC<EntityLinkProps> = ({
   onNavigate,
   className = '',
 }) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const [triggerRect, setTriggerRect] = useState<DOMRect | null>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Track whether the card is being hovered so we don't close on trigger leave
-  const cardHoveredRef = useRef(false);
+  const card = useHoverCard<HTMLButtonElement>(undefined, quickCardIsSheet);
+  const { close } = card;
 
   const colorClass = ENTITY_TEXT_CLASS[entityType] ?? 'text-slate-300 hover:text-slate-100';
 
-  // ── Open/close helpers ───────────────────────────────────────────────────
-
-  const openCard = useCallback(() => {
-    if (triggerRef.current) {
-      setTriggerRect(triggerRef.current.getBoundingClientRect());
-      setIsOpen(true);
-    }
-  }, []);
-
-  const closeCard = useCallback(() => {
-    setIsOpen(false);
-    setTriggerRect(null);
-    cardHoveredRef.current = false;
-  }, []);
-
-  // ── Hover handling (desktop) ─────────────────────────────────────────────
-
-  const handlePointerEnter = useCallback(() => {
-    // Only show on hover for non-touch (touch devices have pointer type "touch")
-    hoverTimerRef.current = setTimeout(() => {
-      openCard();
-    }, HOVER_DELAY_MS);
-  }, [openCard]);
-
-  const handlePointerLeave = useCallback(() => {
-    if (hoverTimerRef.current !== null) {
-      clearTimeout(hoverTimerRef.current);
-      hoverTimerRef.current = null;
-    }
-    // Give a generous grace window so the user can move the pointer to the card.
-    setTimeout(() => {
-      if (!cardHoveredRef.current) {
-        closeCard();
-      }
-    }, 300);
-  }, [closeCard]);
-
-  // Cleanup timer on unmount
-  useEffect(() => {
-    return () => {
-      if (hoverTimerRef.current !== null) clearTimeout(hoverTimerRef.current);
-    };
-  }, []);
-
-  // ── Card hover callbacks (keep card open while user interacts) ──────────
-
-  const handleCardPointerEnter = useCallback(() => {
-    cardHoveredRef.current = true;
-  }, []);
-
-  const handleCardPointerLeave = useCallback(() => {
-    cardHoveredRef.current = false;
-    // Delay close so brief pointer exits (e.g. moving between action buttons) don't dismiss
-    setTimeout(() => {
-      if (!cardHoveredRef.current) {
-        closeCard();
-      }
-    }, 300);
-  }, [closeCard]);
-
-  // ── Click handling ───────────────────────────────────────────────────────
-
-  const handleClick = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    if (isOpen) {
-      closeCard();
-    } else {
-      openCard();
-    }
-  }, [isOpen, openCard, closeCard]);
+  const closeCard = useCallback(() => close(), [close]);
 
   // ── Navigate callback passed to card ────────────────────────────────────
 
   const handleNavigate = useCallback((type: QuickCardEntityType, id: string) => {
-    onNavigate(type, id);
-    closeCard();
-  }, [onNavigate, closeCard]);
+    if (!leaveHeld(() => onNavigate(type, id))) onNavigate(type, id);
+    close();
+  }, [onNavigate, close]);
 
   const displayContent = label ?? entityId;
   // aria-label must be a plain string; use entityId as fallback when label is a React element
@@ -156,11 +93,9 @@ export const EntityLink: React.FC<EntityLinkProps> = ({
   return (
     <>
       <button
-        ref={triggerRef}
+        ref={card.triggerRef}
         type="button"
-        onClick={handleClick}
-        onPointerEnter={handlePointerEnter}
-        onPointerLeave={handlePointerLeave}
+        {...card.triggerProps}
         className={twMerge(
           'inline underline decoration-dotted underline-offset-2 cursor-pointer',
           'focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-sm',
@@ -169,21 +104,22 @@ export const EntityLink: React.FC<EntityLinkProps> = ({
           className,
         )}
         aria-haspopup="dialog"
-        aria-expanded={isOpen}
+        aria-expanded={card.isOpen}
         aria-label={ariaLabel}
       >
         {displayContent}
       </button>
 
-      {isOpen && triggerRect && (
+      {card.isOpen && card.triggerRect && (
         <EntityQuickCard
           entityType={entityType}
           entityId={entityId}
-          triggerRect={triggerRect}
+          triggerRect={card.triggerRect}
+          anchorRef={card.triggerRef}
           onNavigate={handleNavigate}
           onClose={closeCard}
-          onPointerEnter={handleCardPointerEnter}
-          onPointerLeave={handleCardPointerLeave}
+          onPointerEnter={card.cardProps.onPointerEnter}
+          onPointerLeave={card.cardProps.onPointerLeave}
         />
       )}
     </>

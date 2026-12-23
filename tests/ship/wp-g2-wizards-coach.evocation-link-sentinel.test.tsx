@@ -25,6 +25,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
 import { setupTestEnvironment } from '../helpers/testStoreFactory';
 import type { BatchAddData, Campaign } from '../../types/index';
+import { ConfirmDialogProvider } from '../../hooks/useConfirmDialog';
+import { TEST_TIMEOUT } from '../helpers/waits';
+
+// Each test renders the Evocation wizard: on a loaded machine one passed CI's default 5 s a test
+// (10.8 s at load ~20).
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 // EvocationWizard transitively imports the entity editors, which touch the
 // campaignService singleton (localStorage on module load).
@@ -80,7 +86,8 @@ async function runDetailedNpcFlow(onAddToCampaign: (d: BatchAddData) => void, op
             onClose={() => {}}
             onAddToCampaign={onAddToCampaign}
             isMockMode={true}
-        />
+    />,
+    { wrapper: ConfirmDialogProvider },
     );
 
     fireEvent.click(screen.getByRole('button', { name: /Detailed/ }));

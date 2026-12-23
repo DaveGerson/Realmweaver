@@ -11,6 +11,7 @@ import { EntityLink } from '@/components/common/EntityLink';
 import type { QuickCardEntityType } from '@/components/common/EntityQuickCard';
 import { twMerge } from 'tailwind-merge';
 import { DialogShell } from '@/components/common/DialogShell';
+import { DialogPanel, DialogHeader, DialogBody, DialogFooter } from '@/components/common/DialogFrame';
 import { Button } from '@/components/common/Button';
 
 // ─── Props ────────────────────────────────────────────────────────────────────
@@ -31,22 +32,24 @@ const SEVERITY_LABEL: Record<IssueSeverity, string> = {
   info: 'Info',
 };
 
+// Calm tints: the issue's severity is read from its icon and badge, not from a
+// saturated slab. Info is neutral ink — sky is the item accent, not a mood.
 const SEVERITY_ICON_CLASS: Record<IssueSeverity, string> = {
-  error: 'text-red-400',
-  warning: 'text-amber-400',
-  info: 'text-sky-400',
+  error: 'text-red-300',
+  warning: 'text-amber-300',
+  info: 'text-slate-400',
 };
 
 const SEVERITY_CARD_CLASS: Record<IssueSeverity, string> = {
-  error: 'border-red-800/60 bg-red-950/20',
-  warning: 'border-amber-800/60 bg-amber-950/20',
-  info: 'border-sky-800/60 bg-sky-950/20',
+  error: 'border-red-400/25 bg-red-500/[0.06]',
+  warning: 'border-amber-300/20 bg-amber-400/[0.04]',
+  info: 'border-white/[0.07] bg-white/[0.025]',
 };
 
 const SEVERITY_BADGE_CLASS: Record<IssueSeverity, string> = {
-  error: 'bg-red-900/60 text-red-300',
-  warning: 'bg-amber-900/60 text-amber-300',
-  info: 'bg-sky-900/60 text-sky-300',
+  error: 'bg-red-500/10 text-red-200 ring-1 ring-inset ring-red-400/30',
+  warning: 'bg-amber-400/10 text-amber-200 ring-1 ring-inset ring-amber-400/25',
+  info: 'bg-white/[0.06] text-slate-300 ring-1 ring-inset ring-white/10',
 };
 
 function SeverityIcon({ severity, className }: { severity: IssueSeverity; className?: string }) {
@@ -67,15 +70,91 @@ const TABS: { id: FilterTab; label: string }[] = [
   { id: 'info', label: 'Info' },
 ];
 
+// ─── Entity names ─────────────────────────────────────────────────────────────
+
+/** What to call an entity whose id no longer resolves ("Unknown NPC"). */
+const ENTITY_TYPE_NOUN: Record<string, string> = {
+  npc: 'NPC',
+  location: 'location',
+  faction: 'faction',
+  item: 'item',
+  adventure: 'adventure',
+  scene: 'scene',
+  article: 'article',
+  plot: 'plot',
+  note: 'note',
+  'player-character': 'player character',
+  playerCharacter: 'player character',
+  secret: 'secret',
+  'session-log': 'session log',
+  sessionLog: 'session log',
+};
+
+/**
+ * The display name of an entity referenced by an issue, read from the campaign
+ * itself — an issue carries only ids, and a raw id (a UUID in a real campaign)
+ * means nothing to a GM. Falls back to "Unknown <type>" for an id that no
+ * longer resolves.
+ */
+function resolveContinuityEntityName(campaign: Campaign, type: string, id: string): string {
+  let name: string | undefined;
+  switch (type) {
+    case 'npc':
+      name = campaign.npcs?.find(e => e.id === id)?.name;
+      break;
+    case 'location':
+      name = campaign.locations?.find(e => e.id === id)?.name;
+      break;
+    case 'faction':
+      name = campaign.factions?.find(e => e.id === id)?.name;
+      break;
+    case 'item':
+      name = campaign.items?.find(e => e.id === id)?.name;
+      break;
+    case 'adventure':
+      name = campaign.adventures?.find(e => e.id === id)?.title;
+      break;
+    case 'scene':
+      for (const adventure of campaign.adventures ?? []) {
+        const scene = adventure.scenes?.find(s => s.id === id);
+        if (scene) { name = scene.title; break; }
+      }
+      break;
+    case 'article':
+      name = campaign.articles?.find(e => e.id === id)?.title;
+      break;
+    case 'plot':
+      name = campaign.plots?.find(e => e.id === id)?.title;
+      break;
+    case 'note':
+      name = campaign.notes?.find(e => e.id === id)?.title;
+      break;
+    case 'player-character':
+    case 'playerCharacter':
+      name = campaign.playerCharacters?.find(e => e.id === id)?.characterSocial?.characterName;
+      break;
+    case 'secret':
+      name = campaign.secrets?.find(e => e.id === id)?.title;
+      break;
+    case 'session-log':
+    case 'sessionLog':
+      name = campaign.sessionLogs?.find(e => e.id === id)?.title;
+      break;
+  }
+  const trimmed = name?.trim();
+  return trimmed ? trimmed : `Unknown ${ENTITY_TYPE_NOUN[type] ?? 'entity'}`;
+}
+
 // ─── Issue card ───────────────────────────────────────────────────────────────
 
 interface IssueCardProps {
   issue: ContinuityIssue;
+  campaign: Campaign;
   onDismiss: (id: string) => void;
   onNavigate?: (entityType: string, entityId: string) => void;
 }
 
-const IssueCard: React.FC<IssueCardProps> = ({ issue, onDismiss, onNavigate }) => {
+const IssueCard: React.FC<IssueCardProps> = ({ issue, campaign, onDismiss, onNavigate }) => {
   // Build entity link pairs, deduplicating by ID
   const uniqueEntities: Array<{ id: string; type: string }> = [];
   issue.entityIds.forEach((id, idx) => {
@@ -84,12 +163,8 @@ const IssueCard: React.FC<IssueCardProps> = ({ issue, onDismiss, onNavigate }) =
     }
   });
 
-  // Derive a display name for entity links by looking them up in the campaign
-  // We only have the ID and type here, so we label them by truncated ID unless
-  // the parent supplies an onNavigate (which implies the label is navigable).
-  // EntityLink itself resolves the name via EntityQuickCard which reads from
-  // the campaignService store — so we pass the ID as the label placeholder,
-  // EntityLink will show the real name from the QuickCard data.
+  // Each link is labelled with the entity's name from the campaign (never its
+  // raw id) — see resolveContinuityEntityName above.
   //
   // `secret` is excluded here: it is not a `QuickCardEntityType` — there is no
   // secret quick-card, no secrets editor to navigate to, and no `'secret'`
@@ -102,45 +177,46 @@ const IssueCard: React.FC<IssueCardProps> = ({ issue, onDismiss, onNavigate }) =
   const linkableEntities = uniqueEntities.filter(e => e.type !== 'secret');
 
   return (
-    <div
-      className={twMerge(
-        'rounded-lg border p-3 sm:p-4',
-        SEVERITY_CARD_CLASS[issue.severity]
-      )}
-    >
+    <article className={twMerge('rounded-xl border p-3.5 sm:p-4', SEVERITY_CARD_CLASS[issue.severity])}>
       <div className="flex items-start justify-between gap-3">
         {/* Left: icon + title */}
-        <div className="flex items-start gap-2 min-w-0">
+        <div className="flex min-w-0 items-start gap-2.5">
           <SeverityIcon severity={issue.severity} className="mt-0.5" />
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="font-semibold text-slate-100 text-sm leading-snug">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold leading-snug text-slate-100">
                 {issue.title}
-              </span>
-              <span className={twMerge('text-xs rounded px-1.5 py-0.5', SEVERITY_BADGE_CLASS[issue.severity])}>
+              </h3>
+              <span className={twMerge('rounded-full px-2 py-0.5 text-[11px] font-semibold', SEVERITY_BADGE_CLASS[issue.severity])}>
                 {SEVERITY_LABEL[issue.severity]}
               </span>
             </div>
-            <p className="text-slate-300 text-sm mt-1 leading-relaxed">{issue.description}</p>
+            <p className="mt-1 text-sm leading-relaxed text-slate-300">{issue.description}</p>
 
-            {/* Entity links */}
-            {linkableEntities.length > 0 && onNavigate && (
-              <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2">
-                {linkableEntities.map(({ id, type }) => (
-                  <EntityLink
-                    key={id}
-                    entityType={type as QuickCardEntityType}
-                    entityId={id}
-                    onNavigate={onNavigate}
-                    className="text-xs"
-                  />
-                ))}
+            {/* The entities involved, by name */}
+            {linkableEntities.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+                {linkableEntities.map(({ id, type }) => {
+                  const label = resolveContinuityEntityName(campaign, type, id);
+                  return onNavigate ? (
+                    <EntityLink
+                      key={id}
+                      entityType={type as QuickCardEntityType}
+                      entityId={id}
+                      label={label}
+                      onNavigate={onNavigate}
+                      className="text-xs"
+                    />
+                  ) : (
+                    <span key={id} className="font-serif text-xs text-slate-200">{label}</span>
+                  );
+                })}
               </div>
             )}
 
             {/* Suggested fix */}
             {issue.suggestedFix && (
-              <p className="text-slate-400 text-xs italic mt-2">{issue.suggestedFix}</p>
+              <p className="mt-2 text-xs italic leading-relaxed text-slate-400">{issue.suggestedFix}</p>
             )}
           </div>
         </div>
@@ -150,14 +226,14 @@ const IssueCard: React.FC<IssueCardProps> = ({ issue, onDismiss, onNavigate }) =
           variant="icon"
           type="button"
           onClick={() => onDismiss(issue.id)}
-          className="flex-shrink-0 text-slate-500 hover:text-slate-300 hover:bg-slate-700/50"
+          className="-mr-1 -mt-1 flex-shrink-0 text-slate-400 hover:text-slate-100"
           aria-label="Dismiss issue"
           title="Dismiss for this session"
         >
-          <Icons.X className="w-4 h-4" />
+          <Icons.X className="h-4 w-4" />
         </Button>
       </div>
-    </div>
+    </article>
   );
 };
 
@@ -217,119 +293,109 @@ export const ContinuityChecker: React.FC<ContinuityCheckerProps> = ({
   };
 
   return (
-    <DialogShell isOpen={true} onClose={onClose} ariaLabel="Continuity Check" className="w-full max-w-2xl mx-2 sm:mx-4">
-      {/* Panel */}
-      <div className="bg-slate-900 border border-slate-700 rounded-xl shadow-2xl w-full flex flex-col max-h-[90vh]">
-
-        {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-slate-700 flex-shrink-0">
-          <div className="flex items-center gap-3">
-            <Icons.Factions className="w-5 h-5 text-amber-400" />
-            <h2 className="text-lg font-semibold text-slate-100">Continuity Check</h2>
-
-            {!isRunning && (
-              <div className="flex items-center gap-1.5 text-xs">
-                {errorCount > 0 && (
-                  <span className="bg-red-900/70 text-red-300 rounded px-1.5 py-0.5">
-                    {errorCount} {errorCount === 1 ? 'error' : 'errors'}
-                  </span>
-                )}
-                {warningCount > 0 && (
-                  <span className="bg-amber-900/70 text-amber-300 rounded px-1.5 py-0.5">
-                    {warningCount} {warningCount === 1 ? 'warning' : 'warnings'}
-                  </span>
-                )}
-                {infoCount > 0 && (
-                  <span className="bg-sky-900/70 text-sky-300 rounded px-1.5 py-0.5">
-                    {infoCount} info
-                  </span>
-                )}
-                {liveIssues.length === 0 && (
-                  <span className="bg-green-900/70 text-green-300 rounded px-1.5 py-0.5">
-                    All clear
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            {/* Re-check button */}
+    <DialogShell isOpen={true} onClose={onClose} ariaLabel="Continuity Check">
+      <DialogPanel size="lg">
+        <DialogHeader
+          icon="Continuity"
+          eyebrow="Campaign health"
+          title="Continuity Check"
+          onClose={onClose}
+          closeLabel="Close continuity checker"
+          actions={
             <Button
               variant="ghost"
               size="sm"
               type="button"
               onClick={runCheck}
               disabled={isRunning}
-              className="gap-1.5 text-xs text-slate-400 hover:text-amber-300 px-2 py-1"
+              className="min-h-10 px-2.5 text-xs text-slate-300 hover:text-amber-200 md:min-h-0"
               aria-label="Re-run continuity check"
               title="Re-check for issues"
             >
-              <Icons.RefreshCw className={twMerge('w-3.5 h-3.5', isRunning && 'animate-spin')} />
+              <Icons.RefreshCw className={twMerge('h-3.5 w-3.5 sm:mr-1.5', isRunning && 'animate-spin')} aria-hidden="true" />
               <span className="hidden sm:inline">Re-check</span>
             </Button>
-
-            <Button
-              variant="icon"
-              type="button"
-              onClick={onClose}
-              className="text-slate-400 hover:text-slate-200"
-              aria-label="Close continuity checker"
-            >
-              <Icons.X className="w-5 h-5" />
-            </Button>
-          </div>
-        </div>
-
-        {/* Filter tabs */}
-        <div className="flex gap-1 px-4 pt-3 flex-shrink-0">
-          {TABS.map(tab => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={twMerge(
-                'px-3 py-1.5 text-sm rounded-md transition-colors',
-                activeTab === tab.id
-                  ? 'bg-slate-700 text-slate-100'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
-              )}
-            >
-              {tab.label}
-              {!isRunning && tabCount[tab.id] > 0 && (
-                <span className={twMerge(
-                  'ml-1.5 text-xs rounded px-1',
-                  tab.id === 'error' ? 'bg-red-900/60 text-red-300'
-                  : tab.id === 'warning' ? 'bg-amber-900/60 text-amber-300'
-                  : tab.id === 'info' ? 'bg-sky-900/60 text-sky-300'
-                  : 'bg-slate-700 text-slate-300'
-                )}>
-                  {tabCount[tab.id]}
+          }
+        >
+          {!isRunning && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs" aria-live="polite">
+              {errorCount > 0 && (
+                <span className="rounded-full bg-red-500/10 px-2 py-0.5 tabular-nums text-red-200 ring-1 ring-inset ring-red-400/30">
+                  {errorCount} {errorCount === 1 ? 'error' : 'errors'}
                 </span>
               )}
-            </button>
-          ))}
-        </div>
+              {warningCount > 0 && (
+                <span className="rounded-full bg-amber-400/10 px-2 py-0.5 tabular-nums text-amber-200 ring-1 ring-inset ring-amber-400/25">
+                  {warningCount} {warningCount === 1 ? 'warning' : 'warnings'}
+                </span>
+              )}
+              {infoCount > 0 && (
+                <span className="rounded-full bg-white/[0.06] px-2 py-0.5 tabular-nums text-slate-300 ring-1 ring-inset ring-white/10">
+                  {infoCount} info
+                </span>
+              )}
+              {liveIssues.length === 0 && (
+                <span className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-emerald-300 ring-1 ring-inset ring-emerald-400/25">
+                  All clear
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Filter tabs — a segmented control */}
+          <div className="mt-3 flex w-full max-w-full gap-1 overflow-x-auto rounded-xl border border-white/[0.07] bg-slate-950/50 p-1 [scrollbar-width:none] sm:w-fit [&::-webkit-scrollbar]:hidden">
+            {TABS.map(tab => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  aria-pressed={isActive}
+                  className={twMerge(
+                    'inline-flex min-h-9 flex-1 flex-shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors sm:flex-none',
+                    'focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400/70',
+                    isActive ? 'bg-white/[0.08] text-slate-50 shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]' : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
+                  )}
+                >
+                  {tab.label}
+                  {!isRunning && tabCount[tab.id] > 0 && (
+                    <span className={twMerge(
+                      'rounded-full px-1.5 text-xs tabular-nums',
+                      tab.id === 'error' ? 'bg-red-500/10 text-red-200'
+                      : tab.id === 'warning' ? 'bg-amber-400/10 text-amber-200'
+                      : 'bg-white/[0.08] text-slate-300'
+                    )}>
+                      {tabCount[tab.id]}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </DialogHeader>
 
         {/* Issue list */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        <DialogBody className="space-y-3">
           {isRunning && (
-            <div className="flex items-center justify-center gap-3 py-12 text-slate-400">
-              <Icons.Loader className="w-5 h-5 animate-spin" />
+            <div className="flex items-center justify-center gap-3 py-12 text-slate-300" role="status">
+              <Icons.Continuity className="h-5 w-5 animate-ember text-amber-300" aria-hidden="true" />
               <span className="text-sm">Analysing campaign…</span>
             </div>
           )}
 
           {!isRunning && visibleIssues.length === 0 && (
             <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-              <Icons.CheckCircle className="w-10 h-10 text-green-400" />
-              <p className="text-slate-200 font-semibold">
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-400/10 ring-1 ring-inset ring-emerald-400/30" aria-hidden="true">
+                <Icons.CheckCircle className="h-6 w-6 text-emerald-300" />
+              </span>
+              <p className="font-serif text-base font-semibold text-slate-100">
                 {liveIssues.length === 0
                   ? 'No issues found! Your campaign is consistent.'
                   : 'No issues in this category.'}
               </p>
               {liveIssues.length === 0 && (
-                <p className="text-slate-400 text-sm">
+                <p className="text-sm italic text-slate-400">
                   All entity references, hierarchies, and relationships look good.
                 </p>
               )}
@@ -340,27 +406,27 @@ export const ContinuityChecker: React.FC<ContinuityCheckerProps> = ({
             <IssueCard
               key={issue.id}
               issue={issue}
+              campaign={campaign}
               onDismiss={handleDismiss}
               onNavigate={onNavigate}
             />
           ))}
-        </div>
+        </DialogBody>
 
         {/* Footer */}
-        <div className="px-4 py-3 border-t border-slate-700 flex items-center justify-between flex-shrink-0">
-          <p className="text-xs text-slate-500">
+        <DialogFooter className="justify-between">
+          <p className="text-xs tabular-nums text-slate-400">
             {dismissedIds.size > 0 && `${dismissedIds.size} dismissed this session`}
           </p>
           <Button
             variant="secondary"
-            size="sm"
             type="button"
             onClick={onClose}
           >
             Close
           </Button>
-        </div>
-      </div>
+        </DialogFooter>
+      </DialogPanel>
     </DialogShell>
   );
 };

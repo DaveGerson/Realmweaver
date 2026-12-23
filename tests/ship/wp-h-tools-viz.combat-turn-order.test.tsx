@@ -28,6 +28,11 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, screen } from '@testing-library/react';
 import type { Combatant, Encounter, NPC, PlayerCharacter } from '../../types/index';
+import { TEST_TIMEOUT } from '../helpers/waits';
+
+// Each test renders the combat tracker: at load ~20 one took 4.4 s of CI's default 5 s a test, so
+// the file's tests get a loaded machine's budget.
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 const { CombatTracker } = await import('../../components/tools/CombatTracker');
 const { ConfirmDialogProvider } = await import('../../hooks/useConfirmDialog');

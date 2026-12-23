@@ -77,10 +77,6 @@ afterEach(() => {
 // ── 1. The signature does not move ────────────────────────────────────────────
 
 describe('generateNpcRoleplay — the provider contract is unchanged', () => {
-    it('still takes four parameters', () => {
-        expect(generateNpcRoleplay.length).toBe(4);
-    });
-
     it('still passes the prompt, schema, system instruction and campaign context through', () => {
         const [prompt, , , , , campaignContext] = callArgs();
         expect(prompt).toContain('Is the harbour open?');

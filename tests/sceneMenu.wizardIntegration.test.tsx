@@ -25,16 +25,18 @@
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, cleanup, screen, fireEvent, within, waitFor, act } from '@testing-library/react';
+import { cleanup, screen, fireEvent, within, waitFor, act } from '@testing-library/react';
+import { renderWithConfirm as render } from './helpers/renderWithConfirm';
 import type { Campaign, SessionLog, Beat } from '../types/index';
 
 const h = vi.hoisted(() => ({
+  getActiveCampaign: vi.fn(),
   createSessionLog: vi.fn((_newLogData: Omit<SessionLog, 'id'>) => 'sess-new'),
   goLive: vi.fn(),
   hasColdOpenMaterial: vi.fn(() => false),
   generateColdOpen: vi.fn(async () => 'COLD OPEN'),
   generateStrongStart: vi.fn(async () => 'STRONG START'),
-  generateSceneMenu: vi.fn(async (_context?: string, _isMockMode?: boolean) => [
+  generateSceneMenu: vi.fn(async (_context?: string, _isMockMode?: boolean, _signal?: AbortSignal) => [
     { title: 'Ambush at the ford', hook: 'A rope bridge, half-cut.' },
     { title: 'A stranger at the door' },
     { title: 'The bell rings early' },
@@ -42,7 +44,12 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('../services/campaignService', () => ({
-  campaignService: { createSessionLog: h.createSessionLog, goLive: h.goLive },
+  campaignService: {
+    inDocument: <T,>(_id: string, write: () => T) => write(),
+    getActiveCampaign: h.getActiveCampaign,
+    createSessionLog: h.createSessionLog,
+    goLive: h.goLive,
+  },
 }));
 
 vi.mock('../services/aiService', () => ({
@@ -53,6 +60,11 @@ vi.mock('../services/aiService', () => ({
 }));
 
 import { SessionPrepWizard } from '../components/dialogs/SessionPrepWizard';
+import { TEST_TIMEOUT } from './helpers/waits';
+
+// Each test renders the Session Prep wizard: on a loaded machine one passed CI's default 5 s a test
+// (5.4 s at load ~20).
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -102,6 +114,7 @@ const pressGoLive = () => {
 };
 
 beforeEach(() => {
+  h.getActiveCampaign.mockReturnValue(campaign);
   h.createSessionLog.mockClear();
   h.goLive.mockClear();
   h.generateSceneMenu.mockClear();
@@ -294,5 +307,118 @@ describe('Scene Menu Generator — when nothing usable comes back', () => {
 
     await screen.findByText('504 gateway timeout');
     expect(suggestButton()).toBeTruthy();
+  });
+});
+
+// ── 6. Cancel and leaving the step ────────────────────────────────────────────
+
+describe('Scene Menu Generator — Cancel and leaving the step', () => {
+  it('aborts on Cancel, focuses "Suggest a few", keeps typed work, and blocks a late resolve even after a new request starts', async () => {
+    let firstSignal: AbortSignal | undefined;
+    let resolveFirst!: (value: Awaited<ReturnType<typeof h.generateSceneMenu>>) => void;
+    let secondSignal: AbortSignal | undefined;
+    let resolveSecond!: (value: Awaited<ReturnType<typeof h.generateSceneMenu>>) => void;
+
+    h.generateSceneMenu
+      .mockImplementationOnce((_ctx, _mock, signal) => new Promise(resolve => {
+        firstSignal = signal;
+        resolveFirst = resolve;
+      }))
+      .mockImplementationOnce((_ctx, _mock, signal) => new Promise(resolve => {
+        secondSignal = signal;
+        resolveSecond = resolve;
+      }));
+
+    openBeats();
+    fireEvent.change(screen.getByRole('textbox', { name: /add a beat/i }), { target: { value: 'Already added beat' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Add beat$/i }));
+    fireEvent.change(screen.getByRole('textbox', { name: /add a beat/i }), { target: { value: 'Keep this typed beat' } });
+
+    fireEvent.click(suggestButton());
+    expect(h.generateSceneMenu).toHaveBeenCalledTimes(1);
+    expect(firstSignal).toBeInstanceOf(AbortSignal);
+    expect(firstSignal!.aborted).toBe(false);
+    expect((suggestButton() as HTMLButtonElement).disabled).toBe(true);
+
+    const cancelButton = screen.getByRole('button', { name: /^Cancel$/i });
+    fireEvent.click(cancelButton);
+
+    expect(firstSignal!.aborted).toBe(true);
+    expect(screen.queryByRole('button', { name: /^Cancel$/i })).toBeNull();
+    expect((suggestButton() as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(suggestButton());
+    expect((beatFields()[0] as HTMLInputElement).value).toBe('Already added beat');
+    expect((screen.getByRole('textbox', { name: /add a beat/i }) as HTMLInputElement).value).toBe('Keep this typed beat');
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByText(/generation failed|nothing came back/i)).toBeNull();
+
+    // Start a second request while the first aborted promise is still pending.
+    fireEvent.click(suggestButton());
+    expect(h.generateSceneMenu).toHaveBeenCalledTimes(2);
+    expect(secondSignal).toBeInstanceOf(AbortSignal);
+    expect(secondSignal!.aborted).toBe(false);
+
+    // Late resolution of the cancelled first request must not render or clear the second request's latch.
+    await act(async () => {
+      resolveFirst([{ title: 'Late suggestion' }]);
+    });
+    expect(screen.queryByRole('checkbox', { name: 'Late suggestion' })).toBeNull();
+    expect((suggestButton() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(suggestButton());
+    expect(h.generateSceneMenu).toHaveBeenCalledTimes(2);
+
+    // Completing the second request renders only its own suggestions.
+    await act(async () => {
+      resolveSecond([{ title: 'Fresh suggestion' }]);
+    });
+    await screen.findByRole('checkbox', { name: 'Fresh suggestion' });
+    expect(screen.queryByRole('checkbox', { name: 'Late suggestion' })).toBeNull();
+  });
+
+  it('ignores a late rejection after Cancel and keeps "Suggest a few" ready', async () => {
+    let firstSignal: AbortSignal | undefined;
+    let rejectFirst!: (reason?: unknown) => void;
+    h.generateSceneMenu.mockImplementationOnce((_ctx, _mock, signal) => new Promise((_resolve, reject) => {
+      firstSignal = signal;
+      rejectFirst = reject;
+    }));
+
+    openBeats();
+    fireEvent.click(suggestButton());
+    fireEvent.click(screen.getByRole('button', { name: /^Cancel$/i }));
+    expect(firstSignal!.aborted).toBe(true);
+
+    await act(async () => {
+      rejectFirst(new Error('late failure'));
+    });
+
+    expect(screen.queryByText('late failure')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect((suggestButton() as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('aborts the request when leaving the Beats step and ignores its late answer', async () => {
+    let signal: AbortSignal | undefined;
+    let resolveMenu!: (value: Awaited<ReturnType<typeof h.generateSceneMenu>>) => void;
+    h.generateSceneMenu.mockImplementationOnce((_ctx, _mock, sig) => new Promise(resolve => {
+      signal = sig;
+      resolveMenu = resolve;
+    }));
+
+    openBeats();
+    fireEvent.click(suggestButton());
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(signal!.aborted).toBe(false);
+
+    gotoStep(/^Strong Start/);
+    expect(signal!.aborted).toBe(true);
+
+    await act(async () => {
+      resolveMenu([{ title: 'Stale after leaving' }]);
+    });
+
+    gotoStep(/^Beats/);
+    expect(screen.queryByRole('checkbox', { name: 'Stale after leaving' })).toBeNull();
+    expect((suggestButton() as HTMLButtonElement).disabled).toBe(false);
   });
 });

@@ -34,7 +34,8 @@ vi.mock('../../services/aiService', () => ({
   generateEnhancedText: vi.fn(),
 }));
 
-const storeState = { campaigns: [], activeCampaignId: null, saveStatus: 'idle', lastSavedAt: null, appStatus: 'editing' };
+// A document is open: the editors write their AI answers into it through inDocument.
+const storeState = { campaigns: [], activeCampaignId: 'camp-1', saveStatus: 'idle', lastSavedAt: null, appStatus: 'editing' };
 vi.mock('../../services/campaignService', () => ({
   campaignService: {
     createNpc: vi.fn(() => 'npc-generated'),
@@ -42,6 +43,7 @@ vi.mock('../../services/campaignService', () => ({
     subscribe: () => () => {},
     getState: () => storeState,
     getActiveCampaign: () => undefined,
+    inDocument: (_docId: string, write: () => unknown) => write(),
   },
 }));
 

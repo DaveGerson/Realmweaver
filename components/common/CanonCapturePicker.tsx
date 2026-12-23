@@ -57,8 +57,11 @@ export const CanonCapturePicker: React.FC<CanonCapturePickerProps> = ({
         onSave(kind, trimmedName);
     };
 
+    // Built to live in a narrow column (the Session Runner's running log): the
+    // chips wrap, the name field takes the full width, and Save / Cancel sit
+    // under it and wrap rather than squeeze.
     return (
-        <div className="bg-slate-800/70 border border-slate-700 rounded-lg p-2.5 space-y-2">
+        <div className="min-w-0 space-y-2 rounded-xl border border-white/[0.08] bg-white/[0.03] p-2.5">
             <div role="radiogroup" aria-label="Canon entity type" className="flex flex-wrap gap-1.5">
                 {KIND_OPTIONS.map(({ kind: optionKind, label, icon: Icon }) => {
                     const selected = kind === optionKind;
@@ -70,13 +73,14 @@ export const CanonCapturePicker: React.FC<CanonCapturePickerProps> = ({
                             aria-checked={selected}
                             onClick={() => setKind(optionKind)}
                             className={twMerge(
-                                "flex items-center gap-1 text-xs px-2 py-1 rounded-md transition-colors border",
+                                'flex min-h-10 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors',
+                                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 md:min-h-8',
                                 selected
-                                    ? "bg-amber-900/40 text-amber-300 border-amber-600/50"
-                                    : "bg-slate-800 text-slate-500 border-slate-700 hover:text-slate-400 hover:border-slate-600"
+                                    ? 'border-amber-300/40 bg-amber-400/[0.08] text-amber-100'
+                                    : 'border-white/[0.08] bg-white/[0.04] text-slate-300 hover:border-white/[0.16] hover:bg-white/[0.07] hover:text-slate-100'
                             )}
                         >
-                            <Icon className="w-3.5 h-3.5" />
+                            <Icon className={twMerge('w-3.5 h-3.5 flex-shrink-0', selected ? 'text-amber-300' : 'text-slate-400')} aria-hidden="true" />
                             {label}
                         </button>
                     );
@@ -93,14 +97,14 @@ export const CanonCapturePicker: React.FC<CanonCapturePickerProps> = ({
                 placeholder="Name"
                 aria-label="Canon entity name"
                 autoFocus
-                className={twMerge(inputBaseClasses, "w-full px-2 py-1.5 text-sm")}
+                className={twMerge(inputBaseClasses, 'block w-full min-w-0 px-2.5 py-1.5 text-sm')}
             />
-            <div className="flex gap-1.5">
-                <Button variant="primary" size="sm" onClick={handleSave} disabled={!trimmedName} className="flex-1">
+            <div className="flex flex-wrap gap-1.5">
+                <Button variant="primary" size="sm" onClick={handleSave} disabled={!trimmedName} className="min-h-10 min-w-[6rem] flex-1 sm:flex-none md:min-h-8">
                     <Icons.Check className="w-3.5 h-3.5 mr-1" />
                     Save
                 </Button>
-                <Button variant="secondary" size="sm" onClick={onCancel} className="flex-1">
+                <Button variant="secondary" size="sm" onClick={onCancel} className="min-h-10 min-w-[6rem] flex-1 sm:flex-none md:min-h-8">
                     Cancel
                 </Button>
             </div>

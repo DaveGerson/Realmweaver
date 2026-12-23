@@ -4,7 +4,7 @@
  * duplicateCampaign builds a full old-id → new-id remap table but the entity
  * mappers skip several reference fields:
  *   - locations: controllingFactionId, connections[].targetLocationId
- *   - secrets:   linkedEntityIds, revealedInSessionId
+ *   - secrets:   linkedEntityIds
  *   - every entity type: mentionedEntityIds
  *   - sessionLogs: structuredNotes[].taggedEntityIds
  *
@@ -49,7 +49,7 @@ function seedSource(service: ReturnType<CreateCampaignStoreFn>) {
     });
 
     const secretId = service.createSecret({
-        title: 'The Betrayal', content: '', category: 'secret', isRevealed: false,
+        title: 'The Betrayal', content: '', category: 'secret',
         linkedEntityIds: [npcId, keepId],
     });
 

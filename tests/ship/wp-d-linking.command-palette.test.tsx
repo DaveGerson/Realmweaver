@@ -22,6 +22,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, fireEvent, screen } from '@testing-library/react';
 import { CommandPalette } from '../../components/common/CommandPalette';
 import { ENTITY_TYPE_CONFIG } from '../../utils/entityUtils';
+import { TEST_TIMEOUT } from '../helpers/waits';
+
+// Each test renders the command palette: at load ~20 one took 3.0 s of CI's default 5 s a test, so
+// the file's tests get a loaded machine's budget.
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 const scene = {
     id: 'scene-7', title: 'The Gatehouse Ambush', type: 'combat', status: 'planned',
@@ -76,7 +81,7 @@ function renderPalette(overrides: Record<string, any> = {}): Handlers {
 }
 
 function searchInput(): HTMLInputElement {
-    return screen.getByPlaceholderText(/Search entities/i) as HTMLInputElement;
+    return screen.getByPlaceholderText(/Search this campaign/i) as HTMLInputElement;
 }
 
 beforeEach(() => {
@@ -85,6 +90,125 @@ beforeEach(() => {
 });
 
 afterEach(() => cleanup());
+
+describe('command palette keyboard scrolling', () => {
+    function mockListLayout(option: HTMLElement, contentTop: number) {
+        const list = screen.getByRole('listbox');
+        // The real list is below the search field; its option offsetParent is
+        // the outer panel, so offsetTop includes a 54px header outside the list.
+        Object.defineProperties(list, {
+            clientHeight: { configurable: true, value: 160 },
+            clientTop: { configurable: true, value: 0 },
+        });
+        vi.spyOn(list, 'getBoundingClientRect').mockImplementation(() => ({
+            top: 120, bottom: 280, height: 160,
+        } as DOMRect));
+        Object.defineProperties(option, {
+            offsetTop: { configurable: true, value: contentTop + 54 },
+            offsetHeight: { configurable: true, value: 44 },
+        });
+        vi.spyOn(option, 'getBoundingClientRect').mockImplementation(() => ({
+            top: 120 + contentTop - list.scrollTop,
+            bottom: 164 + contentTop - list.scrollTop,
+            height: 44,
+        } as DOMRect));
+        return list;
+    }
+
+    it('reveals the entire selected row when navigating upward in a scrolled list', () => {
+        renderPalette();
+        fireEvent.keyDown(searchInput(), { key: 'ArrowDown' });
+        const option = screen.getAllByRole('option')[0];
+        const list = mockListLayout(option, 80);
+        list.scrollTop = 200;
+        (Element.prototype as any).scrollIntoView.mockClear();
+
+        fireEvent.keyDown(searchInput(), { key: 'ArrowUp' });
+
+        expect(option.getAttribute('aria-selected')).toBe('true');
+        expect(option.getBoundingClientRect().top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top);
+        expect(option.getBoundingClientRect().bottom).toBeLessThanOrEqual(list.getBoundingClientRect().bottom);
+        expect((Element.prototype as any).scrollIntoView).not.toHaveBeenCalled();
+    });
+
+    it('scrolls only far enough to reveal the next row below the viewport', () => {
+        renderPalette();
+        const option = screen.getAllByRole('option')[1];
+        const list = mockListLayout(option, 260);
+        (Element.prototype as any).scrollIntoView.mockClear();
+
+        fireEvent.keyDown(searchInput(), { key: 'ArrowDown' });
+
+        expect(option.getAttribute('aria-selected')).toBe('true');
+        expect(option.getBoundingClientRect().bottom).toBe(list.getBoundingClientRect().bottom);
+        expect(option.getBoundingClientRect().top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top);
+        expect((Element.prototype as any).scrollIntoView).not.toHaveBeenCalled();
+    });
+
+  function mockPrimaryOffsetLayout(
+    list: HTMLElement,
+    option: HTMLElement,
+    offsetTop: number,
+    scale = 1,
+  ) {
+    Object.defineProperties(list, {
+      clientHeight: { configurable: true, value: 160 },
+      clientTop: { configurable: true, value: 0 },
+    });
+    Object.defineProperties(option, {
+      offsetParent: { configurable: true, value: list },
+      offsetTop: { configurable: true, value: offsetTop },
+      offsetHeight: { configurable: true, value: 44 },
+    });
+    // Simulate CSS transform: scale(...) animation (e.g. zoom-in-95):
+    // getBoundingClientRect() returns scaled coordinates while offsetTop/offsetHeight/clientHeight stay unscaled.
+    vi.spyOn(list, 'getBoundingClientRect').mockImplementation(() => ({
+      top: 120,
+      bottom: 120 + 160 * scale,
+      height: 160 * scale,
+    } as DOMRect));
+    vi.spyOn(option, 'getBoundingClientRect').mockImplementation(() => ({
+      top: 120 + (offsetTop - list.scrollTop) * scale,
+      bottom: 120 + (offsetTop + 44 - list.scrollTop) * scale,
+      height: 44 * scale,
+    } as DOMRect));
+  }
+
+  it('marks [role="listbox"] relative and uses exact unscaled offsetParent layout when scrolling down and up under CSS scale(0.96)', () => {
+    renderPalette();
+    const list = screen.getByRole('listbox');
+    expect(list.className.split(/\s+/)).toContain('relative');
+
+    const options = screen.getAllByRole('option');
+    const firstOption = options[0];
+    const secondOption = options[1];
+
+    // Configure primary offsetParent === container layout with simulated zoom-in-95 transform: scale(0.96).
+    // Under scale(0.96), fallback getBoundingClientRect() would miscompute scrollTop by (1 - 0.96) * delta.
+    mockPrimaryOffsetLayout(list, secondOption, 260, 0.96);
+    list.scrollTop = 0;
+    const scrollIntoViewSpy = (
+      Element.prototype as unknown as { scrollIntoView: ReturnType<typeof vi.fn> }
+    ).scrollIntoView;
+    scrollIntoViewSpy.mockClear();
+
+    // Scroll down to option 1: itemBottom = 260 + 44 = 304, viewBottom = 160 -> exact scrollTop = 304 - 160 = 144
+    fireEvent.keyDown(searchInput(), { key: 'ArrowDown' });
+    expect(secondOption.getAttribute('aria-selected')).toBe('true');
+    expect(list.scrollTop).toBe(144);
+    expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+
+    // Simulate scrolled past firstOption (offsetTop = 80) and navigate back up under scale(0.96)
+    mockPrimaryOffsetLayout(list, firstOption, 80, 0.96);
+    list.scrollTop = 200;
+
+    // Scroll up to option 0: itemTop = 80 < viewTop (200) -> exact scrollTop = 80
+    fireEvent.keyDown(searchInput(), { key: 'ArrowUp' });
+    expect(firstOption.getAttribute('aria-selected')).toBe('true');
+    expect(list.scrollTop).toBe(80);
+    expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+  });
+});
 
 // ── #49 — Recent must reflect the live campaign ─────────────────────────────
 
@@ -158,6 +282,27 @@ describe('wp-d-linking #98 — palette results need listbox semantics', () => {
         const live = document.querySelector('[aria-live="polite"]');
         expect(live).not.toBeNull();
         expect(live!.textContent).toMatch(/\d/);
+    });
+});
+
+describe('document-scoped quick actions and search', () => {
+  it('labels collection navigation honestly while create screens are an explicit follow-on action', () => {
+    const handlers = renderPalette();
+    const browse = screen.getByRole('option', { name: /Browse NPCs.*Find or create characters/i });
+    fireEvent.click(browse);
+    expect(handlers.onNavigateTo).toHaveBeenCalledWith('npcs');
+    expect(handlers.onClose).toHaveBeenCalled();
+  });
+
+  it('matches a late trait and full scene GM notes, beyond each shortened preview', () => {
+        renderPalette({
+            npcs: [{ id: 'npc-long', name: 'Seren Vale', description: 'A traveller.', traits: `Quiet and kind. ${'Keeps a journal. '.repeat(12)}late-trait-token` }] as any,
+            adventures: [{ ...adventure, scenes: [{ ...scene, gmNotes: `${'Quiet harbour. '.repeat(12)}late-scene-token` }] }] as any,
+        });
+        fireEvent.change(searchInput(), { target: { value: 'late-trait-token' } });
+        expect(screen.getByRole('option', { name: /Seren Vale/ })).toBeTruthy();
+        fireEvent.change(searchInput(), { target: { value: 'late-scene-token' } });
+        expect(screen.getByRole('option', { name: /The Gatehouse Ambush/ })).toBeTruthy();
     });
 });
 

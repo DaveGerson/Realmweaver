@@ -6,7 +6,11 @@ import { Button } from '@/components/common/Button';
 import { twMerge } from 'tailwind-merge';
 import { campaignService } from '@/services/campaignService';
 import { CombatTracker } from '@/components/tools/CombatTracker';
+import { PlannedFightBar } from '@/components/tools/PlannedFightBar';
+import { buildCombatant, combatantDataFromNpc } from '@/utils/combatants';
 import { DialogShell } from '@/components/common/DialogShell';
+import { DialogPanel, DialogHeader, DialogBody, DialogFooter } from '@/components/common/DialogFrame';
+import { inputBaseClasses } from '@/components/common/Textarea';
 // Lazy-loaded — only bundled when the session end flow is triggered
 const SessionEndWizard = React.lazy(() => import('@/components/dialogs/SessionEndWizard').then(m => ({ default: m.SessionEndWizard })));
 import { estimatePcHp, createDefaultLocation } from '@/utils/entityUtils';
@@ -18,23 +22,218 @@ import type { SpotlightTonightEntry } from './session/SceneListPanel';
 import { ActiveScenePanel } from './session/ActiveScenePanel';
 import { QuickToolsPanel } from './session/QuickToolsPanel';
 import { RunningLog } from './session/RunningLog';
-
-/** Try to extract HP from a freeform NPC stats string. Returns null if not found. */
-const parseHpFromStats = (stats: string | undefined): number | null => {
-    if (!stats) return null;
-    const match = stats.match(/(?:hp|hit\s*points)\s*[:=\-–—]?\s*(\d+)/i);
-    return match ? parseInt(match[1], 10) : null;
-};
+import { newId } from '@/utils/newId';
+import { linkedPlotIds, sessionPlotIds } from '@/utils/sessionPlots';
 
 /** A session log written before the Stage existed reads as an empty Stage. */
 const EMPTY_STAGE: SessionStage = { npcIds: [] };
 
+function buildStageSummary(
+    activeScene: Scene | undefined,
+    presentLocationName: string | undefined,
+    presentNpcs: NPC[],
+    stage: SessionStage
+): string | undefined {
+    const parts: string[] = [];
+    if (activeScene) parts.push(`The current scene is "${activeScene.title}".`);
+    const placeName = presentLocationName ?? (stage.place?.trim() || null);
+    if (placeName) parts.push(`The party is at ${placeName}.`);
+    if (presentNpcs.length > 0) parts.push(`Present: ${presentNpcs.map(n => n.name).join(', ')}.`);
+    const focus = stage.focus?.trim();
+    if (focus) parts.push(`Right now: ${focus}`);
+    return parts.length > 0 ? parts.join(' ') : undefined;
+}
+
+function handleQuickMenuKeyDown(
+    e: React.KeyboardEvent<HTMLDivElement>,
+    closeMenu: () => void
+): void {
+    if (e.key === 'Escape') {
+        e.preventDefault();
+        closeMenu();
+        return;
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+    if (items.length === 0) return;
+    const currentIdx = items.indexOf(document.activeElement as HTMLElement);
+    const nextIdx =
+        currentIdx < 0
+            ? e.key === 'ArrowDown'
+                ? 0
+                : items.length - 1
+            : (currentIdx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[nextIdx]?.focus();
+}
+
+export interface WorldResearchViewProps {
+    campaign: Campaign;
+    presentLocationName?: string | null;
+    presentNpcs?: NPC[];
+    onNavigate?: (entityType: QuickCardEntityType, entityId: string) => void;
+}
+
+export const WorldResearchView: React.FC<WorldResearchViewProps> = ({
+    campaign,
+    presentLocationName,
+    presentNpcs = [],
+    onNavigate,
+}) => {
+    const [query, setQuery] = useState('');
+
+    const loreEntries = useMemo(() => {
+        const items: { id: string; type: QuickCardEntityType; entityId: string; kind: string; title: string; summary: string }[] = [];
+        for (const article of campaign.articles ?? []) {
+            items.push({
+                id: `article:${article.id}`,
+                type: 'article',
+                entityId: article.id,
+                kind: 'Lore Article',
+                title: article.title,
+                summary: article.content || '',
+            });
+        }
+        for (const faction of campaign.factions ?? []) {
+            items.push({
+                id: `faction:${faction.id}`,
+                type: 'faction',
+                entityId: faction.id,
+                kind: 'Faction',
+                title: faction.name,
+                summary: [faction.description, faction.goals].filter(Boolean).join(' · '),
+            });
+        }
+        for (const npc of campaign.npcs ?? []) {
+            items.push({
+                id: `npc:${npc.id}`,
+                type: 'npc',
+                entityId: npc.id,
+                kind: 'NPC',
+                title: npc.name,
+                summary: [npc.description, npc.motivations, npc.traits].filter(Boolean).join(' · '),
+            });
+        }
+        for (const loc of campaign.locations ?? []) {
+            items.push({
+                id: `location:${loc.id}`,
+                type: 'location',
+                entityId: loc.id,
+                kind: 'Location',
+                title: loc.name,
+                summary: loc.description || '',
+            });
+        }
+        for (const item of campaign.items ?? []) {
+            items.push({
+                id: `item:${item.id}`,
+                type: 'item',
+                entityId: item.id,
+                kind: 'Item',
+                title: item.name,
+                summary: [item.description, item.properties].filter(Boolean).join(' · '),
+            });
+        }
+        return items;
+    }, [campaign.articles, campaign.factions, campaign.npcs, campaign.locations, campaign.items]);
+
+    const filteredEntries = useMemo(() => {
+        const q = query.trim().toLowerCase();
+        if (!q) return loreEntries.slice(0, 8);
+        return loreEntries
+            .filter(entry => entry.title.toLowerCase().includes(q) || entry.summary.toLowerCase().includes(q) || entry.kind.toLowerCase().includes(q))
+            .slice(0, 12);
+    }, [loreEntries, query]);
+
+    const quickPrompts = useMemo(() => {
+        const chips: string[] = [];
+        if (presentLocationName) chips.push(presentLocationName);
+        for (const npc of presentNpcs.slice(0, 4)) {
+            if (npc.name && !chips.includes(npc.name)) chips.push(npc.name);
+        }
+        return chips;
+    }, [presentLocationName, presentNpcs]);
+
+    return (
+        <section aria-label="Lore Research" className="space-y-4">
+            <div className="space-y-2">
+                <label className="block text-xs font-semibold uppercase tracking-[0.16em] text-amber-300/90" htmlFor="session-lore-search">
+                    Search campaign lore
+                </label>
+                <div className="relative">
+                    <Icons.Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                    <input
+                        id="session-lore-search"
+                        type="search"
+                        value={query}
+                        onChange={e => setQuery(e.target.value)}
+                        placeholder="Search NPCs, places, factions, lore articles…"
+                        aria-label="Search campaign lore"
+                        className={twMerge(inputBaseClasses, 'w-full pl-9 pr-3 py-2 text-sm')}
+                    />
+                </div>
+                {quickPrompts.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <span className="text-xs text-slate-400">On stage:</span>
+                        {quickPrompts.map(label => (
+                            <Button
+                                key={label}
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setQuery(label)}
+                                className="h-7 px-2.5 text-xs text-amber-200 hover:text-amber-100"
+                            >
+                                {label}
+                            </Button>
+                        ))}
+                    </div>
+                )}
+            </div>
+
+            {filteredEntries.length > 0 ? (
+                <ul className="space-y-2" aria-label="Campaign lore matches">
+                    {filteredEntries.map(entry => (
+                        <li key={entry.id} className="rounded-xl border border-white/[0.08] bg-slate-800/60 p-3 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                                <h4 className="font-serif text-base font-semibold text-amber-100">
+                                    {onNavigate ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => onNavigate(entry.type, entry.entityId)}
+                                            className="rounded text-left underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                                        >
+                                            {entry.title}
+                                        </button>
+                                    ) : entry.title}
+                                </h4>
+                                <span className="rounded-full border border-white/10 bg-slate-900/70 px-2 py-0.5 text-[11px] font-medium text-slate-300">
+                                    {entry.kind}
+                                </span>
+                            </div>
+                            {entry.summary && (
+                                <p className="text-sm text-slate-300 leading-relaxed line-clamp-3">{entry.summary}</p>
+                            )}
+                        </li>
+                    ))}
+                </ul>
+            ) : (
+                <p className="text-sm italic text-slate-400">
+                    {query.trim() ? `No campaign entries match "${query.trim()}".` : 'No lore entries written in this campaign yet.'}
+                </p>
+            )}
+
+        </section>
+    );
+};
+
 interface SessionRunnerProps {
+    canRecordDiscovery?: boolean;
     campaign: Campaign;
     sessionLog: SessionLog;
     isMockMode: boolean;
     onEndSession: () => void;
-    onOpenCoach: () => void;
+    onOpenCoach?: () => void;
     onNavigate?: (entityType: QuickCardEntityType, entityId: string) => void;
 }
 
@@ -43,6 +242,7 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
     sessionLog,
     isMockMode,
     onEndSession,
+    canRecordDiscovery = true,
     onOpenCoach,
     onNavigate,
 }) => {
@@ -88,6 +288,7 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
     // Top-level UI state
     const [showEndWizard, setShowEndWizard] = useState(false);
     const [showCombatPanel, setShowCombatPanel] = useState(false);
+    const [showLoreDrawer, setShowLoreDrawer] = useState(false);
     const [mobileTab, setMobileTab] = useState<'scenes' | 'active' | 'tools'>('active');
     const [fabOpen, setFabOpen] = useState(false);
     const fabMenuRef = useRef<HTMLDivElement>(null);
@@ -250,15 +451,10 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
     // One line about what is on stage right now, for the zero-prompt tools
     // (Complicate This, GM Intrusion). Built from the Stage as well as the
     // scene, so it exists in a freeform session with no scene at all.
-    const stageSummary = useMemo(() => {
-        const parts: string[] = [];
-        if (activeScene) parts.push(`The current scene is "${activeScene.title}".`);
-        const placeName = presentLocation?.name ?? (stage.place?.trim() || null);
-        if (placeName) parts.push(`The party is at ${placeName}.`);
-        if (presentNpcs.length > 0) parts.push(`Present: ${presentNpcs.map(n => n.name).join(', ')}.`);
-        if (stage.focus?.trim()) parts.push(`Right now: ${stage.focus.trim()}`);
-        return parts.length > 0 ? parts.join(' ') : undefined;
-    }, [activeScene, presentLocation, presentNpcs, stage.place, stage.focus]);
+    const stageSummary = useMemo(
+        () => buildStageSummary(activeScene, presentLocation?.name, presentNpcs, stage),
+        [activeScene, presentLocation?.name, presentNpcs, stage]
+    );
 
     const activeSceneIndex = sessionLog.plannedSceneIds.indexOf(campaign.activeSceneId ?? '');
     const hasNextScene = activeSceneIndex !== -1 && activeSceneIndex < sessionLog.plannedSceneIds.length - 1;
@@ -273,6 +469,14 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
             count: counts.get(pc.id) ?? 0,
         }));
     }, [campaign, sessionLog]);
+
+  // Active Plots in Quick Tools, so their clocks can be ticked at the table. The end-of-session
+  // review reads the same list.
+  const activePlotIds = useMemo(
+    () => sessionPlotIds(sessionLog, campaign.plots),
+    [sessionLog, campaign.plots],
+  );
+  const activePlotsFromCampaign = activePlotIds.length > 0 && linkedPlotIds(sessionLog, campaign.plots).length === 0;
 
     const previousSession = useMemo(() => {
         const completed = campaign.sessionLogs
@@ -336,12 +540,12 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
         if (!place) return;
         const { id: _unusedId, ...defaults } = createDefaultLocation();
         void _unusedId;
-        const newId = campaignService.createLocation({
+        const locationId = campaignService.createLocation({
             ...defaults,
             name: place,
             description: stage.focus?.trim() ?? '',
         });
-        campaignService.setStageLocation(newId);
+        campaignService.setStageLocation(locationId);
     }, [stage.place, stage.focus]);
 
     // A Quick NPC made with no scene active walks straight onto the Stage;
@@ -362,22 +566,12 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
         const encounter = campaign.activeEncounter;
         if (!encounter || encounter.combatants.length === 0) {
             const autoCombatants: Combatant[] = [
-                ...presentNpcs.map(npc => {
-                    const parsedHp = parseHpFromStats(npc.stats);
-                    return {
-                        id: crypto.randomUUID(),
-                        name: npc.name,
-                        type: 'npc' as CombatantType,
-                        initiative: 0,
-                        hp: parsedHp ?? 10,
-                        maxHp: parsedHp ?? 10,
-                        notes: npc.traits || '',
-                    };
-                }),
+        // The tracker's own reading of a person or creature: stat block first, then the stats text.
+        ...presentNpcs.map(npc => ({ ...buildCombatant(combatantDataFromNpc(npc)), notes: npc.traits || '' })),
                 ...(campaign.playerCharacters || []).map(pc => {
                     const pcHp = estimatePcHp(pc);
                     return {
-                        id: crypto.randomUUID(),
+                        id: newId(),
                         name: pc.characterSocial.characterName,
                         type: 'pc' as CombatantType,
                         initiative: 0,
@@ -388,7 +582,7 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
                 })
             ];
             const newEncounter: Encounter = {
-                id: encounter ? encounter.id : crypto.randomUUID(),
+                id: encounter ? encounter.id : newId(),
                 round: encounter ? encounter.round : 1,
                 turnIndex: 0,
                 combatants: autoCombatants,
@@ -429,69 +623,171 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
         campaignService.updatePlotProgression(plotId, next);
     }, [plotSessionStatus]);
 
+    // One item in the phone header's Quick tools menu.
+    const quickMenuItemClass =
+        'w-full flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-lg text-left text-sm text-slate-200 transition-colors hover:bg-white/[0.06] focus:outline-none focus:bg-white/[0.08]';
+
     return (
-        <div className="flex flex-col h-full bg-slate-950 relative">
-            {/* Session Header */}
-            <div className="flex items-center justify-between px-3 md:px-6 py-2 md:py-3 bg-slate-900 border-b border-slate-700 flex-shrink-0">
-                <div className="flex items-center gap-2 md:gap-3 min-w-0">
-                    <Icons.Live className="w-4 h-4 md:w-5 md:h-5 text-red-400 animate-pulse flex-shrink-0" />
-                    <h1 className="text-base md:text-lg font-bold text-white font-serif truncate">{sessionLog.title}</h1>
-                    {adventure && (
-                        <span className="hidden sm:inline text-sm text-slate-400 truncate">
-                            — {adventure.title}
-                        </span>
-                    )}
-                    <span className="hidden sm:inline text-sm font-mono text-amber-400 flex-shrink-0" title="Elapsed session time">
-                        {elapsedDisplay}
+        <section aria-label="Live session workspace" className="@container/runner relative flex h-full min-w-0 flex-col">
+            {/* Clicking anywhere outside the phone Quick tools menu closes it. */}
+            {fabOpen && (
+                <div
+                    aria-hidden="true"
+                    className="fixed inset-0 z-30 @min-[60rem]/runner:hidden"
+                    onClick={() => setFabOpen(false)}
+                />
+            )}
+
+            {/* Give the title its own line when the runner shares a narrow workspace with the app sidebar. */}
+            <div className="surface-glass relative z-40 grid shrink-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 border-b border-white/[0.07] px-3 py-2 @2xl/runner:flex @min-[60rem]/runner:gap-3 @min-[60rem]/runner:px-6 @min-[60rem]/runner:py-3">
+                <h1 className="col-span-2 min-w-0 break-words font-display text-xl font-semibold leading-tight text-slate-50 @2xl/runner:order-2 @2xl/runner:truncate @min-[60rem]/runner:text-2xl">{sessionLog.title}</h1>
+                <span className="inline-flex shrink-0 items-center gap-1.5 justify-self-start rounded-full border border-rose-400/30 bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.18em] text-rose-200 @2xl/runner:order-1">
+                    <span className="relative flex h-1.5 w-1.5" aria-hidden="true">
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-70"></span>
+                        <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-rose-400"></span>
                     </span>
-                </div>
-                <div className="flex items-center gap-1.5 md:gap-2 flex-shrink-0">
+                    Live
+                </span>
+                {adventure && (
+                    <span className="order-3 hidden truncate text-sm text-slate-400 @min-[60rem]/runner:inline">
+                        — {adventure.title}
+                    </span>
+                )}
+                <span className="order-4 hidden shrink-0 rounded-md border border-white/[0.08] bg-slate-950/60 px-2 py-0.5 font-mono text-xs tabular-nums text-amber-200 @min-[60rem]/runner:inline" title="Elapsed session time">
+                    {elapsedDisplay}
+                </span>
+                <div className="order-5 flex shrink-0 items-center justify-self-end gap-1.5 @2xl/runner:ml-auto @min-[60rem]/runner:gap-2">
                     <Button
-                        variant="primary"
+                        variant="secondary"
                         size="sm"
-                        onClick={onOpenCoach}
-                        className="hidden md:inline-flex"
+                        onClick={() => setShowLoreDrawer(true)}
                     >
-                        <Icons.Coach className="w-4 h-4 mr-2" />
-                        DM Coach
+                        <Icons.Search className="w-4 h-4 mr-2 text-amber-300" aria-hidden="true" />
+                        Look up lore
                     </Button>
+                    {onOpenCoach && (
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={onOpenCoach}
+                            className="hidden @min-[60rem]/runner:inline-flex"
+                        >
+                            <Icons.Coach className="w-4 h-4 mr-2 text-amber-300" aria-hidden="true" />
+                            DM Coach
+                        </Button>
+                    )}
+
+                    {/* Quick tools — a phone's shortcut menu, docked here in the header.
+                        It used to float over the bottom-right corner, right on top of
+                        the note composer's Add button. */}
+                    <div className="relative @min-[60rem]/runner:hidden">
+                        <Button
+                            ref={fabButtonRef}
+                            variant="icon"
+                            onClick={() => setFabOpen(p => !p)}
+                            aria-haspopup="menu"
+                            aria-expanded={fabOpen}
+                            aria-label="Quick tools"
+                            className={twMerge(
+                                'h-10 w-10 border border-white/10 bg-white/[0.06] text-amber-200 hover:bg-white/[0.1] hover:text-amber-100',
+                                fabOpen && 'border-amber-300/40 bg-white/[0.1]'
+                            )}
+                        >
+                            <Icons.Sparkles className="w-[18px] h-[18px]" aria-hidden="true" />
+                        </Button>
+                        {fabOpen && (
+                            <div
+                                ref={fabMenuRef}
+                                className="absolute right-0 top-full mt-2 w-60 rounded-xl border border-white/10 bg-slate-900 p-1.5 shadow-float animate-in fade-in slide-in-from-top-2"
+                                role="menu"
+                                aria-label="Quick tools"
+                                onKeyDown={e => handleQuickMenuKeyDown(e, () => setFabOpen(false))}
+                            >
+                                {onOpenCoach && (
+                                    <button
+                                        role="menuitem"
+                                        onClick={() => { onOpenCoach(); setFabOpen(false); }}
+                                        className={quickMenuItemClass}
+                                    >
+                                        <Icons.Coach className="w-4 h-4 text-amber-300 flex-shrink-0" aria-hidden="true" />
+                                        DM Coach
+                                    </button>
+                                )}
+                                <button
+                                    role="menuitem"
+                                    onClick={() => { setMobileTab('tools'); setFabOpen(false); }}
+                                    className={quickMenuItemClass}
+                                >
+                                    <Icons.Dice className="w-4 h-4 text-amber-300 flex-shrink-0" aria-hidden="true" />
+                                    Dice Roller
+                                </button>
+                                {canShowCombatTracker && (
+                                    <button
+                                        role="menuitem"
+                                        onClick={() => { handleOpenCombat(); setMobileTab('tools'); setFabOpen(false); }}
+                                        className={quickMenuItemClass}
+                                    >
+                                        <Icons.Combat className="w-4 h-4 text-red-300 flex-shrink-0" aria-hidden="true" />
+                                        Combat Tracker
+                                    </button>
+                                )}
+                                {canShowSecretsTracker && (
+                                    <button
+                                        role="menuitem"
+                                        onClick={() => { setMobileTab('tools'); setFabOpen(false); }}
+                                        className={quickMenuItemClass}
+                                    >
+                                        <Icons.Lock className="w-4 h-4 text-amber-300 flex-shrink-0" aria-hidden="true" />
+                                        Leads & Lore
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
                     <Button
                         variant="secondary"
                         size="sm"
                         onClick={handleEndSession}
                         aria-label="End Session"
                         title="End Session"
+                        className="h-10 @min-[60rem]/runner:h-auto"
                     >
-                        <Icons.Stop className="w-4 h-4" />
-                        <span className="hidden sm:inline ml-1.5">End Session</span>
+                        <Icons.Stop className="w-4 h-4" aria-hidden="true" />
+                        <span className="hidden @md/runner:inline ml-1.5">End Session</span>
                     </Button>
                 </div>
             </div>
 
             {/* Mobile Tab Bar */}
-            <div className="md:hidden flex-shrink-0 flex border-b border-slate-800 bg-slate-900">
+            <div className="@min-[60rem]/runner:hidden flex-shrink-0 flex border-b border-white/[0.07] bg-slate-950/40">
                 {([
-                    { id: 'scenes' as const, label: 'Scenes', icon: <Icons.Scenes className="w-4 h-4" /> },
-                    { id: 'active' as const, label: 'Active', icon: <Icons.Play className="w-4 h-4" /> },
-                    { id: 'tools' as const, label: 'Tools', icon: <Icons.Sparkles className="w-4 h-4" /> },
+                    { id: 'scenes' as const, label: 'Scenes', icon: <Icons.Scenes className="w-4 h-4" aria-hidden="true" /> },
+                    { id: 'active' as const, label: 'Active', icon: <Icons.Play className="w-4 h-4" aria-hidden="true" /> },
+                    { id: 'tools' as const, label: 'Tools', icon: <Icons.Sparkles className="w-4 h-4" aria-hidden="true" /> },
                 ] as const).map(tab => (
                     <button
                         key={tab.id}
                         onClick={() => setMobileTab(tab.id)}
+                        aria-pressed={mobileTab === tab.id}
                         className={twMerge(
-                            'flex-1 flex flex-col items-center gap-0.5 py-2 text-xs font-medium transition-colors min-h-[44px]',
+                            'relative flex-1 flex flex-col items-center gap-0.5 py-2 text-xs font-medium transition-colors min-h-[44px]',
+                            'focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400/70',
                             mobileTab === tab.id
-                                ? 'text-amber-400 border-b-2 border-amber-400'
+                                ? 'text-amber-200 bg-white/[0.04]'
                                 : 'text-slate-400 hover:text-slate-200'
                         )}
                     >
                         {tab.icon}
                         {tab.label}
+                        {mobileTab === tab.id && (
+                            <span aria-hidden="true" className="absolute inset-x-6 bottom-0 h-0.5 rounded-full bg-amber-300 shadow-[0_0_10px_rgb(246_212_126/0.6)]" />
+                        )}
                     </button>
                 ))}
             </div>
 
-            {/* Main 3-Column Layout */}
+            {/* Two 16rem rails need a 60rem workspace to leave the scene at least 28rem. */}
             <div className="flex-1 flex overflow-hidden">
                 <SceneListPanel
                     plannedScenes={plannedScenes}
@@ -545,6 +841,7 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
                     mobileTab={mobileTab}
                     canShowCombatTracker={canShowCombatTracker}
                     canShowSecretsTracker={canShowSecretsTracker}
+                    canRecordDiscovery={canRecordDiscovery}
                     onOpenCoach={onOpenCoach}
                     onOpenCombat={handleOpenCombat}
                     onCyclePlotStatus={cyclePlotStatus}
@@ -553,6 +850,8 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
                     presentNpcIds={presentNpcIds}
                     onNpcCreated={handleNpcCreated}
                     onTickPlotClock={handleTickPlotClock}
+                    activePlotIds={activePlotIds}
+                    activePlotsFromCampaign={activePlotsFromCampaign}
                 />
             </div>
 
@@ -561,104 +860,10 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
                 mobileTab={mobileTab}
             />
 
-            {/* Floating Action Button — mobile only */}
-            {mobileTab !== 'tools' && (
-                <>
-                    {fabOpen && (
-                        <div
-                            className="fixed inset-0 z-20 md:hidden"
-                            onClick={() => setFabOpen(false)}
-                        />
-                    )}
-                    <div className="fixed bottom-4 right-4 md:hidden z-30">
-                        {fabOpen && (
-                            <div
-                                ref={fabMenuRef}
-                                className="absolute bottom-16 right-0 bg-slate-800 border border-slate-700 rounded-xl shadow-2xl p-2 space-y-1 min-w-[180px]"
-                                role="menu"
-                                aria-label="Quick tools"
-                                onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
-                                    if (e.key === 'Escape') {
-                                        e.preventDefault();
-                                        setFabOpen(false);
-                                    }
-                                    const items = Array.from(
-                                        (e.currentTarget as HTMLDivElement).querySelectorAll<HTMLElement>('[role="menuitem"]')
-                                    );
-                                    const focused = document.activeElement as HTMLElement;
-                                    const currentIdx = items.indexOf(focused);
-                                    if (e.key === 'ArrowDown') {
-                                        e.preventDefault();
-                                        const next = currentIdx < items.length - 1 ? currentIdx + 1 : 0;
-                                        items[next]?.focus();
-                                    } else if (e.key === 'ArrowUp') {
-                                        e.preventDefault();
-                                        const prev = currentIdx > 0 ? currentIdx - 1 : items.length - 1;
-                                        items[prev]?.focus();
-                                    }
-                                }}
-                            >
-                                <button
-                                    role="menuitem"
-                                    onClick={() => { onOpenCoach(); setFabOpen(false); }}
-                                    className="w-full flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-lg text-sm text-slate-200 hover:bg-slate-700 transition-colors focus:outline-none focus:bg-slate-700"
-                                >
-                                    <Icons.Coach className="w-4 h-4 text-amber-400 flex-shrink-0" />
-                                    DM Coach
-                                </button>
-                                <button
-                                    role="menuitem"
-                                    onClick={() => { setMobileTab('tools'); setFabOpen(false); }}
-                                    className="w-full flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-lg text-sm text-slate-200 hover:bg-slate-700 transition-colors focus:outline-none focus:bg-slate-700"
-                                >
-                                    <Icons.Dice className="w-4 h-4 text-amber-400 flex-shrink-0" />
-                                    Dice Roller
-                                </button>
-                                {canShowCombatTracker && (
-                                    <button
-                                        role="menuitem"
-                                        onClick={() => { handleOpenCombat(); setMobileTab('tools'); setFabOpen(false); }}
-                                        className="w-full flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-lg text-sm text-slate-200 hover:bg-slate-700 transition-colors focus:outline-none focus:bg-slate-700"
-                                    >
-                                        <Icons.Combat className="w-4 h-4 text-red-400 flex-shrink-0" />
-                                        Combat Tracker
-                                    </button>
-                                )}
-                                {canShowSecretsTracker && (
-                                    <button
-                                        role="menuitem"
-                                        onClick={() => { setMobileTab('tools'); setFabOpen(false); }}
-                                        className="w-full flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-lg text-sm text-slate-200 hover:bg-slate-700 transition-colors focus:outline-none focus:bg-slate-700"
-                                    >
-                                        <Icons.Lock className="w-4 h-4 text-amber-400 flex-shrink-0" />
-                                        Secrets & Clues
-                                    </button>
-                                )}
-                            </div>
-                        )}
-                        <button
-                            ref={fabButtonRef}
-                            onClick={() => setFabOpen(p => !p)}
-                            aria-haspopup="menu"
-                            aria-expanded={fabOpen}
-                            className={twMerge(
-                                "w-14 h-14 rounded-full shadow-lg flex items-center justify-center transition-colors",
-                                fabOpen
-                                    ? "bg-amber-500 text-white"
-                                    : "bg-amber-600 hover:bg-amber-500 text-white"
-                            )}
-                            aria-label="Quick tools"
-                        >
-                            <Icons.Sparkles className={twMerge("w-6 h-6 transition-transform", fabOpen && "rotate-45")} />
-                        </button>
-                    </div>
-                </>
-            )}
-
             {/* Session End Wizard */}
             {showEndWizard && (
                 <Suspense fallback={null}>
-                    <SessionEndWizard
+          <SessionEndWizard key={JSON.stringify([campaign.id, sessionLog.id])}
                         campaign={campaign}
                         sessionLog={sessionLog}
                         isMockMode={isMockMode}
@@ -679,36 +884,42 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
                     isOpen={showCombatPanel}
                     onClose={() => setShowCombatPanel(false)}
                     ariaLabel="Combat Tracker"
-                    className="fixed right-0 top-0 bottom-0 w-full max-w-[500px] bg-slate-900 border-l border-slate-700 shadow-2xl flex flex-col"
+                    className="fixed inset-y-0 right-0 flex w-full max-w-[520px] flex-col border-l border-white/[0.08] bg-slate-900 shadow-float animate-in slide-in-from-right"
                 >
-                    <div className="flex items-center justify-between px-4 py-3 border-b border-slate-700">
-                        <div className="flex items-center gap-2">
-                            <Icons.Combat className="w-5 h-5 text-red-400" />
-                            <h2 className="text-lg font-bold text-white font-serif">Combat Tracker</h2>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            {campaign.activeEncounter && campaign.activeEncounter.combatants.length > 0 && (
-                                <Button
-                                    variant="danger"
-                                    size="sm"
-                                    onClick={handleEndCombat}
-                                    title="End combat and log summary"
-                                >
-                                    <Icons.Stop className="w-4 h-4 mr-1.5" />
-                                    End Combat
-                                </Button>
-                            )}
+                    <DialogHeader
+                        icon="Combat"
+                        // One line beside End Combat on a phone; the full display size from sm up.
+                        title={<span className="text-xl sm:text-2xl">Combat Tracker</span>}
+                        onClose={() => setShowCombatPanel(false)}
+                        closeLabel="Close combat tracker"
+                        className="px-4 py-3 sm:px-5"
+                        actions={campaign.activeEncounter && campaign.activeEncounter.combatants.length > 0 ? (
                             <Button
-                                variant="icon"
-                                onClick={() => setShowCombatPanel(false)}
+                                variant="danger"
+                                size="sm"
+                                onClick={handleEndCombat}
+                                title="End combat and log summary"
+                                className="h-9"
                             >
-                                <Icons.X className="w-5 h-5" />
+                                <Icons.Stop className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                                End Combat
                             </Button>
-                        </div>
-                    </div>
-                    <div className="flex-1 overflow-hidden">
+                        ) : undefined}
+                    />
+                    {/* The drawer body scrolls; the tracker's turn bar sticks to its foot. */}
+                    <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto">
+                        {campaign.activeEncounter && activeScene?.encounter && (
+                            <PlannedFightBar
+                                plan={activeScene.encounter}
+                                encounter={campaign.activeEncounter}
+                                npcs={campaign.npcs}
+                                zones={presentLocation?.zones}
+                                onUpdate={handleUpdateEncounter}
+                            />
+                        )}
                         {campaign.activeEncounter && (
                             <CombatTracker
+                                compact
                                 encounter={campaign.activeEncounter}
                                 onUpdate={handleUpdateEncounter}
                                 campaignNpcs={campaign.npcs}
@@ -718,6 +929,41 @@ export const SessionRunner: React.FC<SessionRunnerProps> = ({
                     </div>
                 </DialogShell>
             )}
-        </div>
+
+            {/* In-Place Lore Lookup Drawer */}
+            <DialogShell
+                isOpen={showLoreDrawer}
+                onClose={() => setShowLoreDrawer(false)}
+                ariaLabel="Look up lore"
+            >
+                <DialogPanel size="xl">
+                    <DialogHeader
+                        icon="Search"
+                        eyebrow="Session Reference"
+                        title="Look up lore"
+                        description="Search campaign lore without leaving the table."
+                        onClose={() => setShowLoreDrawer(false)}
+                        closeLabel="Close lore lookup"
+                    />
+                    <DialogBody className="space-y-4">
+                        <WorldResearchView
+                            campaign={campaign}
+                            presentLocationName={presentLocation?.name ?? (stage.place?.trim() || null)}
+                            presentNpcs={presentNpcs}
+                            onNavigate={onNavigate}
+                        />
+                    </DialogBody>
+                    <DialogFooter>
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setShowLoreDrawer(false)}
+                        >
+                            Return to table
+                        </Button>
+                    </DialogFooter>
+                </DialogPanel>
+            </DialogShell>
+        </section>
     );
 };

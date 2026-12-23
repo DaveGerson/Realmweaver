@@ -1,5 +1,5 @@
 
-import type { NPC, Location, Faction, RollableTable, Item, Scene, Adventure, Article, PointOfInterest, PlayerCharacter, RealmChatResponse, ChatMessage, DraftEntity, ModelTier, LegacyRealmChatTier, Campaign } from '../types/index';
+import type { NPC, Location, Faction, RollableTable, Item, Scene, Adventure, Article, PointOfInterest, PlayerCharacter, RealmChatResponse, ChatMessage, DraftEntity, ModelTier, LegacyRealmChatTier, Campaign, Note, SessionLog, StatBlock5e, TacticsBrief } from '../types/index';
 import type { BatchAddData, AdventureForBatchAdd, SceneType, SceneStatus } from '../types/index';
 import type { WorldEvent } from './ai/worldSimulation';
 import type { AudioTranscriptionConfig, AudioTranscriptionSession } from './ai/audioTranscription';
@@ -8,8 +8,17 @@ import * as aiRealmWeaver from './ai/realmWeaver';
 // R2 ("Generate ten") — the proposal wire shape. Nothing is persisted until the
 // GM keeps a card, so it is not a `types/` entity; re-exported here so
 // components never reach into `services/ai/*` (CLAUDE.md).
-import type { SecretDraft } from './ai/realmWeaver';
-export type { SecretDraft } from './ai/realmWeaver';
+import type { SecretDraft, FillItemMechanicsInput, FillItemMechanicsResult } from './ai/realmWeaver';
+export type { SecretDraft, FillItemMechanicsResult } from './ai/realmWeaver';
+import * as aiStatBlocks from './ai/statBlocks';
+import type { StatBlockSubject } from './ai/statBlocks';
+import * as aiNotesCopilot from './ai/notesCopilot';
+export type {
+  CampaignNotesAskResult,
+  CampaignNotesCitationSource,
+  CampaignNotesDigestResult,
+  CampaignNotesDigestScope,
+} from './ai/notesCopilot';
 import * as aiDmCoach from './ai/dmCoach';
 // P2 (Callback Machine): callers assemble the request shape, so the facade
 // re-exports it rather than making them reach into `services/ai/*`.
@@ -73,7 +82,7 @@ export const generateItem = (prompt: string, isMockMode: boolean = false, campai
     return aiRealmWeaver.generateItem(prompt, campaignContext, signal);
 };
 
-export const generateScene = (prompt: string, isMockMode: boolean = false, campaignContext?: string, signal?: AbortSignal): Promise<Omit<Scene, 'id' | 'locationId' | 'npcIds'>> => {
+export const generateScene = (prompt: string, isMockMode: boolean = false, campaignContext?: string, signal?: AbortSignal): Promise<Omit<Scene, 'id'>> => {
     if (isMockMode) {
         return mockService.generateScene(prompt, campaignContext, signal);
     }
@@ -124,18 +133,18 @@ export const generateArticle = (prompt: string, isMockMode: boolean = false, cam
     return aiRealmWeaver.generateArticle(prompt, campaignContext, signal);
 };
 
-export const generateNarration = (prompt: string, campaignContext?: string, useLiteModel: boolean = false, isMockMode: boolean = false): Promise<string> => {
+export const generateNarration = (prompt: string, campaignContext?: string, useLiteModel: boolean = false, isMockMode: boolean = false, signal?: AbortSignal): Promise<string> => {
     if (isMockMode) {
-        return mockService.generateNarration(prompt, campaignContext, useLiteModel, isMockMode);
+        return mockService.generateNarration(prompt, campaignContext, useLiteModel, isMockMode, signal);
     }
-    return aiDmCoach.generateNarration(prompt, campaignContext, useLiteModel);
+    return aiDmCoach.generateNarration(prompt, campaignContext, useLiteModel, signal);
 };
 
-export const generateImprovisation = (prompt: string, campaignContext?: string, useLiteModel: boolean = false, isMockMode: boolean = false): Promise<string> => {
+export const generateImprovisation = (prompt: string, campaignContext?: string, useLiteModel: boolean = false, isMockMode: boolean = false, signal?: AbortSignal): Promise<string> => {
     if (isMockMode) {
-        return mockService.generateImprovisation(prompt, campaignContext, useLiteModel, isMockMode);
+        return mockService.generateImprovisation(prompt, campaignContext, useLiteModel, isMockMode, signal);
     }
-    return aiDmCoach.generateImprovisation(prompt, campaignContext, useLiteModel);
+    return aiDmCoach.generateImprovisation(prompt, campaignContext, useLiteModel, signal);
 };
 
 /**
@@ -252,53 +261,53 @@ export const generateStrongStart = (
     return aiDmCoach.generateStrongStart(request, signal);
 };
 
-export const generateRollableTable = (prompt: string, campaignContext?: string, useLiteModel: boolean = false, isMockMode: boolean = false): Promise<RollableTable> => {
+export const generateRollableTable = (prompt: string, campaignContext?: string, useLiteModel: boolean = false, isMockMode: boolean = false, signal?: AbortSignal): Promise<RollableTable> => {
     if (isMockMode) {
-        return mockService.generateRollableTable(prompt, campaignContext, useLiteModel, isMockMode);
+        return mockService.generateRollableTable(prompt, campaignContext, useLiteModel, isMockMode, signal);
     }
-    return aiDmCoach.generateRollableTable(prompt, campaignContext, useLiteModel);
+    return aiDmCoach.generateRollableTable(prompt, campaignContext, useLiteModel, signal);
 };
 
-export const generateCampaignFill = (prompt: string, options: { npcs: boolean, locations: boolean, factions: boolean, adventures: boolean, items: boolean }, isMockMode: boolean = false, campaignContext?: string): Promise<BatchAddData> => {
+export const generateCampaignFill = (prompt: string, options: { npcs: boolean, locations: boolean, factions: boolean, adventures: boolean, items: boolean }, isMockMode: boolean = false, campaignContext?: string, signal?: AbortSignal): Promise<BatchAddData> => {
     if (isMockMode) {
-        return mockService.generateCampaignFill(prompt, options, isMockMode, campaignContext);
+        return mockService.generateCampaignFill(prompt, options, isMockMode, campaignContext, signal);
     }
-    return aiEvocationWizard.generateCampaignFill(prompt, options, campaignContext);
+    return aiEvocationWizard.generateCampaignFill(prompt, options, campaignContext, signal);
 };
 
-export const generateEnhancedText = (prompt: string, campaignContext?: string, isMockMode: boolean = false): Promise<string> => {
+export const generateEnhancedText = (prompt: string, campaignContext?: string, isMockMode: boolean = false, signal?: AbortSignal): Promise<string> => {
     if (isMockMode) {
-        return mockService.generateEnhancedText(prompt, campaignContext);
+        return mockService.generateEnhancedText(prompt, campaignContext, signal);
     }
-    return aiDmCoach.generateEnhancedText(prompt, campaignContext);
+    return aiDmCoach.generateEnhancedText(prompt, campaignContext, signal);
 };
 
-export const generatePoiFromLoot = (prompt: string, campaignContext?: string, isMockMode: boolean = false): Promise<Omit<PointOfInterest, 'id'>> => {
+export const generatePoiFromLoot = (prompt: string, campaignContext?: string, isMockMode: boolean = false, signal?: AbortSignal): Promise<Omit<PointOfInterest, 'id'>> => {
     if (isMockMode) {
-        return mockService.generatePoiFromLoot(prompt, campaignContext, isMockMode);
+        return mockService.generatePoiFromLoot(prompt, campaignContext, isMockMode, signal);
     }
-    return aiRealmWeaver.generatePoiFromLoot(prompt, campaignContext);
+    return aiRealmWeaver.generatePoiFromLoot(prompt, campaignContext, signal);
 };
 
-export const parseDocumentForEntities = (documentContent: string, isMockMode: boolean = false, campaignContext?: string): Promise<BatchAddData> => {
+export const parseDocumentForEntities = (documentContent: string, isMockMode: boolean = false, campaignContext?: string, signal?: AbortSignal): Promise<BatchAddData> => {
     if (isMockMode) {
-        return mockService.generateCampaignFill(documentContent, { npcs: true, locations: true, factions: true, adventures: true, items: true }, isMockMode, campaignContext);
+        return mockService.generateCampaignFill(documentContent, { npcs: true, locations: true, factions: true, adventures: true, items: true }, isMockMode, campaignContext, signal);
     }
-    return aiEvocationWizard.parseDocumentForEntities(documentContent, campaignContext);
+    return aiEvocationWizard.parseDocumentForEntities(documentContent, campaignContext, signal);
 }
 
-export const generateChatResponse = (history: { role: 'user' | 'model', text: string }[], campaignContext?: string, isMockMode: boolean = false): Promise<string> => {
+export const generateChatResponse = (history: { role: 'user' | 'model', text: string }[], campaignContext?: string, isMockMode: boolean = false, signal?: AbortSignal): Promise<string> => {
     if (isMockMode) {
-        return mockService.generateChatResponse(history, campaignContext, isMockMode);
+        return mockService.generateChatResponse(history, campaignContext, isMockMode, signal);
     }
-    return aiEvocationWizard.generateChatResponse(history, campaignContext);
+    return aiEvocationWizard.generateChatResponse(history, campaignContext, signal);
 }
 
-export const parseCharacterSheetPdf = (pdfBase64: string, isMockMode: boolean = false, campaignContext?: string): Promise<Omit<PlayerCharacter, 'id'>> => {
+export const parseCharacterSheetPdf = (pdfBase64: string, isMockMode: boolean = false, campaignContext?: string, signal?: AbortSignal): Promise<Omit<PlayerCharacter, 'id'>> => {
     if (isMockMode) {
-        return mockService.parseCharacterSheetPdf(pdfBase64, campaignContext, isMockMode);
+        return mockService.parseCharacterSheetPdf(pdfBase64, campaignContext, isMockMode, signal);
     }
-    return aiEvocationWizard.parseCharacterSheetPdf(pdfBase64, campaignContext);
+    return aiEvocationWizard.parseCharacterSheetPdf(pdfBase64, campaignContext, signal);
 }
 
 export const chatWithRealmWeaver = (
@@ -317,11 +326,11 @@ export const chatWithRealmWeaver = (
     return aiRealmChat.chatWithRealmWeaver(history, currentDrafts, approvedEntitiesLog, campaignContext, tier, focusedEntityType, signal);
 };
 
-export const analyzeSessionNotes = (notes: string, knownEntityNames: string[], campaignContext?: string, isMockMode: boolean = false): Promise<{entries: {content: string, relatedEntityNames: string[]}[]}> => {
+export const analyzeSessionNotes = (notes: string, knownEntityNames: string[], campaignContext?: string, isMockMode: boolean = false, signal?: AbortSignal): Promise<{entries: {content: string, relatedEntityNames: string[]}[]}> => {
     if (isMockMode) {
-        return mockService.analyzeSessionNotes(notes, knownEntityNames, campaignContext);
+        return mockService.analyzeSessionNotes(notes, knownEntityNames, campaignContext, isMockMode, signal);
     }
-    return aiDmCoach.analyzeSessionNotes(notes, knownEntityNames, campaignContext);
+    return aiDmCoach.analyzeSessionNotes(notes, knownEntityNames, campaignContext, signal);
 }
 
 export const generateNpcRoleplay = (
@@ -329,12 +338,13 @@ export const generateNpcRoleplay = (
     conversationHistory: Array<{ role: string; text: string }>,
     userMessage: string,
     isMockMode: boolean = false,
-    campaignContext?: string
+    campaignContext?: string,
+    signal?: AbortSignal
 ): Promise<{ dialogue: string; moodCue: string }> => {
     if (isMockMode) {
-        return mockService.generateNpcRoleplay(npcContext, conversationHistory, userMessage, campaignContext);
+        return mockService.generateNpcRoleplay(npcContext, conversationHistory, userMessage, campaignContext, signal);
     }
-    return aiRealmChat.generateNpcRoleplay(npcContext, conversationHistory, userMessage, campaignContext);
+    return aiRealmChat.generateNpcRoleplay(npcContext, conversationHistory, userMessage, campaignContext, signal);
 };
 
 /**
@@ -358,35 +368,38 @@ export const generateSessionRecap = (
     sessionNotes: string,
     plotSummaries: string,
     campaignContext?: string,
-    isMockMode: boolean = false
+    isMockMode: boolean = false,
+    signal?: AbortSignal
 ): Promise<{ recap: string; looseEnds: string[]; playerFacingRecap: string }> => {
     if (isMockMode) {
-        return mockService.generateSessionRecap(sessionNotes, plotSummaries, campaignContext);
+        return mockService.generateSessionRecap(sessionNotes, plotSummaries, campaignContext, signal);
     }
-    return aiDmCoach.generateSessionRecap(sessionNotes, plotSummaries, campaignContext);
+    return aiDmCoach.generateSessionRecap(sessionNotes, plotSummaries, campaignContext, signal);
 };
 
 export const generateStarterNpcs = (
     worldDescription: string,
     isMockMode: boolean = false,
-    campaignContext?: string
+    campaignContext?: string,
+    signal?: AbortSignal
 ): Promise<Array<Omit<NPC, 'id' | 'factionId'>>> => {
     if (isMockMode) {
-        return mockService.generateStarterNpcs(worldDescription, campaignContext);
+        return mockService.generateStarterNpcs(worldDescription, campaignContext, signal);
     }
-    return aiEvocationWizard.generateStarterNpcs(worldDescription, campaignContext);
+    return aiEvocationWizard.generateStarterNpcs(worldDescription, campaignContext, signal);
 };
 
 export const generateStarterLocations = (
     worldDescription: string,
     npcs: Array<Omit<NPC, 'id' | 'factionId'>>,
     isMockMode: boolean = false,
-    campaignContext?: string
+    campaignContext?: string,
+    signal?: AbortSignal
 ): Promise<Array<Omit<Location, 'id' | 'parentLocationId' | 'subLocationIds'>>> => {
     if (isMockMode) {
-        return mockService.generateStarterLocations(worldDescription, npcs, campaignContext);
+        return mockService.generateStarterLocations(worldDescription, npcs, campaignContext, signal);
     }
-    return aiEvocationWizard.generateStarterLocations(worldDescription, npcs, campaignContext);
+    return aiEvocationWizard.generateStarterLocations(worldDescription, npcs, campaignContext, signal);
 };
 
 const SCENE_TYPES: readonly SceneType[] = ['combat', 'social', 'exploration', 'puzzle'];
@@ -423,24 +436,26 @@ export const generateStarterAdventure = (
     npcs: Array<Omit<NPC, 'id' | 'factionId'>>,
     locations: Array<Omit<Location, 'id' | 'parentLocationId' | 'subLocationIds'>>,
     isMockMode: boolean = false,
-    campaignContext?: string
+    campaignContext?: string,
+    signal?: AbortSignal
 ): Promise<AdventureForBatchAdd> => {
     if (isMockMode) {
-        return mockService.generateStarterAdventure(worldDescription, npcs, locations, campaignContext)
+        return mockService.generateStarterAdventure(worldDescription, npcs, locations, campaignContext, signal)
             .then(toAdventureForBatchAdd);
     }
-    return aiEvocationWizard.generateStarterAdventure(worldDescription, npcs, locations, campaignContext);
+    return aiEvocationWizard.generateStarterAdventure(worldDescription, npcs, locations, campaignContext, signal);
 };
 
 export const analyzeWritingStyle = (
     samples: string[],
     isMockMode: boolean = false,
-    campaignContext?: string
+    campaignContext?: string,
+    signal?: AbortSignal
 ): Promise<string> => {
     if (isMockMode) {
-        return mockService.analyzeWritingStyle(samples, campaignContext);
+        return mockService.analyzeWritingStyle(samples, campaignContext, signal);
     }
-    return aiStyleMatching.analyzeWritingStyle(samples, campaignContext);
+    return aiStyleMatching.analyzeWritingStyle(samples, campaignContext, signal);
 };
 
 /**
@@ -466,10 +481,94 @@ export const generateWorldEvents = (
     campaign: Campaign,
     daysPassed: number,
     isMockMode: boolean = false,
-    campaignContext?: string
+    campaignContext?: string,
+    signal?: AbortSignal
 ): Promise<WorldEvent[]> => {
     if (isMockMode) {
-        return mockService.generateWorldEvents(campaign, daysPassed, campaignContext);
+        return mockService.generateWorldEvents(campaign, daysPassed, campaignContext, signal);
     }
-    return aiWorldSimulation.generateWorldEvents(campaign, daysPassed, campaignContext);
+    return aiWorldSimulation.generateWorldEvents(campaign, daysPassed, campaignContext, signal);
+};
+
+export const fillItemMechanicsFromRulesText = (
+    item: FillItemMechanicsInput,
+    isMockMode: boolean = false,
+    campaignContext?: string,
+    signal?: AbortSignal,
+): Promise<FillItemMechanicsResult> => {
+    if (isMockMode) {
+        return mockService.fillItemMechanicsFromRulesText(item, campaignContext, signal);
+    }
+    return aiRealmWeaver.fillItemMechanicsFromRulesText(item, campaignContext, signal);
+};
+
+/** A 5.5e stat block drafted from what the GM wrote about an NPC or creature. */
+export const generateNpcStatBlock = (
+    subject: StatBlockSubject,
+    isMockMode: boolean = false,
+    campaignContext?: string,
+    signal?: AbortSignal,
+): Promise<StatBlock5e> => (isMockMode ? mockService : aiStatBlocks).generateNpcStatBlock(subject, campaignContext, signal);
+
+/** How a creature fights, for a glance mid-combat. */
+export const generateNpcTactics = (
+    subject: StatBlockSubject,
+    block: StatBlock5e,
+    isMockMode: boolean = false,
+    campaignContext?: string,
+    signal?: AbortSignal,
+): Promise<TacticsBrief> => (isMockMode ? mockService : aiStatBlocks).generateNpcTactics(subject, block, campaignContext, signal);
+
+/** Summarizes campaign notes and session logs, routing mock mode to the deterministic local digest. */
+export const summarizeCampaignNotesAndLogs = (
+  notes: Note[],
+  sessionLogs: SessionLog[],
+  scope: aiNotesCopilot.CampaignNotesDigestScope = 'recent',
+  signalOrOptions?: AbortSignal | aiNotesCopilot.NotesCopilotOptions,
+  maybeOptions?: aiNotesCopilot.NotesCopilotOptions,
+): Promise<aiNotesCopilot.CampaignNotesDigestResult> => {
+  const { isMockMode } = aiNotesCopilot.resolveNotesCopilotOptions(signalOrOptions, maybeOptions);
+  if (isMockMode) {
+    return mockService.summarizeCampaignNotesAndLogs(
+      notes,
+      sessionLogs,
+      scope,
+      signalOrOptions,
+      maybeOptions,
+    );
+  }
+  return aiNotesCopilot.summarizeCampaignNotesAndLogs(
+    notes,
+    sessionLogs,
+    scope,
+    signalOrOptions,
+    maybeOptions,
+  );
+};
+
+/** Answers a question across campaign notes and session logs, routing mock mode to local citation search. */
+export const askCampaignNotesAndLogs = (
+  question: string,
+  notes: Note[],
+  sessionLogs: SessionLog[],
+  signalOrOptions?: AbortSignal | aiNotesCopilot.NotesCopilotOptions,
+  maybeOptions?: aiNotesCopilot.NotesCopilotOptions,
+): Promise<aiNotesCopilot.CampaignNotesAskResult> => {
+  const { isMockMode } = aiNotesCopilot.resolveNotesCopilotOptions(signalOrOptions, maybeOptions);
+  if (isMockMode) {
+    return mockService.askCampaignNotesAndLogs(
+      question,
+      notes,
+      sessionLogs,
+      signalOrOptions,
+      maybeOptions,
+    );
+  }
+  return aiNotesCopilot.askCampaignNotesAndLogs(
+    question,
+    notes,
+    sessionLogs,
+    signalOrOptions,
+    maybeOptions,
+  );
 };

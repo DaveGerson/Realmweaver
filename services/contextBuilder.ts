@@ -30,6 +30,8 @@ import type { Scene } from '../types/Scene';
 import type { SessionLog } from '../types/SessionLog';
 import type { Secret } from '../types/Secret';
 import { normalizePlotClock } from '../utils/plotClock';
+import { sceneMentionTargets } from './linking/sceneLinks';
+import { readPartyKnowledge } from '@/utils/partyKnowledge';
 
 // ---------------------------------------------------------------------------
 // Reveal-state section headers
@@ -64,6 +66,12 @@ export interface ContextOptions {
    */
   focusEntityId?: string;
   /**
+   * For scene drafts: put each roster record's id in the context so the draft can name its cast and
+   * place exactly, optionally with the plot or adventure the scene is drafted from. It does not
+   * widen which secrets are in scope.
+   */
+  sceneLinks?: 'roster' | { type: 'plot' | 'adventure'; id: string };
+  /**
    * Entity type corresponding to focusEntityId (e.g. 'npc', 'location').
    * Used to locate the entity in the campaign data.
    */
@@ -79,6 +87,65 @@ export interface ContextOptions {
     selectedSceneId?: string | null;
     selectedAdventureId?: string | null;
   };
+}
+
+function npcsInScene(campaign: Campaign, scene: Scene): NPC[] {
+  return scene.npcIds
+    .map(id => campaign.npcs.find(n => n.id === id))
+    .filter((n): n is NPC => n !== undefined);
+}
+
+function authoringSource({ variant, sceneLinks }: ContextOptions) {
+  return variant === 'generation' || variant === 'chat' ? sceneLinks : undefined;
+}
+
+function prepId(record: { id: string }): string {
+  return ` [id=${JSON.stringify(record.id)}]`;
+}
+
+// Bare references may collide across collections. A mention never selects
+// an arbitrary owner, and a missing target contributes no model-visible ID.
+function prepReferences(
+  campaign: Campaign, variant: ContextVariant, mentionedIds?: string[], relatedIds?: string[],
+): string[] {
+  const related = new Set(relatedIds);
+  const targets = sceneMentionTargets(campaign, [...mentionedIds ?? [], ...related]);
+  return targets.flatMap(record => {
+    if (record.type === 'secret' && variant !== 'generation') return [];
+    const kind = record.type === 'secret' ? 'secret' : record.type;
+    const role = related.has(record.id) ? 'Related' : 'Mention only';
+    return [`  ${role}: ${kind} — ${record.name}${prepId(record)}`];
+  });
+}
+
+function preparedSceneLines(campaign: Campaign, variant: ContextVariant, scene?: Scene): string[] {
+  if (!scene) return [];
+  const links = [`  Last prepared scene: ${scene.title}`];
+  const place = campaign.locations.find(l => l.id === scene.locationId);
+  if (place) links.push(`  Setting: ${place.name}${prepId(place)}`);
+  for (const npc of npcsInScene(campaign, scene)) links.push(`  Cast: ${npc.name}${prepId(npc)}`);
+  return links.concat(prepReferences(campaign, variant, scene.mentionedEntityIds));
+}
+
+// The source can be a dormant storyline or an adventure beyond the roster
+// cutoff. Keep its explicit roles separate from live attendance.
+function appendSceneSource(
+  campaign: Campaign, selected: ContextOptions['sceneLinks'], variant: ContextVariant,
+  add: (text: string) => boolean, addList: (heading: string, lines: string[]) => boolean,
+) {
+  if (!selected || selected === 'roster') return;
+  const source = selected.type === 'plot'
+    ? campaign.plots?.find(p => p.id === selected.id)
+    : campaign.adventures.find(a => a.id === selected.id);
+  if (!source) return;
+  const heading = 'scenes' in source
+    ? `Selected adventure: ${source.title}${prepId(source)}`
+    : `Selected plot: ${source.title} [${source.status}]${prepId(source)}`;
+  const links = 'scenes' in source
+    ? preparedSceneLines(campaign, variant, source.scenes.at(-1))
+    : prepReferences(campaign, variant, source.mentionedEntityIds, source.relatedEntityIds);
+  if (links.length) addList(heading, links);
+  else add(heading);
 }
 
 /**
@@ -270,6 +337,10 @@ export function buildCampaignContext(options: ContextOptions): string {
     return parts.slice(0, n).join('. ').trim();
   };
 
+  // Record ids go in the context only when the draft has to name records by them.
+  const linkSource = authoringSource(options);
+  const identity = (record: { id: string }) => linkSource ? prepId(record) : '';
+
   /**
    * Render one secret as `  - [<category>] <title>: <content>` (content
    * truncated to 160 chars; the `: <content>` half dropped when content is
@@ -298,12 +369,6 @@ export function buildCampaignContext(options: ContextOptions): string {
     }
     return undefined;
   };
-
-  /** Collect NPC objects present in a scene. */
-  const npcsInScene = (scene: Scene): NPC[] =>
-    scene.npcIds
-      .map(id => campaign.npcs.find(n => n.id === id))
-      .filter((n): n is NPC => n !== undefined);
 
   /** Find the entity referenced by focusEntityId/focusEntityType. */
   const findFocusEntity = (): string | null => {
@@ -447,7 +512,7 @@ export function buildCampaignContext(options: ContextOptions): string {
   if ((activeScene || stageNpcs.length > 0) && hasBudget()) {
     const sceneNpcs: NPC[] = [];
     const seenNpcIds = new Set<string>();
-    for (const npc of [...(activeScene ? npcsInScene(activeScene) : []), ...stageNpcs]) {
+    for (const npc of [...(activeScene ? npcsInScene(campaign, activeScene) : []), ...stageNpcs]) {
       if (seenNpcIds.has(npc.id)) continue;
       seenNpcIds.add(npc.id);
       sceneNpcs.push(npc);
@@ -492,6 +557,8 @@ export function buildCampaignContext(options: ContextOptions): string {
     }
   }
 
+  appendSceneSource(campaign, linkSource, variant, tryAdd, tryAddList);
+
   // --- Active plot threads (max 5) ---
   if (campaign.plots && campaign.plots.length > 0 && hasBudget()) {
     const activePlots = campaign.plots
@@ -504,7 +571,7 @@ export function buildCampaignContext(options: ContextOptions): string {
         const clock = normalizePlotClock(p.clock);
         const clockText = clock ? ` [clock ${clock.filled}/${clock.segments}${clock.filled >= clock.segments ? ' — run out' : ''}]` : '';
         const ifIgnored = p.ifIgnored?.trim() ? ` — if ignored: ${trunc(p.ifIgnored.trim(), 80)}` : '';
-        return `  - ${p.title} [${p.status}]${clockText}${p.description ? ': ' + trunc(p.description, 80) : ''}${ifIgnored}`;
+        return `  - ${p.title} [${p.status}]${clockText}${p.description ? ': ' + trunc(p.description, 80) : ''}${ifIgnored}${identity(p)}`;
       });
       tryAdd(['Active Plot Threads:', ...plotLines].join('\n'));
     }
@@ -520,6 +587,7 @@ export function buildCampaignContext(options: ContextOptions): string {
   const allSecrets = campaign.secrets ?? [];
 
   if (allSecrets.length > 0) {
+    const { learned } = readPartyKnowledge(campaign);
     // The "scene relevance set": the active scene's own id, its NPCs and its
     // location, plus the current focus entity and any non-null id the editor
     // selection (DM Coach) is pointing at. Empty when none of those are set.
@@ -545,7 +613,7 @@ export function buildCampaignContext(options: ContextOptions): string {
     // Each reveal-state section gets a share of the context budget. A large
     // in-scope unrevealed list must leave room for party knowledge and rosters.
     if (hasBudget()) {
-      const unrevealedInScope = allSecrets.filter(s => !s.isRevealed && isSceneRelevant(s));
+      const unrevealedInScope = allSecrets.filter(s => !learned.has(s.id) && isSceneRelevant(s));
       if (unrevealedInScope.length > 0) {
         tryAddList(UNREVEALED_SECRETS_HEADER, unrevealedInScope.map(secretEntry), Math.floor(maxChars / 4));
       }
@@ -556,7 +624,7 @@ export function buildCampaignContext(options: ContextOptions): string {
     // rebuilds it on every message, so it gets a quarter of the budget and an
     // "…and N more" marker rather than crowding out the Tier-3 rosters.
     if (hasBudget()) {
-      const revealed = allSecrets.filter(s => !!s.isRevealed);
+      const revealed = allSecrets.filter(s => learned.has(s.id));
       if (revealed.length > 0) {
         const inScene = revealed.filter(isSceneRelevant);
         const elsewhere = revealed.filter(s => !isSceneRelevant(s));
@@ -608,7 +676,7 @@ export function buildCampaignContext(options: ContextOptions): string {
     if (hasNpcs && hasBudget()) {
       const npcOverview = campaign.npcs.map(n => {
         const oneLiner = n.description ? trunc(firstSentences(n.description, 1), 80) : '';
-        return `  - ${n.name}${oneLiner ? ': ' + oneLiner : ''}`;
+        return `  - ${n.name}${oneLiner ? ': ' + oneLiner : ''}${identity(n)}`;
       });
       tryAddList('NPCs:', npcOverview, nextTier3Quota());
     }
@@ -617,7 +685,7 @@ export function buildCampaignContext(options: ContextOptions): string {
     if (hasLocations && hasBudget()) {
       const locOverview = campaign.locations.map(l => {
         const oneLiner = l.description ? trunc(firstSentences(l.description, 1), 80) : '';
-        return `  - ${l.name}${oneLiner ? ': ' + oneLiner : ''}`;
+        return `  - ${l.name}${oneLiner ? ': ' + oneLiner : ''}${identity(l)}`;
       });
       tryAddList('Locations:', locOverview, nextTier3Quota());
     }
@@ -626,24 +694,24 @@ export function buildCampaignContext(options: ContextOptions): string {
     if (hasFactions && hasBudget()) {
       const facOverview = campaign.factions.map(f => {
         const goal = f.goals ? trunc(f.goals, 80) : '';
-        return `  - ${f.name}${goal ? ': ' + goal : ''}`;
+        return `  - ${f.name}${goal ? ': ' + goal : ''}${identity(f)}`;
       });
       tryAddList('Factions:', facOverview, nextTier3Quota());
     }
 
     // Lore article titles
     if (hasArticles && hasBudget()) {
-      tryAddJoined('Lore Articles:', campaign.articles.map(a => a.title), nextTier3Quota());
+      tryAddJoined('Lore Articles:', campaign.articles.map(a => a.title + identity(a)), nextTier3Quota());
     }
 
     // Adventure titles
     if (hasAdventures && hasBudget()) {
-      tryAddJoined('Adventures:', campaign.adventures.map(a => a.title), nextTier3Quota());
+      tryAddJoined('Adventures:', campaign.adventures.map(a => a.title + identity(a)), nextTier3Quota());
     }
 
     // Item names
     if (hasItems && hasBudget()) {
-      tryAddJoined('Notable Items:', campaign.items.map(i => i.name), nextTier3Quota());
+      tryAddJoined('Notable Items:', campaign.items.map(i => i.name + identity(i)), nextTier3Quota());
     }
 
     // Player characters — with what each PLAYER has said they want more of
@@ -652,7 +720,7 @@ export function buildCampaignContext(options: ContextOptions): string {
     // fine in every variant that shows this roster.
     if (hasPlayerCharacters && hasBudget()) {
       const pcNames = campaign.playerCharacters!.map(pc => {
-        const name = pc.characterSocial?.characterName ?? '?';
+        const name = (pc.characterSocial?.characterName ?? '?') + identity(pc);
         const wants = (pc.playerFlags ?? []).map(f => f.trim()).filter(Boolean);
         return wants.length > 0 ? `${name} (player wants more of: ${trunc(wants.join('; '), 120)})` : name;
       });

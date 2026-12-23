@@ -25,12 +25,15 @@ RealmWeaver is a single-page application for tabletop RPG Game Masters who want 
 | **Tonight's Table** | Story-first campaign home — previously-on recap, open threads (with plot clocks), who's been offstage, the party spotlight, and loaded guns (unrevealed secrets in play), derived from existing data with zero clicks. |
 | **Session Management** | Session Prep Wizard (5-step guided flow, lazy path, strong-start styles, scene-menu suggestions, Lazy DM checklist), one-click freeform start, Session Runner with a live **Stage** (where / who / what, scene-optional), scenes as a menu drawn from any adventure, running log, beats, voice capture, auto-event capture. |
 | **Unstructured Play** | The Stage layers over prepped scenes or replaces them; Done / Set Aside / shelf instead of a linear track; plot **clocks** with an "if ignored" move so the world acts on its own; spotlight tracking read off the running log; "Make this canon" promotes an improvised note to an NPC, location, item or note. |
-| **In-Session Tools** | DM Coach (narrate, improvise, rollable tables, NPC roleplay, Ask the Table), Complicate This (reincorporates dormant material as a live complication, or browse the shelf and pick), GM Intrusion (zero-precondition live complication), Extras (throwaway NPCs), Quick Tables, Combat Tracker, Dice Roller, Secrets & Clues Tracker (clue→revelation mystery wiring, "generate ten" secret drafting). |
+| **Characters** | Import a public D&D Beyond character or PDF with no AI, review before saving, re-import after a level-up; full 5.5e sheet; Kids on Bikes, Draw Steel and Blades in the Dark sheets; a character library across campaigns. |
+| **Several groups** | Run one campaign for more than one table: the preparation is copied, what the first group did is not. Reuse a module from another campaign. |
+| **Prepared fights** | 5.5e stat blocks with tactics, a bestiary, battlefield zones and lairs, and a scene's prepared fight loaded into the tracker in one press. |
+| **In-Session Tools** | DM Coach (narrate, improvise, rollable tables, NPC roleplay, Ask the Table), Complicate This (reincorporates dormant material as a live complication, or browse the shelf and pick), GM Intrusion (zero-precondition live complication), Extras (throwaway NPCs), Quick Tables, Combat Tracker, Dice Roller, Leads & Lore (clue→revelation mystery wiring, "generate ten" secret drafting). |
 | **Navigation** | Entity cross-linking with hover tooltips (EntityQuickCard), backlinks ("Referenced By"), back stack, recent items, pinned favorites, command palette (Ctrl+K). |
 | **World Intelligence** | Continuity Checker (13 rules, incl. four mystery-edge lints and an expired-clock nudge), Plot Timeline, World Simulation Engine, Content Style Matching, Smart Context Builder (tiered token-budget-aware, Stage-aware, and aware of what the party has discovered). |
 | **Smart Linking** | Word-boundary matching engine behind `@mention` capture, auto-linking on template import, scene smart-link bar, link suggestions panel. |
 | **Onboarding** | First Campaign Wizard (5-step), 4 template campaigns, DM Style progressive disclosure (guided/standard/power). |
-| **Data** | localStorage persistence with IndexedDB quota fallback, 3-slot rotating backups + startup recovery, cross-tab conflict resolution, JSON import/export with validation warnings, Obsidian markdown export, PDF character sheet parsing. |
+| **Data** | localStorage persistence with IndexedDB quota fallback, 3-slot rotating backups + startup recovery, cross-tab conflict resolution, JSON import/export with validation warnings, Obsidian markdown export, PDF character sheet parsing. Text you are still typing is saved when the tab closes. |
 
 ---
 
@@ -44,6 +47,9 @@ npm run dev      # http://localhost:4200
 ```
 
 The app works immediately in **Mock Mode** (toggle in the header) — no API key or AI setup required. For real AI generation, ensure the Claude Code CLI is installed and on your `$PATH`.
+
+**Reading PDF character sheets without AI** needs `pdftotext`, part of Poppler (`brew install poppler`, or
+`apt install poppler-utils`). Without it, a PDF can still go through the AI reader, and D&D Beyond links work as usual.
 
 ### Configuration (`.env.local`)
 
@@ -222,6 +228,7 @@ ship-readiness hardening pass.**
 | Ship Readiness | Done | 124 findings across 13 work packages ([plan](docs/ship-readiness/remediation-plan.md)): storage backups + init recovery + autosave max-wait/unload flush + multi-tab conflict resolution, cascade/duplication reference purging, import validation warnings, AI provider env plumbing, linking/mention rewrite, app-shell and editor fixes, AI-proxy hardening (loopback peer check, Origin/Host allowlist, body/stdout caps, preview-server support), Tailwind moved from CDN to build-time, CI workflow, test suite 516 → 990 |
 | Storyteller Waves 1–2 | Done | Tonight's Table, Callback Machine, lazy prep path, party-knowledge AI context, mystery edges + lints, voice cards, moments + cold open, generate-ten secrets, prep sheet ([plan](docs/design/storyteller-first-design.md), [lens](docs/design/lazy-dm-lens.md)) |
 | Unstructured Play | Done | The Stage (scene-optional live where / who / what), scenes as a menu from any adventure with a shelf, Done / Set Aside, plot clocks + "if ignored", spotlight, one-click freeform start; plus the Lazy DM / Monte Cook lanes — GM Intrusion, browse the shelf, Extras, Quick Tables, scene-menu suggestions, Lazy DM checklist, strong-start styles, Ask the Table + player appetites, location aspects, Make this canon ([design](docs/design/unstructured-play.md)) |
+| In-person parity | Done | Every tool a human GM uses at the table in the AI DM app: prepared fights, stat blocks and bestiary, 5.5e and other rulesets' character sheets, D&D Beyond import, several groups per campaign, saved modules, lore lookup, notes digest ([checklist](docs/architecture/session-parity.md)) |
 
 ---
 
@@ -229,3 +236,10 @@ ship-readiness hardening pass.**
 
 Proprietary. All rights reserved. There is no separate `LICENSE` file — this section is the single
 source of truth, and `package.json` records it as `"license": "UNLICENSED"`.
+
+### D&D rules content
+
+The rule and gear names in `data/srdNames.json` and `data/srdGearBasics.json` come from the D&D System Reference Document.
+This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available
+at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International
+License, available at https://creativecommons.org/licenses/by/4.0/legalcode.

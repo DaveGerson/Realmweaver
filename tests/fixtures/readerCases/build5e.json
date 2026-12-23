@@ -1,0 +1,4048 @@
+{
+ "about": "Shared by tests/build5e/readBuildParity.test.ts (the page's readBuild) and aidm/tests/test_build5e_reader.py (the host's read_build): each raw value must read to the same expected value in both. The expected values are what the page's readBuild gives (UPDATE_READER_CASES=1 npx vitest run tests/build5e/readBuildParity.test.ts rewrites them).",
+ "cases": [
+  {
+   "name": "not a build: null",
+   "raw": null,
+   "expected": null
+  },
+  {
+   "name": "not a build: number",
+   "raw": 5,
+   "expected": null
+  },
+  {
+   "name": "not a build: string",
+   "raw": "rw.pc-build-5e/1",
+   "expected": null
+  },
+  {
+   "name": "not a build: list",
+   "raw": [
+    {
+     "format": "rw.pc-build-5e/1",
+     "classes": [
+      {
+       "id": "c1",
+       "name": "Wizard",
+       "level": 3
+      }
+     ],
+     "abilities": {
+      "str": 10,
+      "dex": 14,
+      "con": 12,
+      "int": 16,
+      "wis": 11,
+      "cha": 8
+     }
+    }
+   ],
+   "expected": null
+  },
+  {
+   "name": "not a build: empty object",
+   "raw": {},
+   "expected": null
+  },
+  {
+   "name": "not a build: another format",
+   "raw": {
+    "format": "rw.pc-build-5e/2",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    }
+   },
+   "expected": null
+  },
+  {
+   "name": "not a build: no format",
+   "raw": {
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    }
+   },
+   "expected": null
+  },
+  {
+   "name": "not a build: classes is not a list",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": {
+     "id": "c1"
+    },
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    }
+   },
+   "expected": null
+  },
+  {
+   "name": "not a build: no abilities",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ]
+   },
+   "expected": null
+  },
+  {
+   "name": "not a build: abilities is a list",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": [
+     10,
+     14,
+     12,
+     16,
+     11,
+     8
+    ]
+   },
+   "expected": null
+  },
+  {
+   "name": "not a build: an ability is missing",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "cha": 8
+    }
+   },
+   "expected": null
+  },
+  {
+   "name": "not a build: an ability is a string",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": "10",
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    }
+   },
+   "expected": null
+  },
+  {
+   "name": "not a build: an ability is true",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": true
+    }
+   },
+   "expected": null
+  },
+  {
+   "name": "not a build: an ability is null",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": null,
+     "wis": 11,
+     "cha": 8
+    }
+   },
+   "expected": null
+  },
+  {
+   "name": "core only",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    }
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "core with no classes",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    }
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "a non-whole and an extra ability key",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10.5,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8,
+     "luck": 99
+    }
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10.5,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "a number that is a string reads 0",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "hpMax": "20",
+    "ac": "12",
+    "speed": 30,
+    "hitDice": [
+     "3d6"
+    ]
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "a fractional number is kept",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "hpMax": 20.5,
+    "ac": 12.25
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 20.5,
+    "ac": 12.25,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "a negative number is kept",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "hpMax": -3,
+    "ac": 0
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": -3,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "a boolean is not a number",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": true
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "hpMax": true,
+    "ac": false,
+    "slots": [
+     {
+      "id": "s1",
+      "level": true,
+      "max": true,
+      "pact": 1
+     }
+    ],
+    "printed": {
+     "ac": true,
+     "initiative": false,
+     "skills": {
+      "arcana": true
+     }
+    }
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 0
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [
+     {
+      "id": "s1",
+      "level": 0,
+      "max": 0,
+      "pact": false
+     }
+    ],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "a number is not text",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": 5,
+      "level": 1
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "speed": 30,
+    "hitDice": 3,
+    "senses": [
+     30
+    ]
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "",
+      "level": 1
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "list elements that are not lines are dropped",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     1,
+     null,
+     "x",
+     [],
+     {
+      "name": "no id"
+     },
+     {
+      "id": 5,
+      "name": "numeric id"
+     },
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": "3"
+     },
+     {
+      "id": "c2",
+      "name": "Cleric",
+      "level": 2.5
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    }
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 0
+     },
+     {
+      "id": "c2",
+      "name": "Cleric",
+      "level": 2.5
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "the first line of an id is kept",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "same",
+      "name": "First",
+      "level": 1
+     },
+     {
+      "id": "same",
+      "name": "Second",
+      "level": 2
+     },
+     {
+      "id": "",
+      "name": "Empty id",
+      "level": 1
+     },
+     {
+      "id": "",
+      "name": "Empty id again",
+      "level": 1
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    }
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "same",
+      "name": "First",
+      "level": 1
+     },
+     {
+      "id": "",
+      "name": "Empty id",
+      "level": 1
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "a casting line with an unknown ability is dropped and does not take its id",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "casting": [
+     {
+      "id": "k1",
+      "className": "Wizard",
+      "ability": "luck"
+     },
+     {
+      "id": "k1",
+      "className": "Wizard",
+      "ability": "int"
+     },
+     {
+      "id": "k2",
+      "className": "Bard",
+      "ability": 5
+     },
+     {
+      "id": "k3",
+      "className": "Cleric",
+      "ability": "wis"
+     }
+    ]
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [
+     {
+      "id": "k1",
+      "className": "Wizard",
+      "ability": "int"
+     },
+     {
+      "id": "k3",
+      "className": "Cleric",
+      "ability": "wis"
+     }
+    ],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "a list that is not a list reads empty",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "features": "Darkvision",
+    "attacks": {
+     "id": "a"
+    },
+    "spells": null,
+    "resources": 5,
+    "inventory": true,
+    "issues": "x"
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "unknown enum values read as their safe default",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "skills": {
+     "arcana": "master",
+     "history": "expertise",
+     "insight": "half",
+     "stealth": 3,
+     "luck": "proficient"
+    },
+    "features": [
+     {
+      "id": "f1",
+      "name": "A",
+      "group": "weird",
+      "text": "t"
+     },
+     {
+      "id": "f2",
+      "name": "B",
+      "group": "feat"
+     }
+    ],
+    "spells": [
+     {
+      "id": "s1",
+      "name": "S",
+      "level": 1,
+      "from": "Wizard",
+      "state": "known"
+     },
+     {
+      "id": "s2",
+      "name": "T",
+      "state": "always"
+     }
+    ],
+    "resources": [
+     {
+      "id": "r1",
+      "name": "R",
+      "max": 2,
+      "recharge": "daily"
+     },
+     {
+      "id": "r2",
+      "name": "Q",
+      "max": 1,
+      "recharge": "short",
+      "note": "n"
+     }
+    ],
+    "issues": [
+     {
+      "id": "i1",
+      "kind": "weird",
+      "category": "weird",
+      "status": "weird"
+     },
+     {
+      "id": "i2",
+      "kind": "prepared",
+      "category": "choice_missing",
+      "status": "settled",
+      "path": "spells",
+      "detail": "d",
+      "source": "p1 l1",
+      "proposal": "p"
+     }
+    ]
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "expertise",
+     "insight": "half",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [
+     {
+      "id": "f1",
+      "name": "A",
+      "group": "other",
+      "text": "t"
+     },
+     {
+      "id": "f2",
+      "name": "B",
+      "group": "feat",
+      "text": ""
+     }
+    ],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [
+     {
+      "id": "s1",
+      "name": "S",
+      "level": 1,
+      "from": "Wizard",
+      "state": "listed",
+      "saveOrAttack": "",
+      "castingTime": "",
+      "range": "",
+      "components": "",
+      "duration": "",
+      "notes": ""
+     },
+     {
+      "id": "s2",
+      "name": "T",
+      "level": 0,
+      "from": "",
+      "state": "always",
+      "saveOrAttack": "",
+      "castingTime": "",
+      "range": "",
+      "components": "",
+      "duration": "",
+      "notes": ""
+     }
+    ],
+    "resources": [
+     {
+      "id": "r1",
+      "name": "R",
+      "max": 2,
+      "recharge": "other",
+      "note": ""
+     },
+     {
+      "id": "r2",
+      "name": "Q",
+      "max": 1,
+      "recharge": "short",
+      "note": "n"
+     }
+    ],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [
+     {
+      "id": "i1",
+      "kind": "other",
+      "category": "source_missing",
+      "path": "",
+      "detail": "",
+      "status": "open"
+     },
+     {
+      "id": "i2",
+      "kind": "prepared",
+      "category": "choice_missing",
+      "path": "spells",
+      "detail": "d",
+      "status": "settled",
+      "source": "p1 l1",
+      "proposal": "p"
+     }
+    ],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "an optional field of the wrong type is left out",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3,
+      "source": 5,
+      "edited": "yes",
+      "ref": [
+       "r"
+      ],
+      "book": null,
+      "subclass": 7
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "xp": -5,
+    "imported": {
+     "manifestId": "m",
+     "fileName": "f.pdf",
+     "sha256": "abc"
+    },
+    "issues": [
+     {
+      "id": "i1",
+      "kind": "other",
+      "category": "source_missing",
+      "path": "p",
+      "detail": "d",
+      "status": "open",
+      "source": 1,
+      "proposal": {
+       "x": 1
+      }
+     }
+    ]
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [
+     {
+      "id": "i1",
+      "kind": "other",
+      "category": "source_missing",
+      "path": "p",
+      "detail": "d",
+      "status": "open"
+     }
+    ],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "optional fields of the right type are kept",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3,
+      "source": "p1 l4",
+      "edited": false,
+      "ref": "class:wizard",
+      "book": "PHB-2024 172",
+      "subclass": "Evoker",
+      "unknown": 1
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "xp": "900",
+    "imported": {
+     "manifestId": "m",
+     "fileName": "f.pdf",
+     "sha256": "abc",
+     "at": "2026-10-15T09:00:00.000Z",
+     "extra": "ignored"
+    }
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "source": "p1 l4",
+      "edited": false,
+      "ref": "class:wizard",
+      "book": "PHB-2024 172",
+      "name": "Wizard",
+      "level": 3,
+      "subclass": "Evoker"
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": [],
+    "imported": {
+     "manifestId": "m",
+     "fileName": "f.pdf",
+     "sha256": "abc",
+     "at": "2026-10-15T09:00:00.000Z"
+    },
+    "xp": "900"
+   }
+  },
+  {
+   "name": "a species without an id is null",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "species": {
+     "name": "Elf"
+    },
+    "background": "Sage"
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "a species with an id is read",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "species": {
+     "id": "sp",
+     "name": "Elf",
+     "ref": "r"
+    },
+    "background": {
+     "id": "bg",
+     "name": 5
+    }
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": {
+     "id": "sp",
+     "ref": "r",
+     "name": "Elf"
+    },
+    "background": {
+     "id": "bg",
+     "name": ""
+    },
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "lists of strings keep only the strings",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "senses": [
+     "Darkvision",
+     1,
+     null,
+     "Tremorsense"
+    ],
+    "defenses": [
+     "Poison",
+     [
+      "x"
+     ]
+    ],
+    "proficiencies": {
+     "armor": [
+      "Light",
+      2
+     ],
+     "weapons": "Simple",
+     "tools": null,
+     "languages": [
+      "Common"
+     ]
+    }
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [
+     "Darkvision",
+     "Tremorsense"
+    ],
+    "defenses": [
+     "Poison"
+    ],
+    "proficiencies": {
+     "armor": [
+      "Light"
+     ],
+     "weapons": [],
+     "tools": [],
+     "languages": [
+      "Common"
+     ]
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "proficiencies that are not an object read empty",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "proficiencies": [
+     "Light"
+    ]
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "currency keeps its coins and zeros the rest",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "currency": {
+     "gp": 30,
+     "sp": "5",
+     "pp": 1.5
+    }
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 30,
+     "pp": 1.5
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "saves are true only when true",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": true,
+     "dex": "true",
+     "con": 1,
+     "int": true,
+     "luck": true
+    }
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": true,
+     "dex": false,
+     "con": false,
+     "int": true,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "printed totals keep only finite numbers",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "printed": {
+     "abilityMods": {
+      "int": 3,
+      "str": "x",
+      "luck": 4
+     },
+     "saves": {
+      "int": 5,
+      "wis": null
+     },
+     "skills": {
+      "arcana": 5,
+      "stealth": "3",
+      "luck": 1
+     },
+     "passives": {
+      "perception": 10,
+      "luck": 1
+     },
+     "initiative": 2,
+     "proficiencyBonus": "2",
+     "ac": 12,
+     "casting": [
+      {
+       "className": "Wizard",
+       "saveDc": 13,
+       "attackBonus": 5
+      },
+      7,
+      null,
+      {
+       "className": 5,
+       "saveDc": "x"
+      },
+      {
+       "saveDc": 12
+      }
+     ]
+    }
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {
+      "int": 3
+     },
+     "saves": {
+      "int": 5
+     },
+     "skills": {
+      "arcana": 5
+     },
+     "passives": {
+      "perception": 10
+     },
+     "casting": [
+      {
+       "className": "Wizard",
+       "saveDc": 13,
+       "attackBonus": 5
+      },
+      {
+       "className": ""
+      },
+      {
+       "className": "",
+       "saveDc": 12
+      }
+     ],
+     "initiative": 2,
+     "ac": 12
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "printed that is not an object reads empty",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "printed": [
+     1,
+     2
+    ]
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "dismissed checks need a name and two numbers",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "dismissedChecks": [
+     {
+      "check": "skill:arcana",
+      "printed": 5,
+      "computed": 6
+     },
+     {
+      "check": "skill:history",
+      "printed": 5
+     },
+     {
+      "check": 4,
+      "printed": 1,
+      "computed": 2
+     },
+     "x",
+     null,
+     {
+      "check": "save:int",
+      "printed": "5",
+      "computed": 6
+     }
+    ]
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": [
+     {
+      "check": "skill:arcana",
+      "printed": 5,
+      "computed": 6
+     }
+    ]
+   }
+  },
+  {
+   "name": "dismissed checks that are not a list read empty",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "dismissedChecks": {
+     "check": "x"
+    }
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "a PDF import's stamp, with an empty manifest id, is kept",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "imported": {
+     "manifestId": "",
+     "fileName": "invented-sheet.pdf",
+     "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "at": "2026-10-17T09:30:00.000Z"
+    }
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": [],
+    "imported": {
+     "manifestId": "",
+     "fileName": "invented-sheet.pdf",
+     "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "at": "2026-10-17T09:30:00.000Z"
+    }
+   }
+  },
+  {
+   "name": "only old generated name-only official spell rows recover their catalog level",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "spells": [
+     {
+      "from": "Wizard",
+      "state": "prepared",
+      "castingTime": "",
+      "range": "",
+      "components": "",
+      "duration": "",
+      "saveOrAttack": "",
+      "notes": "",
+      "id": "spell-fireball",
+      "name": "Fireball",
+      "ref": "srd521.spell.p131.spell.fireball",
+      "level": 0,
+      "edited": true
+     },
+     {
+      "from": "Wizard",
+      "state": "prepared",
+      "castingTime": "",
+      "range": "",
+      "components": "",
+      "duration": "",
+      "saveOrAttack": "",
+      "notes": "",
+      "id": "spell-fireball-2",
+      "name": "Fireball",
+      "ref": "srd521.spell.p131.spell.fireball",
+      "level": 1,
+      "edited": true
+     },
+     {
+      "from": "Wizard",
+      "state": "prepared",
+      "castingTime": "",
+      "range": "",
+      "components": "",
+      "duration": "",
+      "saveOrAttack": "",
+      "notes": "",
+      "id": "custom",
+      "name": "Fireball",
+      "ref": "srd521.spell.p131.spell.fireball",
+      "level": 0,
+      "edited": true
+     },
+     {
+      "from": "Wizard",
+      "state": "prepared",
+      "castingTime": "",
+      "range": "",
+      "components": "",
+      "duration": "",
+      "saveOrAttack": "",
+      "notes": "Mine",
+      "id": "spell-fireball-3",
+      "name": "Fireball",
+      "ref": "srd521.spell.p131.spell.fireball",
+      "level": 0,
+      "edited": true
+     },
+     {
+      "from": "Wizard",
+      "state": "prepared",
+      "castingTime": "",
+      "range": "",
+      "components": "",
+      "duration": "",
+      "saveOrAttack": "",
+      "notes": "",
+      "id": "spell-fireball-4",
+      "name": "Fireball",
+      "ref": "srd521.spell.p131.spell.fireball",
+      "level": 0,
+      "edited": true,
+      "book": "Homebrew"
+     },
+     {
+      "from": "Wizard",
+      "state": "prepared",
+      "castingTime": "",
+      "range": "",
+      "components": "",
+      "duration": "",
+      "saveOrAttack": "",
+      "notes": "",
+      "id": "spell-fireball-5",
+      "name": "Fireball",
+      "ref": "homebrew",
+      "level": 0,
+      "edited": true
+     },
+     {
+      "from": "Wizard",
+      "state": "prepared",
+      "castingTime": "",
+      "range": "",
+      "components": "",
+      "duration": "",
+      "saveOrAttack": "",
+      "notes": "",
+      "id": "spell-fireball-6",
+      "name": "Fireball",
+      "ref": "srd521.spell.p131.spell.fireball",
+      "level": 4,
+      "edited": true
+     }
+    ]
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 3
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [
+     {
+      "from": "Wizard",
+      "state": "prepared",
+      "saveOrAttack": "",
+      "castingTime": "",
+      "range": "",
+      "components": "",
+      "duration": "",
+      "notes": "",
+      "id": "spell-fireball",
+      "name": "Fireball",
+      "ref": "srd521.spell.p131.spell.fireball",
+      "level": 3,
+      "edited": true
+     },
+     {
+      "from": "Wizard",
+      "state": "prepared",
+      "saveOrAttack": "",
+      "castingTime": "",
+      "range": "",
+      "components": "",
+      "duration": "",
+      "notes": "",
+      "id": "spell-fireball-2",
+      "name": "Fireball",
+      "ref": "srd521.spell.p131.spell.fireball",
+      "level": 3,
+      "edited": true
+     },
+     {
+      "from": "Wizard",
+      "state": "prepared",
+      "saveOrAttack": "",
+      "castingTime": "",
+      "range": "",
+      "components": "",
+      "duration": "",
+      "notes": "",
+      "id": "custom",
+      "name": "Fireball",
+      "ref": "srd521.spell.p131.spell.fireball",
+      "level": 0,
+      "edited": true
+     },
+     {
+      "from": "Wizard",
+      "state": "prepared",
+      "saveOrAttack": "",
+      "castingTime": "",
+      "range": "",
+      "components": "",
+      "duration": "",
+      "notes": "Mine",
+      "id": "spell-fireball-3",
+      "name": "Fireball",
+      "ref": "srd521.spell.p131.spell.fireball",
+      "level": 0,
+      "edited": true
+     },
+     {
+      "from": "Wizard",
+      "state": "prepared",
+      "saveOrAttack": "",
+      "castingTime": "",
+      "range": "",
+      "components": "",
+      "duration": "",
+      "notes": "",
+      "id": "spell-fireball-4",
+      "name": "Fireball",
+      "ref": "srd521.spell.p131.spell.fireball",
+      "level": 0,
+      "edited": true,
+      "book": "Homebrew"
+     },
+     {
+      "from": "Wizard",
+      "state": "prepared",
+      "saveOrAttack": "",
+      "castingTime": "",
+      "range": "",
+      "components": "",
+      "duration": "",
+      "notes": "",
+      "id": "spell-fireball-5",
+      "name": "Fireball",
+      "ref": "homebrew",
+      "level": 0,
+      "edited": true
+     },
+     {
+      "from": "Wizard",
+      "state": "prepared",
+      "saveOrAttack": "",
+      "castingTime": "",
+      "range": "",
+      "components": "",
+      "duration": "",
+      "notes": "",
+      "id": "spell-fireball-6",
+      "name": "Fireball",
+      "ref": "srd521.spell.p131.spell.fireball",
+      "level": 4,
+      "edited": true
+     }
+    ],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": []
+   }
+  },
+  {
+   "name": "numeric xp and custom counters round-trip cleanly",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Monk",
+      "level": 5
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 16,
+     "con": 14,
+     "int": 10,
+     "wis": 16,
+     "cha": 8
+    },
+    "xp": 6500,
+    "ddbCharacterId": "123456789",
+    "counters": [
+     {
+      "id": "ctr-1",
+      "note": "Return on a short rest",
+      "name": "Focus Points",
+      "current": 3,
+      "max": 5,
+      "recharge": "short"
+     },
+     {
+      "id": "ctr-2",
+      "name": "Arrows",
+      "current": 14,
+      "max": null,
+      "recharge": "none"
+     },
+     {
+      "id": "ctr-3",
+      "name": "Luck",
+      "current": 2
+     }
+    ]
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Monk",
+      "level": 5
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 16,
+     "con": 14,
+     "int": 10,
+     "wis": 16,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": [],
+    "xp": 6500,
+    "ddbCharacterId": "123456789",
+    "counters": [
+     {
+      "id": "ctr-1",
+      "note": "Return on a short rest",
+      "name": "Focus Points",
+      "current": 3,
+      "max": 5,
+      "recharge": "short"
+     },
+     {
+      "id": "ctr-2",
+      "name": "Arrows",
+      "current": 14,
+      "recharge": "none"
+     },
+     {
+      "id": "ctr-3",
+      "name": "Luck",
+      "current": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "defensive xp and counters drop malformed entries and clamp invalid numbers",
+   "raw": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 1
+     }
+    ],
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "xp": 12.5,
+    "ddbCharacterId": "12345/other",
+    "counters": [
+     null,
+     {
+      "name": "Missing id",
+      "current": 1
+     },
+     {
+      "id": "  ",
+      "name": "Blank id",
+      "current": 1
+     },
+     {
+      "id": "ctr-a",
+      "name": "First",
+      "current": -3,
+      "max": -1,
+      "recharge": "dawn"
+     },
+     {
+      "id": "ctr-a",
+      "name": "Duplicate",
+      "current": 5
+     },
+     {
+      "id": "ctr-b",
+      "name": 42,
+      "current": "bad",
+      "max": 4.9,
+      "recharge": "long"
+     }
+    ]
+   },
+   "expected": {
+    "format": "rw.pc-build-5e/1",
+    "classes": [
+     {
+      "id": "c1",
+      "name": "Wizard",
+      "level": 1
+     }
+    ],
+    "species": null,
+    "background": null,
+    "abilities": {
+     "str": 10,
+     "dex": 14,
+     "con": 12,
+     "int": 16,
+     "wis": 11,
+     "cha": 8
+    },
+    "saves": {
+     "str": false,
+     "dex": false,
+     "con": false,
+     "int": false,
+     "wis": false,
+     "cha": false
+    },
+    "skills": {
+     "acrobatics": "none",
+     "animal_handling": "none",
+     "arcana": "none",
+     "athletics": "none",
+     "deception": "none",
+     "history": "none",
+     "insight": "none",
+     "intimidation": "none",
+     "investigation": "none",
+     "medicine": "none",
+     "nature": "none",
+     "perception": "none",
+     "performance": "none",
+     "persuasion": "none",
+     "religion": "none",
+     "sleight_of_hand": "none",
+     "stealth": "none",
+     "survival": "none"
+    },
+    "hpMax": 0,
+    "ac": 0,
+    "speed": "",
+    "hitDice": "",
+    "senses": [],
+    "defenses": [],
+    "proficiencies": {
+     "armor": [],
+     "weapons": [],
+     "tools": [],
+     "languages": []
+    },
+    "features": [],
+    "attacks": [],
+    "casting": [],
+    "slots": [],
+    "spells": [],
+    "resources": [],
+    "inventory": [],
+    "currency": {
+     "cp": 0,
+     "sp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0
+    },
+    "printed": {
+     "abilityMods": {},
+     "saves": {},
+     "skills": {},
+     "passives": {},
+     "casting": []
+    },
+    "issues": [],
+    "dismissedChecks": [],
+    "counters": [
+     {
+      "id": "ctr-a",
+      "name": "First",
+      "current": 0
+     },
+     {
+      "id": "ctr-b",
+      "name": "",
+      "current": 0,
+      "max": 4,
+      "recharge": "long"
+     }
+    ]
+   }
+  }
+ ]
+}

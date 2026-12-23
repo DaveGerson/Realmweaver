@@ -69,7 +69,7 @@ export function expandAmbiguousMatch(match: EntityMatch): EntityMatch[] {
 /** Base score for a name/alias match with the exact casing of the stored form. */
 const BASE_NAME = 1.0;
 const BASE_ALIAS = 0.85;
-/** Text casing differs from the stored name ("KALLI ALRAN" for "Kalli Alran"). */
+/** Text casing differs from the stored name ("MIREL DOVAN" for "Mirel Dovan"). */
 const CASE_MISMATCH_PENALTY = 0.1;
 /** A capitalised one-word name found all-lowercase ("hope" for "Hope") is
  *  probably the ordinary word, not the proper noun. */
@@ -146,19 +146,26 @@ function escapeRegExp(str: string): string {
 }
 
 /**
- * Build a case-insensitive, Unicode-aware word-boundary matcher for a name.
- * `\p{L}\p{N}` (letters/numbers in any script) are word characters, so "Ana"
- * never matches inside "Anaïs" (the 'ï' is a word char, not a boundary) and
- * "_" IS a boundary (underscore is not \p{L}/\p{N}) — finding #45.
+ * Build a single case-insensitive, Unicode-aware word-boundary alternation matcher for
+ * longest-first sorted forms.
+ * `\p{L}\p{N}` (letters/numbers in any script) are word characters, so "Ana" never matches
+ * inside "Anaïs" (the 'ï' is a word char, not a boundary) and "_" IS a boundary (underscore
+ * is not \p{L}/\p{N}) — finding #45.
  *
- * Matching runs directly against the ORIGINAL text via `lastIndex`-based
- * `exec` scanning — there is no intermediate lowercased copy of the text, so
- * a matchSpan can never drift out of sync with a character (like 'İ' U+0130)
- * that changes length under `toLowerCase()` (finding #100).
+ * Matching runs directly against the ORIGINAL text via a single global `exec` pass — there is
+ * no intermediate lowercased copy of the text, so a matchSpan can never drift out of sync with
+ * a character (like 'İ' U+0130) that changes length under `toLowerCase()` (finding #100), and
+ * because branches are ordered longest-first, JS RegExp left-to-right alternation picks the
+ * earliest start offset and longest valid match at that offset in O(1) regex scans per match.
  */
-function buildMatcher(name: string): RegExp {
-  const escaped = escapeRegExp(name);
-  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'giu');
+function buildCombinedMatcher(forms: readonly PreparedForm[]): RegExp | null {
+  if (forms.length === 0) return null;
+  const alternation = forms.map((pf) => escapeRegExp(pf.form)).join('|');
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${alternation})(?![\\p{L}\\p{N}])`, 'giu');
+}
+
+function buildExactMatcher(name: string): RegExp {
+  return new RegExp(`^${escapeRegExp(name)}$`, 'iu');
 }
 
 interface FormEntry {
@@ -170,7 +177,10 @@ interface FormEntry {
 interface PreparedForm {
   /** The first-seen spelling, used for exact-case scoring. */
   form: string;
-  matcher: RegExp;
+  /** Lowercased key for O(1) lookup after a combined-regex match. */
+  key: string;
+  /** Lazy single-form matcher used only for exotic Unicode case-fold fallback. */
+  exactMatcher?: RegExp;
   /** Canonical-name owners first (in input order), then alias owners. */
   entries: FormEntry[];
   /** Pre-built candidate list for EntityMatch.candidates. */
@@ -179,20 +189,22 @@ interface PreparedForm {
 
 interface PreparedIndex {
   forms: PreparedForm[];
+  byKey: Map<string, PreparedForm>;
+  combined: RegExp | null;
 }
 
 function buildIndex(candidates: EntityCandidate[]): PreparedIndex {
-  const byKey = new Map<string, { form: string; names: FormEntry[]; aliases: FormEntry[] }>();
+  const byKeyRaw = new Map<string, { form: string; names: FormEntry[]; aliases: FormEntry[] }>();
 
   const add = (form: unknown, candidate: EntityCandidate, viaAlias: boolean) => {
     if (typeof form !== 'string') return;
     const trimmed = form.trim();
     if (trimmed.length < MIN_NAME_LENGTH) return;
     const key = trimmed.toLowerCase();
-    let group = byKey.get(key);
+    let group = byKeyRaw.get(key);
     if (!group) {
       group = { form: trimmed, names: [], aliases: [] };
-      byKey.set(key, group);
+      byKeyRaw.set(key, group);
     }
     const bucket = viaAlias ? group.aliases : group.names;
     // An entity listing the same alias twice (or an alias equal to its own
@@ -209,15 +221,16 @@ function buildIndex(candidates: EntityCandidate[]): PreparedIndex {
   }
 
   const forms: PreparedForm[] = [];
-  for (const group of byKey.values()) {
+  const byKey = new Map<string, PreparedForm>();
+  for (const [key, group] of byKeyRaw.entries()) {
     const nameIds = new Set(group.names.map(e => e.candidate.id));
     const entries = [
       ...group.names,
       ...group.aliases.filter(e => !nameIds.has(e.candidate.id)),
     ];
-    forms.push({
+    const pf: PreparedForm = {
       form: group.form,
-      matcher: buildMatcher(group.form),
+      key,
       entries,
       matchCandidates: entries.map(e => ({
         entityId: e.candidate.id,
@@ -225,13 +238,15 @@ function buildIndex(candidates: EntityCandidate[]): PreparedIndex {
         entityName: e.candidate.name,
         viaAlias: e.viaAlias,
       })),
-    });
+    };
+    forms.push(pf);
+    byKey.set(key, pf);
   }
 
   // Longest form first so that at a shared start offset the longest name wins
   // ("The Great Library" before "Great"). Array.prototype.sort is stable.
   forms.sort((a, b) => b.form.length - a.form.length);
-  return { forms };
+  return { forms, byKey, combined: buildCombinedMatcher(forms) };
 }
 
 /**
@@ -265,6 +280,22 @@ function isFresh(entry: CacheEntry, candidates: EntityCandidate[]): boolean {
   return true;
 }
 
+function resolveMatchedForm(
+  matchedText: string,
+  byKey: ReadonlyMap<string, PreparedForm>,
+  forms: readonly PreparedForm[],
+): PreparedForm | undefined {
+  const direct = byKey.get(matchedText.toLowerCase());
+  if (direct) return direct;
+  // Fallback only when Unicode /iu case-folding differs from String.toLowerCase()
+  // (e.g. 'ſ' U+017F -> 's' or 'K' U+212A -> 'k').
+  for (const candidateForm of forms) {
+    candidateForm.exactMatcher ??= buildExactMatcher(candidateForm.form);
+    if (candidateForm.exactMatcher.test(matchedText)) return candidateForm;
+  }
+  return undefined;
+}
+
 export class TextMatchingEngine implements MatchingEngine {
   /**
    * Compiled index per candidate-array identity. Callers that pass the same
@@ -295,48 +326,31 @@ export class TextMatchingEngine implements MatchingEngine {
   findMatches(text: string, candidates: EntityCandidate[]): EntityMatch[] {
     if (!text || !candidates || candidates.length === 0) return [];
 
-    const { forms } = this.getIndex(candidates);
-    if (forms.length === 0) return [];
+    const { forms, byKey, combined } = this.getIndex(candidates);
+    if (!combined || forms.length === 0) return [];
 
     const matches: EntityMatch[] = [];
-    let cursor = 0;
+    combined.lastIndex = 0;
+    let m: RegExpExecArray | null;
 
-    while (cursor < text.length) {
-      let best: { pf: PreparedForm; start: number; end: number } | null = null;
+    while ((m = combined.exec(text)) !== null) {
+      const matchedText = m[0];
+      const pf = resolveMatchedForm(matchedText, byKey, forms);
+      if (!pf) continue;
 
-      for (const pf of forms) {
-        // Reset lastIndex before every exec so each form is scanned fresh
-        // from the cursor — `exec` with a global regex advances past
-        // positions that fail the embedded boundary lookaround, so it finds
-        // the NEXT valid occurrence instead of abandoning the candidate at
-        // its first failing substring occurrence (finding #45). Resetting
-        // also makes sharing cached matchers across calls safe.
-        pf.matcher.lastIndex = cursor;
-        const m = pf.matcher.exec(text);
-        if (!m) continue;
-
-        const start = m.index;
-        if (best === null || start < best.start) {
-          best = { pf, start, end: start + m[0].length };
-        }
-      }
-
-      if (!best) break;
-
-      const { pf, start, end } = best;
+      const start = m.index;
+      const end = start + matchedText.length;
       const primary = pf.entries[0];
       const distinct = pf.entries.length;
       matches.push({
         entityId: primary.candidate.id,
         entityType: primary.candidate.type,
         entityName: primary.candidate.name,
-        confidence: scoreMatch(text.slice(start, end), pf.form, primary.viaAlias, distinct),
+        confidence: scoreMatch(matchedText, pf.form, primary.viaAlias, distinct),
         matchSpan: [start, end],
         candidates: pf.matchCandidates.map(c => ({ ...c })),
         ambiguous: distinct > 1,
       });
-
-      cursor = end;
     }
 
     return matches;

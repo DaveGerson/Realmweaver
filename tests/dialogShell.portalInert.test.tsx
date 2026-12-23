@@ -63,7 +63,7 @@ describe('DialogShell — portal (X4)', () => {
     expect(screen.getByTestId('app').contains(dialog)).toBe(false);
     // The backdrop is a direct child of <body>.
     expect(dialog.parentElement?.parentElement).toBe(document.body);
-    expect(dialog.parentElement?.className).toContain('z-[80]');
+    expect(dialog.parentElement?.className).toContain('z-[100]');
   });
 });
 
@@ -211,14 +211,14 @@ describe('DialogShell — toasts stay reachable (X4)', () => {
     );
   };
 
-  it('a toast raised while a dialog is open is not inert/aria-hidden and sits at z-[90]', () => {
+  it('a toast raised while a dialog is open is not inert/aria-hidden and sits at z-[110]', () => {
     render(<ToastProvider><ToastingHarness /></ToastProvider>);
     fireEvent.click(screen.getByText('Open'));
     fireEvent.click(screen.getByText('Toast me'));
 
     const alert = screen.getByRole('alert'); // would throw if aria-hidden
     const region = alert.parentElement!;
-    expect(region.className).toContain('z-[90]');
+    expect(region.className).toContain('z-[110]');
     expect(region.closest('[inert], [aria-hidden="true"]')).toBeNull();
     expect(screen.getByRole('button', { name: 'Dismiss notification' })).toBeTruthy();
   });
@@ -271,5 +271,113 @@ describe('DialogShell — preserved behaviours after portaling (X4)', () => {
     expect(screen.getByRole('dialog', { name: 'Outer' })).toBeTruthy();
     // Focus went back to the control that opened the inner dialog.
     expect(document.activeElement).toBe(screen.getByText('Open inner'));
+  });
+
+  it('initial focus rAF does not steal focus already placed on a reachable element inside the dialog', () => {
+    const queued: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      queued.push(cb);
+      return queued.length;
+    });
+    render(
+      <DialogShell isOpen onClose={() => {}} ariaLabel="Focus guard">
+        <button>First button</button>
+        <span id="field-label" tabIndex={-1}>
+          Field name
+        </span>
+      </DialogShell>,
+    );
+    expect(queued.length).toBe(1);
+    const label = document.getElementById('field-label')!;
+    // Simulate a fast user/child focusing an interior element before rAF runs.
+    act(() => label.focus());
+    expect(document.activeElement).toBe(label);
+    act(() => queued.forEach((cb) => cb(0)));
+    expect(document.activeElement).toBe(label);
+  });
+
+  it('initial focus rAF still moves focus from the outer dialog wrapper to the first focusable control', () => {
+    const queued: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      queued.push(cb);
+      return queued.length;
+    });
+    render(
+      <DialogShell isOpen onClose={() => {}} ariaLabel="Wrapper focus">
+        <button>First button</button>
+      </DialogShell>,
+    );
+    expect(queued.length).toBe(1);
+    const dialog = screen.getByRole('dialog', { name: 'Wrapper focus' });
+    act(() => dialog.focus());
+    expect(document.activeElement).toBe(dialog);
+    act(() => queued.forEach((cb) => cb(0)));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'First button' }));
+  });
+
+  it('restores document.body.style.overflow when stacked dialogs unmount together in one commit', () => {
+    document.body.style.overflow = 'auto';
+    try {
+      const { unmount } = render(
+        <>
+          <DialogShell isOpen onClose={() => {}} ariaLabel="Stacked A">
+            <button>A</button>
+          </DialogShell>
+          <DialogShell isOpen onClose={() => {}} ariaLabel="Stacked B">
+            <button>B</button>
+          </DialogShell>
+        </>,
+      );
+      expect(document.body.style.overflow).toBe('hidden');
+      unmount();
+      expect(document.body.style.overflow).toBe('auto');
+    } finally {
+      document.body.style.overflow = '';
+    }
+  });
+
+  it('keeps body scroll locked when stacked dialogs close out of order and restores when the last closes', () => {
+    document.body.style.overflow = 'scroll';
+    try {
+      const { rerender } = render(
+        <>
+          <DialogShell isOpen={true} onClose={() => {}} ariaLabel="First">
+            <button>First</button>
+          </DialogShell>
+          <DialogShell isOpen={true} onClose={() => {}} ariaLabel="Second">
+            <button>Second</button>
+          </DialogShell>
+        </>,
+      );
+      expect(document.body.style.overflow).toBe('hidden');
+
+      // Close the first dialog while the second stays open
+      rerender(
+        <>
+          <DialogShell isOpen={false} onClose={() => {}} ariaLabel="First">
+            <button>First</button>
+          </DialogShell>
+          <DialogShell isOpen={true} onClose={() => {}} ariaLabel="Second">
+            <button>Second</button>
+          </DialogShell>
+        </>,
+      );
+      expect(document.body.style.overflow).toBe('hidden');
+
+      // Now close the second dialog — original overflow must be restored (not 'hidden')
+      rerender(
+        <>
+          <DialogShell isOpen={false} onClose={() => {}} ariaLabel="First">
+            <button>First</button>
+          </DialogShell>
+          <DialogShell isOpen={false} onClose={() => {}} ariaLabel="Second">
+            <button>Second</button>
+          </DialogShell>
+        </>,
+      );
+      expect(document.body.style.overflow).toBe('scroll');
+    } finally {
+      document.body.style.overflow = '';
+    }
   });
 });

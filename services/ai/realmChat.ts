@@ -3,23 +3,41 @@ import type { ChatMessage, RealmChatResponse, DraftEntity } from '../../types/in
 import type { ModelTier, LegacyRealmChatTier } from './modelConfig';
 import { toModelTier } from './modelConfig';
 import { generateWithSchema } from './core';
-import { npcSchema, locationSchema, factionSchema, itemSchema, adventureWithScenesSchema, articleSchema } from './realmWeaver';
+import { npcSchema, locationSchema, factionSchema, itemSchema, sceneSchema, sceneLinkInstructions, adventureWithScenesSchema, articleSchema } from './realmWeaver';
+
+// In a revision the model can echo an existing scene ID, never mint one.
+const chatAdventureSchema = {
+  ...adventureWithScenesSchema,
+  properties: {
+    ...adventureWithScenesSchema.properties,
+    scenes: {
+      ...adventureWithScenesSchema.properties.scenes,
+      items: {
+        ...sceneSchema,
+        properties: {
+          ...sceneSchema.properties,
+          id: { type: 'string', description: 'Preserve the exact existing scene ID when revising a draft. Omit on new scenes.' },
+        },
+      },
+    },
+  },
+};
 
 // Define a super-schema that can contain any of the entity types
 const draftEntitySchema = {
-    type: 'object',
-    properties: {
-        id: { type: 'string', description: "A unique ID for this draft entity (e.g., 'draft-1'). Maintain this ID across turns for the same entity." },
-        type: { type: 'string', enum: ['npc', 'location', 'faction', 'item', 'adventure', 'article'] },
-        status: { type: 'string', enum: ['draft'], description: "Always 'draft' when coming from the AI." },
-        npcData: npcSchema,
-        locationData: locationSchema,
-        factionData: factionSchema,
-        itemData: itemSchema,
-        adventureData: adventureWithScenesSchema,
-        articleData: articleSchema,
-    },
-    required: ['id', 'type', 'status'],
+  type: 'object',
+  properties: {
+    id: { type: 'string', description: 'Maintain this draft ID across turns for the same entity.' },
+    type: { type: 'string', enum: ['npc', 'location', 'faction', 'item', 'adventure', 'article'] },
+    status: { type: 'string', enum: ['draft'], description: 'Set to draft for model proposals.' },
+    npcData: npcSchema,
+    locationData: locationSchema,
+    factionData: factionSchema,
+    itemData: itemSchema,
+    adventureData: chatAdventureSchema,
+    articleData: articleSchema,
+  },
+  required: ['id', 'type', 'status'],
 };
 
 const realmChatResponseSchema = {
@@ -62,9 +80,25 @@ export const chatWithRealmWeaver = async (
         - Ensure you populate the \`draftEntities\` array with a ${focusedEntityType} object as soon as you have basic info, and update it in every subsequent turn.`;
     }
 
-    const systemInstruction = `You are RealmChat, an intelligent TTRPG world-building assistant. 
+  // Only the focused generator has a destination adventure for a standalone scene.
+  const responseSchema = focusedEntityType === 'scene' ? {
+    ...realmChatResponseSchema,
+    properties: {
+      ...realmChatResponseSchema.properties,
+      draftEntities: {
+        ...realmChatResponseSchema.properties.draftEntities,
+        items: { ...draftEntitySchema, properties: {
+          id: draftEntitySchema.properties.id, status: draftEntitySchema.properties.status,
+          type: { type: 'string', enum: ['scene'] }, sceneData: sceneSchema,
+        } },
+      },
+    },
+  } : realmChatResponseSchema;
+  const systemInstruction = `You are RealmChat, an intelligent TTRPG world-building assistant.
 Your goal is to help the Dungeon Master create new content for their campaign.
 You can create NPCs, Locations, Factions, Items, Adventures, and Lore Articles.
+${focusedEntityType === 'scene' ? 'Use sceneData for the standalone scene.' : ''}
+${sceneLinkInstructions}
 
 ${specificInstruction}
 
@@ -97,50 +131,51 @@ ${approvedEntitiesLog.join('\n')}
     const prompt = `Conversation History:\n${transcript}\n\nUser's Last Input: "${lastUserMessage.text}"\n\nRespond to the user and update any drafts.`;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const rawResponse: any = await generateWithSchema(prompt, realmChatResponseSchema, systemInstruction, {}, modelName, campaignContext, signal);
+  const rawResponse: any = await generateWithSchema(prompt, responseSchema, systemInstruction, {}, modelName, campaignContext, signal);
 
-    // Post-process to flatten the data structure for the app.
-    // The model may return entity data in several formats:
-    //   1. Type-specific key: { npcData: {...} } (schema-enforced by Gemini)
-    //   2. Generic data key: { data: {...} } (common with schema-in-prompt)
-    //   3. Inline fields: { id, type, status, name, description, ... } (Claude CLI)
-    // We handle all three gracefully.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const processedDrafts: DraftEntity[] = (rawResponse.draftEntities || []).map((raw: any) => {
-        // Try type-specific key first (original Gemini pattern)
-        const typeKeyMap: Record<string, string> = {
-            npc: 'npcData', location: 'locationData', faction: 'factionData',
-            item: 'itemData', adventure: 'adventureData', article: 'articleData',
-        };
-        const typeKey = typeKeyMap[raw.type];
-        let data = typeKey ? raw[typeKey] : undefined;
+  // Post-process to flatten the data structure for the app.
+  // The model may return entity data in several formats:
+  //   1. Type-specific key: { npcData: {...} } (schema-enforced by Gemini)
+  //   2. Generic data key: { data: {...} } (common with schema-in-prompt)
+  //   3. Inline fields: { id, type, status, name, description, ... } (Claude CLI)
+  // We handle all three gracefully.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const processedDrafts: DraftEntity[] = (rawResponse.draftEntities || []).map((raw: any) => {
+    // Try type-specific key first (original Gemini pattern)
+    const typeKeyMap: Record<string, string> = {
+      npc: 'npcData', location: 'locationData', faction: 'factionData',
+      item: 'itemData', scene: 'sceneData', adventure: 'adventureData', article: 'articleData',
+    };
+    const typeKey = typeKeyMap[raw.type];
+    let data = typeKey ? raw[typeKey] : undefined;
 
-        // Fallback: generic "data" key
-        if (!data && raw.data && typeof raw.data === 'object') {
-            data = raw.data;
-        }
+    // Fallback: generic "data" key
+    if (!data && raw.data && typeof raw.data === 'object') {
+      data = raw.data;
+    }
 
-        // Fallback: inline fields — extract everything except meta fields
-        if (!data || (typeof data === 'object' && Object.keys(data).length === 0)) {
-            const { id: _id, type: _type, status: _status, npcData: _n, locationData: _l, factionData: _f, itemData: _i, adventureData: _a, articleData: _ar, ...inlineFields } = raw;
-            if (Object.keys(inlineFields).length > 0) {
-                data = inlineFields;
-            }
-        }
-
-        return {
-            id: raw.id,
-            type: raw.type,
-            status: 'draft',
-            data: data || {}
-        } as DraftEntity;
-    });
+    // Fallback: inline fields — extract everything except meta fields
+    if (!data || (typeof data === 'object' && Object.keys(data).length === 0)) {
+      const reserved = new Set(['id', 'type', 'status', ...Object.values(typeKeyMap)]);
+      const inlineFields = Object.fromEntries(Object.entries(raw).filter(([key]) => !reserved.has(key)));
+      if (Object.keys(inlineFields).length > 0) {
+        data = inlineFields;
+      }
+    }
 
     return {
-        message: rawResponse.message,
-        suggestions: rawResponse.suggestions || [],
-        draftEntities: processedDrafts
-    };
+      id: raw.id,
+      type: raw.type,
+      status: 'draft',
+      data: data || {},
+    } as DraftEntity;
+  });
+
+  return {
+    message: rawResponse.message,
+    suggestions: rawResponse.suggestions || [],
+    draftEntities: processedDrafts,
+  };
 };
 
 const npcRoleplayResponseSchema = {
@@ -162,7 +197,8 @@ export const generateNpcRoleplay = async (
     npcContext: string,
     conversationHistory: Array<{ role: string; text: string }>,
     userMessage: string,
-    campaignContext?: string
+    campaignContext?: string,
+  signal?: AbortSignal,
 ): Promise<{ dialogue: string; moodCue: string }> => {
     const systemInstruction = `You are roleplaying as the NPC described below. Stay fully in character at all times.
 
@@ -193,7 +229,8 @@ ${npcContext}
         systemInstruction,
         {},
         'standard',
-        campaignContext
+    campaignContext,
+    signal,
     );
     return {
         dialogue: rawResponse.dialogue || '',

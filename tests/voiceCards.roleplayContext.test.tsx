@@ -7,9 +7,9 @@
  * voice the *table has actually heard*, not the voice from the character sheet
  * written six months ago."
  *
- * WHERE THE ENRICHMENT LIVES. `generateNpcRoleplay`'s signature does not
- * change, and neither `services/aiService.ts` nor `services/ai/mockService.ts`
- * gains anything. The NPC brief handed to it is hand-built at the call site,
+ * WHERE THE ENRICHMENT LIVES. The original five facade arguments retain their
+ * meaning; canonical retrieval adds an optional selected identity after them.
+ * The mock service is unchanged. The NPC brief is hand-built at the call site,
  * and that is the one thing this lane widens: `buildNpcRoleplayContext`,
  * exported from `components/dialogs/DmCoach.tsx`.
  *
@@ -34,8 +34,8 @@
  *
  * 5. THE CALL SITE ACTUALLY USES IT. Sending a roleplay message passes the
  *    enriched brief as `generateNpcRoleplay`'s first argument, with the
- *    facade's argument list unchanged (npcContext, history, userMessage,
- *    isMockMode, campaignContext).
+ *    facade's original arguments unchanged (npcContext, history, userMessage,
+ *    isMockMode, campaignContext), followed by the selected NPC identity.
  *
  * 6. THE COACH CAN LOG A LINE. Every NPC reply carries a "Log this line"
  *    action that appends that reply to the NPC's ledger through
@@ -50,6 +50,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
 import { setupTestEnvironment } from './helpers/testStoreFactory';
 import type { Campaign, Faction, HistoryEntry, NPC } from '../types/index';
+import { TEST_TIMEOUT } from './helpers/waits';
+
+// Each test renders an NPC's voice card: at load ~20 one took 2.7 s, over half of CI's default 5 s
+// a test, so the file's tests get a loaded machine's budget.
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 setupTestEnvironment();
 
@@ -210,7 +215,8 @@ describe('buildNpcRoleplayContext — the voice', () => {
     ])('says nothing about voice when voiceNotes is %s', (_label, voiceNotes) => {
         const ctx = buildNpcRoleplayContext(makeNpc({ voiceNotes }));
 
-        expect(ctx).not.toMatch(/voice/i);
+        expect(ctx).not.toMatch(/^Voice:/mi);
+        expect(ctx).toContain('Optional voice sample (for register only)');
     });
 });
 
@@ -312,19 +318,19 @@ describe('DM Coach roleplay — the enriched brief reaches the model', () => {
         expect(npcContext).toContain('A line from last week.');
     });
 
-    it('leaves the facade signature alone', async () => {
+  it('asks for the selected NPC with a signal that Cancel can abort', async () => {
         h.generateNpcRoleplay.mockResolvedValue({ dialogue: NPC_REPLY, moodCue: 'does not look up' });
         openRoleplayWith(makeNpc({ voiceNotes: VOICE }));
 
         await send('Is the harbour open?');
 
         const call = h.generateNpcRoleplay.mock.calls[0];
-        expect(call).toHaveLength(5);
         expect(typeof call[0]).toBe('string');
         expect(Array.isArray(call[1])).toBe(true);
         expect(call[2]).toBe('Is the harbour open?');
         expect(call[3]).toBe(true);
         expect(typeof call[4]).toBe('string');
+        expect(call[5]).toBeInstanceOf(AbortSignal);
     });
 
     it('offers a log action on the NPC\'s reply', async () => {

@@ -410,7 +410,7 @@ AI-assist, and `EntityLink`/`onNavigate` cross-references.
 |---|---|
 | `matchingEngine.ts` | `TextMatchingEngine`: word-boundary-aware (Unicode `\p{L}\p{N}`) case-insensitive substring matching of entity names against free text; longest-name-first greedy, non-overlapping matches |
 | `engineRegistry.ts` | Swappable-engine registry (`getMatchingEngine`/`setMatchingEngine`/`resetMatchingEngine`) — currently always resolves to `TextMatchingEngine`, but the seam exists for a future fuzzy/embedding-based engine |
-| `autoLinker.ts` | `autoLinkScenes`/`autoLinkNpcFactions` — one-shot batch linking run during template/bulk import: scans scene/NPC text for entity mentions and auto-populates `npcIds`/`locationId`/`factionId` above a confidence threshold |
+| `autoLinker.ts` | `autoLinkScenes`/`linkFactionMentions` — one-shot batch linking run during template/bulk import: scans scene/NPC text for entity mentions and auto-populates `npcIds`/`locationId`, and NPC `mentionedEntityIds` for named factions, above a confidence threshold |
 
 ### 5.12 `hooks/`
 
@@ -689,8 +689,8 @@ surfaces, all built on the same `EntityCandidate`/`EntityMatch` contract:
 - **`autoLinker.ts`** is the one-shot **batch** consumer: `autoLinkScenes()` runs during
   template/bulk import (`campaignService.importTemplateData`) to populate `scene.npcIds`
   and `scene.locationId` from the scene's read-aloud text/GM notes, and
-  `autoLinkNpcFactions()` links an NPC to a faction if exactly one faction name is
-  unambiguously mentioned in their description/backstory. Both use a 0.9 minimum
+  `linkFactionMentions()` records the factions an NPC's description/backstory names as mentions,
+  never as a membership. Both use a 0.9 minimum
   confidence.
 - **Interactive consumers** call the engine directly rather than through `autoLinker.ts`:
   `SceneSmartLinkBar` (`findUnlinkedEntities`) surfaces NPCs/locations detected in a
@@ -803,16 +803,16 @@ erDiagram
 | `NPC` | `factionId` (member-of); `relationships[]` (→ NPC, typed ally/rival/family); `mentionedEntityIds[]` (@mentions); `history[]` (version snapshots) |
 | `Location` | `parentLocationId`/`subLocationIds[]` (hierarchy, cycle-detected); `connections[]` (→ Location); `controllingFactionId`; `mentionedEntityIds[]`; `history[]` |
 | `Faction` | `leaderId`/`memberIds[]` (→ NPC, bidirectionally synced); `headquartersLocationId`; `mentionedEntityIds[]` |
-| `Item` | No structural cross-references; referenced *by* Articles/Plots via `relatedEntityIds` |
+| `Item` | `holderId`/`holderKind` (→ PlayerCharacter, NPC or Location); referenced *by* Articles/Plots via `relatedEntityIds` |
 | `Adventure` | `scenes: Scene[]` (owned, nested array — not a separate top-level collection) |
 | `Scene` | `locationId` (set-in); `npcIds[]` (features); `mentionedEntityIds[]`; `skillChecks[]` (owned) |
 | `Article` | `parentArticleId`/`subArticleIds[]` (Lorebook hierarchy, cycle-detected); `relatedEntityIds[]` (any entity type); `mentionedEntityIds[]` |
 | `SessionLog` | `adventureId`; `plannedSceneIds[]`; `relatedPlotIds[]`/`plotProgressions` (per-plot status this session); `structuredNotes[]`, `diceRolls[]`, `beats[]`, `encounterLog[]` (all owned) |
-| `PlayerCharacter` | No cross-references — flat `characterSocial`/`characterStatistics` sheet data |
+| `PlayerCharacter` | `storyProfile.ties[].localEntityId` (any entity); otherwise `characterSocial`/`characterStatistics` sheet data |
 | `Plot` | `relatedEntityIds[]` (any entity); `mentionedEntityIds[]` |
 | `Note` | No cross-references; `tags[]` freeform categorization |
-| `Secret` | `linkedEntityIds[]` (any entity); `revealedInSessionId` (→ SessionLog) |
-| `Encounter` | `sessionId`/`sceneId` (provenance links); `combatants[]` (owned, PC/NPC/monster) |
+| `Secret` | `linkedEntityIds[]` (any entity), qualified by `linkedEntityRefs[]`; `revealsSecretId` (→ Secret). Reveals are `discovery` entries on SessionLog |
+| `Encounter` | `sessionId`/`sceneId` (provenance links); `combatants[]` (owned, PC/NPC/monster; `npcId` → NPC); `encounterPlan.locationId` (→ Location) |
 
 ---
 

@@ -220,7 +220,8 @@ export function isValidSuggestedUpdate(
 export async function generateWorldEvents(
   campaign: Campaign,
   daysPassed: number,
-  campaignContext?: string
+  campaignContext?: string,
+  signal?: AbortSignal
 ): Promise<WorldEvent[]> {
   const prompt = buildSimulationPrompt(campaign, daysPassed);
 
@@ -232,7 +233,8 @@ export async function generateWorldEvents(
     instructions,
     {},
     MODEL_NAME,
-    campaignContext
+    campaignContext,
+    signal
   );
 
   // Attach stable IDs to each event, and drop any suggested update that

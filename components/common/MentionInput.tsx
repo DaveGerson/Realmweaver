@@ -1,6 +1,7 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo, useId } from 'react';
 import { Icons } from '@/components/common/Icons';
+import { textareaBaseClasses } from '@/components/common/Textarea';
 import { campaignService } from '@/services/campaignService';
 import type { Campaign } from '@/types/index';
 import { twMerge } from 'tailwind-merge';
@@ -178,6 +179,8 @@ export interface MentionInputProps {
   singleLine?: boolean;
   /** aria-label for the textarea. */
   'aria-label'?: string;
+  /** The text box's id, so a visible `<label htmlFor>` names it. */
+  id?: string;
 }
 
 const MAX_RESULTS = 8;
@@ -190,6 +193,39 @@ const MAX_RESULTS = 8;
  *
  * Props follow a controlled-input pattern: callers own `value` and `onChange`.
  */
+function handleOpenMentionKey(
+  e: React.KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>,
+  filtered: MentionCandidate[],
+  activeIndex: number,
+  setActiveIndex: React.Dispatch<React.SetStateAction<number>>,
+  selectEntity: (candidate: MentionCandidate) => void,
+  setIsOpen: React.Dispatch<React.SetStateAction<boolean>>,
+): void {
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    setActiveIndex(i => Math.min(i + 1, filtered.length - 1));
+    return;
+  }
+  if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    setActiveIndex(i => Math.max(i - 1, 0));
+    return;
+  }
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (filtered[activeIndex]) selectEntity(filtered[activeIndex]);
+    return;
+  }
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    // Stop the event reaching a host's own Escape handling (e.g. DmCoach's
+    // document-level keydown listener, or a wrapping DialogShell) — this
+    // keystroke should close only the suggestion dropdown (finding #52).
+    e.stopPropagation();
+    setIsOpen(false);
+  }
+}
+
 export const MentionInput: React.FC<MentionInputProps> = ({
   value,
   onChange,
@@ -203,6 +239,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
   onEnterSubmit,
   singleLine = false,
   'aria-label': ariaLabel,
+  id,
 }) => {
   // --- Dropdown state ---
   const [isOpen, setIsOpen] = useState(false);
@@ -378,39 +415,16 @@ export const MentionInput: React.FC<MentionInputProps> = ({
 
   // --- Keyboard navigation ---
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
+    // A key that finishes a word in an input method (Japanese, Chinese, Korean…) is the IME's:
+    // its Enter picks the word, its Escape drops the guess. Neither is ours.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (isOpen) {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setActiveIndex(i => Math.min(i + 1, filtered.length - 1));
-        return;
-      }
-      if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setActiveIndex(i => Math.max(i - 1, 0));
-        return;
-      }
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        if (filtered[activeIndex]) {
-          selectEntity(filtered[activeIndex]);
-        }
-        return;
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        // Stop the event reaching a host's own Escape handling (e.g. DmCoach's
-        // document-level keydown listener, or a wrapping DialogShell) — this
-        // keystroke should close only the suggestion dropdown (finding #52).
-        e.stopPropagation();
-        setIsOpen(false);
-        return;
-      }
-    } else {
-      // When dropdown is closed, Enter can submit (if caller provides handler)
-      if (e.key === 'Enter' && !e.shiftKey && onEnterSubmit) {
-        e.preventDefault();
-        onEnterSubmit();
-      }
+      handleOpenMentionKey(e, filtered, activeIndex, setActiveIndex, selectEntity, setIsOpen);
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey && onEnterSubmit) {
+      e.preventDefault();
+      onEnterSubmit();
     }
   }, [isOpen, filtered, activeIndex, selectEntity, onEnterSubmit]);
 
@@ -455,6 +469,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
     onKeyDown: handleKeyDown,
     placeholder,
     disabled,
+    id,
     'aria-label': ariaLabel,
     role: 'combobox' as const,
     'aria-autocomplete': 'list' as const,
@@ -462,11 +477,11 @@ export const MentionInput: React.FC<MentionInputProps> = ({
     'aria-haspopup': 'listbox' as const,
     'aria-controls': dropdownVisible ? listboxId : undefined,
     'aria-activedescendant': activeOptionId,
+    // The shared ink well (hairline, gold edge + soft halo on focus). `pr-9`
+    // keeps the text clear of the `@` hint in the top-right corner.
     className: twMerge(
-      'w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 text-sm',
-      'focus:ring-1 focus:ring-amber-500/50 focus:border-amber-500 outline-none',
-      'placeholder:text-slate-600 text-slate-100',
-      'disabled:opacity-50 disabled:cursor-not-allowed',
+      textareaBaseClasses,
+      'w-full px-3 py-2 pr-9 text-sm leading-relaxed',
       textareaClassName,
     ),
   };
@@ -489,8 +504,8 @@ export const MentionInput: React.FC<MentionInputProps> = ({
       )}
 
       {/* @mention badge hint */}
-      <div className="absolute right-2 top-2 pointer-events-none">
-        <Icons.AtSign className="w-3.5 h-3.5 text-slate-600" />
+      <div className="absolute right-3 top-2.5 pointer-events-none" aria-hidden="true">
+        <Icons.AtSign className="w-3.5 h-3.5 text-slate-500" />
       </div>
 
       {/* Autocomplete dropdown */}
@@ -501,9 +516,10 @@ export const MentionInput: React.FC<MentionInputProps> = ({
           role="listbox"
           aria-label="Entity mentions"
           className={twMerge(
-            'absolute z-50 w-full min-w-[240px] max-h-60 overflow-y-auto',
-            'bg-slate-800 border border-slate-600 rounded-lg shadow-lg',
-            dropdownAbove ? 'bottom-full mb-1' : 'top-full mt-1',
+            'custom-scrollbar absolute z-50 w-full min-w-[240px] max-h-60 overflow-y-auto py-1',
+            'max-w-[calc(100vw-2rem)]',
+            'bg-slate-900 border border-white/10 rounded-xl shadow-float',
+            dropdownAbove ? 'bottom-full mb-1.5' : 'top-full mt-1.5',
           )}
         >
           {/* Group by entity type */}
@@ -514,9 +530,9 @@ export const MentionInput: React.FC<MentionInputProps> = ({
               <div key={type} role="group" aria-label={meta.label}>
                 {/* Group header (decorative — the accessible name comes from
                     the group's aria-label above) */}
-                <div aria-hidden="true" className="px-3 py-1 flex items-center gap-1.5 bg-slate-900/60 border-b border-slate-700">
+                <div aria-hidden="true" className="px-3 pt-2 pb-1 flex items-center gap-1.5">
                   <TypeIcon className={twMerge('w-3 h-3', meta.dropdownIcon)} />
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
                     {meta.label}
                   </span>
                 </div>
@@ -537,11 +553,10 @@ export const MentionInput: React.FC<MentionInputProps> = ({
                         selectEntity(candidate);
                       }}
                       className={twMerge(
-                        'w-full flex items-center gap-2 px-4 py-2 text-sm text-left transition-colors',
+                        'w-full flex items-center gap-2 px-3 py-2 text-left transition-colors',
+                        'text-sm',
                         'min-h-[44px]', // touch target
-                        isActive
-                          ? 'bg-slate-700 text-slate-100'
-                          : 'text-slate-300 hover:bg-slate-700/60',
+                        isActive ? 'bg-amber-400/[0.08] text-amber-100' : 'text-slate-300 hover:bg-white/[0.05] hover:text-slate-100',
                       )}
                     >
                       <span
@@ -566,49 +581,16 @@ export const MentionInput: React.FC<MentionInputProps> = ({
       {isOpen && filtered.length === 0 && query.length > 0 && (
         <div
           className={twMerge(
-            'absolute z-50 w-full bg-slate-800 border border-slate-600 rounded-lg shadow-lg px-4 py-3',
+            'absolute z-50 w-full px-4 py-3',
+            'bg-slate-900 border border-white/10 rounded-xl shadow-float',
             dropdownAbove ? 'bottom-full mb-1' : 'top-full mt-1',
           )}
         >
-          <p className="text-sm text-slate-500 italic">No entities match "{query}"</p>
+          <p className="text-sm text-slate-400 italic">No entities match "{query}"</p>
         </div>
       )}
     </div>
   );
-};
-
-// --- Inline badge renderer ---
-
-/**
- * Renders text containing @EntityName patterns as inline coloured badges.
- * Pass the mentionMap so we can look up entity type per name.
- */
-export const renderMentionedText = (
-  text: string,
-  mentionMap: Map<string, MentionEntityType>,
-): React.ReactNode => {
-  const parts = text.split(/(@\S+)/);
-  return parts.map((part, i) => {
-    if (part.startsWith('@')) {
-      const name = part.slice(1);
-      const type = mentionMap.get(name);
-      if (type) {
-        const meta = ENTITY_TYPE_META[type];
-        return (
-          <span
-            key={i}
-            className={twMerge(
-              'inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-semibold mx-0.5',
-              meta.badge,
-            )}
-          >
-            {part}
-          </span>
-        );
-      }
-    }
-    return <React.Fragment key={i}>{part}</React.Fragment>;
-  });
 };
 
 // --- Utility: build entity context string for AI from mentioned IDs ---

@@ -3,6 +3,8 @@ import React, { useState, useMemo, Suspense } from 'react';
 import type { Campaign, SessionLog } from '../../types/index';
 import { useEntitySearch } from '@/hooks/useEntitySearch';
 import { Icons } from '../common/Icons';
+import { PageHeader } from '../common/PageHeader';
+import { inputBaseClasses } from '../common/Textarea';
 import { Button } from '../common/Button';
 import { createDefaultSession } from '../../utils/entityUtils';
 // Lazy-loaded — only bundled when the prep wizard is opened
@@ -10,6 +12,7 @@ const SessionPrepWizard = React.lazy(() => import('../dialogs/SessionPrepWizard'
 import { useRovingTabIndex } from '../../hooks/useRovingTabIndex';
 import { useIncrementalList } from '../../hooks/useIncrementalList';
 import { IncrementalListFooter } from '../common/IncrementalListFooter';
+import { buildEpisodeLookup, SessionLogStatusRow } from './SessionLogEpisodeBadges';
 
 /** Parses a sessionDate defensively — a corrupted/empty stored value must not produce NaN and scramble sort order. */
 function safeSessionTime(sessionDate: string): number {
@@ -71,6 +74,7 @@ export const SessionLogDashboard: React.FC<SessionLogDashboardProps> = ({
   // The live-session guard must reflect reality regardless of the search term —
   // only the rendered planned/past lists should use the filtered array.
   const activeSession = sessionLogs.find(s => s.status === 'active');
+  const episodesById = useMemo(() => buildEpisodeLookup(sessionLogs), [sessionLogs]);
   const plannedSessions = filteredSessionLogs.filter(s => s.status === 'planned').sort((a, b) => safeSessionTime(a.sessionDate) - safeSessionTime(b.sessionDate));
   const pastSessions = filteredSessionLogs.filter(s => s.status === 'completed').sort((a, b) => safeSessionTime(b.sessionDate) - safeSessionTime(a.sessionDate));
 
@@ -101,32 +105,37 @@ export const SessionLogDashboard: React.FC<SessionLogDashboardProps> = ({
       onGoLive(sessionLogId);
   };
 
+  // Section headings: small structural eyebrows, not an amber icon beside a bold serif line.
+  const sectionHeadingClasses = 'mb-4 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400';
+
   return (
     <>
-      <div className="p-6 md:p-8 h-full overflow-y-auto custom-scrollbar space-y-8 animate-fade-in">
-        <header className="flex justify-between items-center flex-wrap gap-3">
-            <div>
-              <h1 className="text-3xl font-bold font-serif text-slate-100">Session Manager</h1>
-              <p className="text-slate-400">Plan future games, run your current session, and archive the past.</p>
-            </div>
-            <div className="flex items-center gap-3 flex-wrap">
-                <div className="relative">
-                  <Icons.Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" />
+      <div className="custom-scrollbar h-full space-y-8 overflow-y-auto p-4 animate-fade-in sm:p-6 md:p-8">
+        <PageHeader
+            eyebrow="At the table"
+            icon="SessionLog"
+            title="Session Timeline"
+            description="Plan future games, run your current session, and archive the past."
+            actions={
+              <>
+                <div className="relative w-full sm:w-52">
+                  <Icons.Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
                   <input
                     type="text"
                     value={searchTerm}
                     onChange={e => setSearchTerm(e.target.value)}
                     placeholder="Search sessions..."
-                    className="bg-slate-800 border border-slate-700 rounded-md pl-9 pr-3 py-2 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-amber-500 focus:border-amber-500 w-48"
+                    aria-label="Search sessions"
+                    className={`${inputBaseClasses} w-full py-2 pl-9 pr-3 text-sm`}
                   />
                 </div>
                 <Button
                     onClick={() => setIsPrepWizardOpen(true)}
-                    className="bg-amber-600 hover:bg-amber-500 shadow-lg shadow-amber-500/20"
+                    className="shadow-glow"
                     disabled={!!activeSession}
                     title={activeSession ? 'A session is already live' : 'Open the Session Prep Wizard'}
                 >
-                    <Icons.Play className="w-4 h-4 mr-2" /> Prepare Session
+                    <Icons.Play className="mr-2 h-4 w-4" /> Prepare Session
                 </Button>
                 {onQuickStart && (
                     <Button
@@ -135,94 +144,87 @@ export const SessionLogDashboard: React.FC<SessionLogDashboardProps> = ({
                         disabled={!!activeSession}
                         title={activeSession ? 'A session is already live' : 'Skip the wizard — start a freeform session now'}
                     >
-                        <Icons.Zap className="w-4 h-4 mr-2" /> Start Now
+                        <Icons.Zap className="mr-2 h-4 w-4" /> Start Now
                     </Button>
                 )}
                 <Button onClick={handleCreate} variant="secondary">
-                    <Icons.Plus className="w-4 h-4 mr-2" /> Quick Plan
+                    <Icons.Plus className="mr-2 h-4 w-4" /> Quick Plan
                 </Button>
-            </div>
-        </header>
+              </>
+            }
+        />
 
         {/* 1. Active Session (Hero Card) */}
         {activeSession && (
-            <div className="bg-amber-900/20 border border-amber-500/50 rounded-xl p-6 relative overflow-hidden group">
-                <div className="absolute top-0 left-0 w-1 h-full bg-amber-500 animate-pulse"></div>
-                <div className="flex justify-between items-start relative z-10">
-                    <div>
-                        <div className="flex items-center gap-2 mb-2">
-                            <span className="bg-amber-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider animate-pulse">Live Now</span>
-                            <h2 className="text-2xl font-bold text-white">{activeSession.title}</h2>
-                        </div>
-                        <p className="text-amber-200 mb-4 line-clamp-2">{activeSession.prepNotes || "No prep notes yet..."}</p>
-                        <div className="flex gap-4 text-sm text-amber-300/70">
-                            <span className="flex items-center gap-1"><Icons.Calendar className="w-3 h-3" /> {new Date(activeSession.sessionDate).toLocaleDateString()}</span>
-                            {activeSession.plannedSceneIds.length > 0 && <span className="flex items-center gap-1"><Icons.Scenes className="w-3 h-3" /> {activeSession.plannedSceneIds.length} Scenes Planned</span>}
-                        </div>
+            <section
+                aria-label="Live session"
+                className="flex flex-col gap-4 rounded-2xl border border-amber-300/30 bg-amber-400/[0.06] p-5 shadow-card sm:flex-row sm:items-start sm:justify-between sm:p-6"
+            >
+                <div className="min-w-0 flex-1">
+                    <span className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-rose-400/15 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-rose-200 ring-1 ring-inset ring-rose-400/30">
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-300" aria-hidden="true" />
+                        Live Now
+                    </span>
+                    <h2 className="break-words font-display text-[1.75rem] font-semibold leading-tight text-slate-50">{activeSession.title}</h2>
+                    <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-slate-300">{activeSession.prepNotes || "No prep notes yet..."}</p>
+                    <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-400">
+                        <span className="flex items-center gap-1.5 tabular-nums"><Icons.Calendar className="h-3.5 w-3.5" aria-hidden="true" /> {new Date(activeSession.sessionDate).toLocaleDateString()}</span>
+                        {activeSession.plannedSceneIds.length > 0 && <span className="flex items-center gap-1.5 tabular-nums"><Icons.Scenes className="h-3.5 w-3.5 text-blue-300" aria-hidden="true" /> {activeSession.plannedSceneIds.length} Scenes Planned</span>}
                     </div>
-                    <Button size="lg" onClick={() => onSelectSessionLog(activeSession.id)} className="shadow-lg shadow-amber-500/20">
-                        <Icons.Play className="w-5 h-5 mr-2" /> Continue Session
-                    </Button>
                 </div>
-            </div>
+                <Button size="lg" onClick={() => onSelectSessionLog(activeSession.id)} className="w-full flex-shrink-0 shadow-glow sm:w-auto">
+                    <Icons.Play className="mr-2 h-5 w-5" /> Continue Session
+                </Button>
+            </section>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
             {/* 2. Upcoming Sessions */}
-            <div>
-                <h3 className="text-lg font-bold font-serif text-slate-200 mb-4 flex items-center gap-2">
-                    <Icons.Calendar className="w-5 h-5 text-amber-400" /> Upcoming & Planned
+            <section aria-labelledby="sessions-upcoming-heading">
+                <h3 id="sessions-upcoming-heading" className={sectionHeadingClasses}>
+                    <Icons.Calendar className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" /> Upcoming & Planned
+                    {plannedSessions.length > 0 && <span className="tabular-nums text-slate-500">{plannedSessions.length}</span>}
                 </h3>
                 <div className="space-y-3">
                     {plannedWindow.visibleItems.map((session, index) => {
-                        const linkedAdventure = session.adventureId
-                            ? campaign.adventures?.find(a => a.id === session.adventureId)
-                            : undefined;
-                        const beatCount = session.beats?.length ?? 0;
                         const pct = sessionCompleteness(session);
                         return (
                             <button
                                 key={session.id}
                                 onClick={() => onSelectSessionLog(session.id)}
-                                className="card-parchment relative w-full text-left border border-slate-800 border-l-4 border-l-rose-500 hover:border-slate-700 hover:border-l-rose-400 p-4 rounded-lg transition-all group space-y-2"
+                                className="card-parchment group relative w-full space-y-2 rounded-xl border border-white/[0.07] border-l-2 border-l-rose-400/80 p-4 text-left shadow-card transition-all hover:-translate-y-0.5 hover:border-white/[0.12] hover:border-l-rose-300"
                                 {...getPlannedRovingProps(index)}
                             >
-                                <span className={`absolute top-2 right-2 w-1.5 h-1.5 rounded-full ${completenessColor(pct)}`} title={`${pct}% complete`} />
-                                <div className="flex justify-between items-start gap-2 pr-4">
-                                    <span className="font-semibold text-slate-200 group-hover:text-amber-300 transition-colors leading-tight">{session.title}</span>
-                                    <span className="flex-shrink-0 text-xs text-slate-500 bg-slate-900 px-2 py-1 rounded border border-slate-800">{new Date(session.sessionDate).toLocaleDateString()}</span>
+                                <span className={`absolute right-2 top-2 h-1.5 w-1.5 rounded-full ${completenessColor(pct)}`} title={`${pct}% complete`} />
+                                <div className="flex items-start justify-between gap-2 pr-4">
+                                    <span className="font-serif text-[15px] font-medium leading-snug text-rose-100 transition-colors group-hover:text-rose-50">{session.title}</span>
+                                    <span className="flex-shrink-0 rounded-full bg-white/[0.05] px-2 py-0.5 text-xs tabular-nums text-slate-400 ring-1 ring-inset ring-white/[0.08]">{new Date(session.sessionDate).toLocaleDateString()}</span>
                                 </div>
-                                <p className="text-xs text-slate-500 line-clamp-1">{session.prepNotes || 'No prep notes.'}</p>
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="text-[10px] bg-rose-900/30 text-rose-300 border border-rose-500/30 rounded-full px-2 py-0.5">Planned</span>
-                                    {linkedAdventure && (
-                                        <span className="text-[10px] bg-orange-900/30 text-orange-300 border border-orange-500/30 rounded-full px-2 py-0.5 truncate max-w-[140px]">
-                                            {linkedAdventure.title}
-                                        </span>
-                                    )}
-                                    {beatCount > 0 && (
-                                        <span className="text-[10px] text-slate-500">{beatCount} beats</span>
-                                    )}
-                                </div>
+                                <p className="line-clamp-1 text-xs text-slate-400">{session.prepNotes || 'No prep notes yet.'}</p>
+                                <SessionLogStatusRow
+                                    session={session}
+                                    adventures={campaign.adventures}
+                                    episode={episodesById.get(session.id)}
+                                    kind="planned"
+                                />
                             </button>
                         );
                     })}
                     {plannedSessions.length === 0 && (
-                        <div className="text-center py-8 bg-slate-900/30 rounded-lg border border-dashed border-slate-800">
-                            {searchTerm ? (
-                                <p className="text-slate-500 text-sm">No planned sessions match "{searchTerm}".</p>
-                            ) : (
-                                <>
-                                    <p className="text-slate-500 text-sm">No future sessions planned.</p>
-                                    <button
-                                        onClick={() => setIsPrepWizardOpen(true)}
-                                        className="mt-2 text-xs text-amber-500 hover:text-amber-400 underline underline-offset-2 transition-colors"
-                                    >
-                                        Use the Prep Wizard to plan one
-                                    </button>
-                                </>
-                            )}
-                        </div>
+                        searchTerm ? (
+                            <p className="py-2 text-sm italic text-slate-400">No planned sessions match "{searchTerm}".</p>
+                        ) : (
+                            <p className="py-2 text-sm italic text-slate-400">
+                                Nothing on the calendar yet.{' '}
+                                <button
+                                    type="button"
+                                    onClick={() => setIsPrepWizardOpen(true)}
+                                    className="rounded font-medium not-italic text-amber-300 underline-offset-4 transition-colors hover:text-amber-200 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                                >
+                                    Use the Prep Wizard to plan one
+                                </button>
+                            </p>
+                        )
                     )}
                 </div>
                 <IncrementalListFooter
@@ -234,49 +236,47 @@ export const SessionLogDashboard: React.FC<SessionLogDashboardProps> = ({
                     sentinelRef={plannedWindow.sentinelRef}
                     noun="planned sessions"
                 />
-            </div>
+            </section>
 
             {/* 3. Past Sessions */}
-            <div>
-                <h3 className="text-lg font-bold font-serif text-slate-200 mb-4 flex items-center gap-2">
-                    <Icons.BookCopy className="w-5 h-5 text-slate-500" /> Session Chronicle
+            <section aria-labelledby="sessions-chronicle-heading">
+                <h3 id="sessions-chronicle-heading" className={sectionHeadingClasses}>
+                    <Icons.BookCopy className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" /> Session Chronicle
+                    {pastSessions.length > 0 && <span className="tabular-nums text-slate-500">{pastSessions.length}</span>}
                 </h3>
                 <div className="space-y-3">
                     {pastWindow.visibleItems.map((session, index) => {
-                        const linkedAdventure = session.adventureId
-                            ? campaign.adventures?.find(a => a.id === session.adventureId)
-                            : undefined;
                         const pct = sessionCompleteness(session);
                         return (
                             <button
                                 key={session.id}
                                 onClick={() => onSelectSessionLog(session.id)}
-                                className="relative w-full text-left bg-slate-900/30 border border-slate-800 border-l-4 border-l-rose-500/50 hover:border-slate-600 hover:border-l-rose-400 hover:bg-slate-800 p-4 rounded-lg transition-all opacity-80 hover:opacity-100 space-y-2"
+                                className="relative w-full space-y-2 rounded-xl border border-white/[0.06] border-l-2 border-l-rose-400/50 bg-slate-900/40 p-4 text-left transition-all hover:border-white/[0.12] hover:border-l-rose-300 hover:bg-slate-900/70"
                                 {...getPastRovingProps(index)}
                             >
-                                <span className={`absolute top-2 right-2 w-1.5 h-1.5 rounded-full ${completenessColor(pct)}`} title={`${pct}% complete`} />
-                                <div className="flex justify-between items-start gap-2 pr-4">
-                                    <span className="font-semibold text-slate-300 leading-tight">{session.title}</span>
-                                    <span className="flex-shrink-0 text-xs text-slate-600">{new Date(session.sessionDate).toLocaleDateString()}</span>
+                                <span className={`absolute right-2 top-2 h-1.5 w-1.5 rounded-full ${completenessColor(pct)}`} title={`${pct}% complete`} />
+                                <div className="flex items-start justify-between gap-2 pr-4">
+                                    <span className="font-serif text-[15px] leading-snug text-slate-200">{session.title}</span>
+                                    <span className="flex-shrink-0 text-xs tabular-nums text-slate-500">{new Date(session.sessionDate).toLocaleDateString()}</span>
                                 </div>
-                                <p className="text-xs text-slate-500 line-clamp-2 italic">"{session.recap || 'No recap recorded.'}"</p>
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="text-[10px] bg-slate-700/40 text-slate-400 border border-slate-600/30 rounded-full px-2 py-0.5">Completed</span>
-                                    {linkedAdventure && (
-                                        <span className="text-[10px] bg-orange-900/30 text-orange-300 border border-orange-500/30 rounded-full px-2 py-0.5 truncate max-w-[140px]">
-                                            {linkedAdventure.title}
-                                        </span>
-                                    )}
-                                </div>
+                                {session.recap ? (
+                                    <p className="line-clamp-2 font-serif text-[13px] italic leading-relaxed text-slate-400">“{session.recap}”</p>
+                                ) : (
+                                    <p className="text-xs italic text-slate-500">No recap recorded.</p>
+                                )}
+                                <SessionLogStatusRow
+                                    session={session}
+                                    adventures={campaign.adventures}
+                                    episode={episodesById.get(session.id)}
+                                    kind="completed"
+                                />
                             </button>
                         );
                     })}
                     {pastSessions.length === 0 && (
-                        <div className="text-center py-8 bg-slate-900/30 rounded-lg border border-dashed border-slate-800">
-                            <p className="text-slate-500 text-sm">
-                                {searchTerm ? `No completed sessions match "${searchTerm}".` : 'No history recorded yet.'}
-                            </p>
-                        </div>
+                        <p className="py-2 text-sm italic text-slate-400">
+                            {searchTerm ? `No completed sessions match "${searchTerm}".` : 'Nothing played yet — every session you finish gathers here.'}
+                        </p>
                     )}
                 </div>
                 <IncrementalListFooter
@@ -288,7 +288,7 @@ export const SessionLogDashboard: React.FC<SessionLogDashboardProps> = ({
                     sentinelRef={pastWindow.sentinelRef}
                     noun="past sessions"
                 />
-            </div>
+            </section>
         </div>
       </div>
 

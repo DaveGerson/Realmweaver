@@ -2,17 +2,21 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import type { Faction, NPC, Location, Campaign } from '../../types/index';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
+import { recordLabels } from '@/utils/recordLabels';
 import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
-import { AiTextarea } from '../common/Textarea';
+import { PageTitle } from '../common/PageHeader';
+import { AiTextarea, inputBaseClasses } from '../common/Textarea';
+import { fieldLabelClasses } from '../common/fieldStyles';
 import { MentionInput, resolveMentionCandidates, findMentionedIdsInText } from '../common/MentionInput';
 import { reconcileEntityFormData } from '../../utils/formReconciliation';
 import { generateNpc } from '../../services/aiService';
 import { GenerateHerePanel } from '../common/GenerateHerePanel';
+import { useGenerateHere } from '../common/useGenerateHere';
 import { RegenerateButton } from '../common/RegenerateButton';
 import { buildEntityContext } from '../../utils/entityUtils';
 import { EntityLink } from '../common/EntityLink';
-import { LinkedText } from '../common/LinkedText';
+import { LinkedTextWell } from '../common/LinkedTextWell';
 import { campaignService } from '../../services/campaignService';
 import type { QuickCardEntityType } from '../common/EntityQuickCard';
 import { BacklinksPanel } from '../common/BacklinksPanel';
@@ -20,6 +24,9 @@ import { EntityHistoryManager } from '../common/EntityHistoryManager';
 import { TabLayout } from '../common/TabLayout';
 import type { TabDefinition } from '../common/TabLayout';
 import { useDebouncedFieldCommit } from '../../hooks/useDebouncedFieldCommit';
+import { EntityAliasesField } from './EntityAliasesField';
+import { PicturePicker } from './PicturePicker';
+import { safePortraitUrl } from '@/utils/portraitUrl';
 
 interface FactionEditorProps {
   faction: Faction;
@@ -41,19 +48,142 @@ interface FactionEditorProps {
   isPreview?: boolean;
 }
 
-const FACTION_TABS: TabDefinition[] = [
+const PREVIEW_TABS: TabDefinition[] = [
   { id: 'overview',     label: 'Overview',     icon: Icons.Factions },
   { id: 'members',      label: 'Members',      icon: Icons.NPCs },
+];
+
+const FACTION_TABS: TabDefinition[] = [
+  ...PREVIEW_TABS,
   { id: 'connections',  label: 'Connections',  icon: Icons.Link },
 ];
 
+const previewLayout = {
+  shell: 'h-full overflow-y-auto custom-scrollbar px-4 py-4 sm:px-5',
+  panel: undefined,
+  tabs: PREVIEW_TABS,
+  memberDisabledReason: 'Save this faction before generating members.',
+};
+const savedLayout = {
+  shell: 'p-4 sm:p-6 md:p-8 h-full overflow-y-auto custom-scrollbar animate-fade-in',
+  panel: 'bg-slate-900/55 p-4 sm:p-6 rounded-2xl border border-white/[0.06] shadow-card',
+  tabs: FACTION_TABS,
+  memberDisabledReason: undefined,
+};
+
+// Posting a history event edits another saved record. A preview only has a temporary ID.
+function FactionConnections({ faction, campaign, onNavigate, isPreview }:
+  Pick<FactionEditorProps, 'faction' | 'campaign' | 'onNavigate' | 'isPreview'>) {
+  if (isPreview) return null;
+  return (
+    <div className="space-y-6">
+      <BacklinksPanel entityId={faction.id} entityType="faction" onNavigate={onNavigate} />
+      {campaign && (
+        <EntityHistoryManager
+          subjectId={faction.id}
+          subjectType="faction"
+          campaign={campaign}
+          onUpdateEntity={(type, id, changes) => {
+            if (type === 'npc') campaignService.updateNpc(id, changes);
+            if (type === 'location') campaignService.updateLocation(id, changes);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function FactionLink({ field, target, records, onChange, onNavigate }: {
+  field: 'leaderId' | 'headquartersLocationId';
+  target?: string;
+  records: (NPC | Location)[];
+  onChange: React.ChangeEventHandler<HTMLSelectElement>;
+  onNavigate: FactionEditorProps['onNavigate'];
+}) {
+  const leader = field === 'leaderId';
+  const labels = recordLabels(records);
+  const id = React.useId();
+  return (
+    <div>
+      <label htmlFor={id} className={`${fieldLabelClasses} mb-1.5`}>{leader ? 'Leader' : 'Headquarters'}</label>
+      <select id={id} name={field} value={target || ''} onChange={onChange}
+        className={`${inputBaseClasses} w-full px-3 py-2`}>
+        <option value="">{leader ? 'No known leader' : '-- None / Unknown --'}</option>
+        {records.map(row => <option key={row.id} value={row.id}>{labels.get(row.id)}</option>)}
+      </select>
+      {leader && (
+        <p className="mt-1.5 text-xs text-slate-400">Choosing a leader leaves faction membership unchanged.</p>
+      )}
+      {target && onNavigate && (
+        <div className="mt-1.5">
+          <EntityLink entityType={leader ? 'npc' : 'location'} entityId={target}
+            label={labels.get(target)} onNavigate={onNavigate} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FactionRoster({ memberNpcs, onNavigate }: {
+  memberNpcs: NPC[];
+  onNavigate: FactionEditorProps['onNavigate'];
+}) {
+  if (!memberNpcs.length) {
+    return <p className="text-sm text-slate-400 italic mt-2">No members assigned to this faction. Assign NPCs by setting their faction in the NPC editor, or generate a member above.</p>;
+  }
+  return (
+    <div className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 space-y-2 max-h-64 overflow-y-auto custom-scrollbar">
+      {memberNpcs.map(npc => (
+        <div key={npc.id} className="text-sm text-slate-300 flex items-center gap-2">
+          <Icons.NPCs className="w-3.5 h-3.5 text-slate-500 flex-shrink-0" aria-hidden="true" />
+          {onNavigate ? (
+            <EntityLink entityType="npc" entityId={npc.id} label={npc.name} onNavigate={onNavigate} />
+          ) : npc.name}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function FactionHeader({
+  formData,
+  onDelete,
+}: {
+  formData: Faction;
+  onDelete: () => void;
+}) {
+  const crestSrc = safePortraitUrl(formData.crestUrl);
+  return (
+    <header className="flex flex-wrap justify-between items-start gap-x-4 gap-y-3 mb-6">
+      <div className="flex items-start gap-4">
+        {crestSrc && (
+          <img
+            src={crestSrc}
+            alt={`${formData.name || 'Faction'} crest`}
+            className="h-14 w-14 shrink-0 rounded-xl border border-white/15 bg-slate-900 aspect-square object-cover object-center"
+          />
+        )}
+        <div className="space-y-2">
+          <PageTitle eyebrow="Faction" icon="Factions" title={formData.name || 'Unnamed faction'} />
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="danger" size="sm" onClick={onDelete}>
+          <Icons.Trash className="w-3.5 h-3.5 mr-2" />
+          Delete Faction
+        </Button>
+      </div>
+    </header>
+  );
+}
+
 export const FactionEditor: React.FC<FactionEditorProps> = ({ faction, allNpcs, allLocations = [], campaign, onUpdate, onDelete, isMockMode, campaignContext, onNavigate, isPreview = false }) => {
   const [formData, setFormData] = useState(faction);
-  const [isGeneratingMember, setIsGeneratingMember] = useState(false);
-  const [memberGenerationError, setMemberGenerationError] = useState<string | null>(null);
+  const memberRequest = useGenerateHere<Awaited<ReturnType<typeof generateNpc>>>(faction.id);
   const [activeTab, setActiveTab] = useState('overview');
   const { confirm } = useConfirmDialog();
   const isDraftPreview = isPreview || faction.id === 'preview';
+  const layout = isDraftPreview ? previewLayout : savedLayout;
 
   // Tracks the last `faction` prop we've reconciled against, so incoming prop
   // updates can be merged field-by-field instead of overwriting formData wholesale.
@@ -83,11 +213,11 @@ export const FactionEditor: React.FC<FactionEditorProps> = ({ faction, allNpcs, 
     }
   };
 
-  const handleHeadquartersChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+  const handleLinkChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const { name, value } = e.target;
-    const newLocationId = value === "none" ? undefined : value;
-    setFormData(prev => ({ ...prev, [name]: newLocationId }));
-    onUpdate(faction.id, { [name]: newLocationId });
+    const targetId = value || undefined;
+    setFormData(prev => ({ ...prev, [name]: targetId }));
+    onUpdate(faction.id, { [name]: targetId });
   };
 
   const handleDelete = async () => {
@@ -170,60 +300,49 @@ export const FactionEditor: React.FC<FactionEditorProps> = ({ faction, allNpcs, 
   const factionEntityContext = buildEntityContext('faction', formData);
 
   // --- Generate Member NPC ---
-  const memberGenerationDefaultPrompt = `Generate a member NPC for the "${faction.name}" faction. ${faction.description ? `The faction is: ${faction.description}` : ''} This NPC should have a clear role and motivation within the faction.`.trim();
+  const memberGenerationDefaultPrompt = 'Generate a member NPC for the selected faction. Give them a clear role and motivation within the faction.';
 
-  const handleGenerateMemberNpc = async (prompt: string) => {
-    setIsGeneratingMember(true);
-    setMemberGenerationError(null);
+  const handleGenerateMemberNpc = (prompt: string) => {
     const contextWithFaction = `${campaignContext || ''}\nFaction: ${faction.name}${faction.description ? ` — ${faction.description}` : ''}${faction.goals ? `\nFaction Goals: ${faction.goals}` : ''}`.trim();
-    try {
-      const npcData = await generateNpc(prompt, isMockMode, contextWithFaction);
-      campaignService.createNpc({ ...npcData, factionId: faction.id, relationships: [], history: [] });
-    } catch (error) {
-      console.error('Failed to generate member NPC:', error);
-      setMemberGenerationError('Failed to generate member NPC. Please try again.');
-    } finally {
-      setIsGeneratingMember(false);
-    }
+    return memberRequest.generate({
+      ask: signal => generateNpc(prompt, isMockMode, contextWithFaction, signal),
+      add: npcData => campaignService.createNpc({ ...npcData, factionId: faction.id, relationships: [], history: [] }),
+      failure: 'Failed to generate member NPC. Please try again.',
+    });
   };
 
   const memberNpcs = allNpcs.filter(npc => (faction.memberIds || []).includes(npc.id));
 
   return (
-    <div className="p-6 md:p-8 h-full overflow-y-auto custom-scrollbar animate-fade-in">
-      <header className="flex justify-between items-start mb-6">
-        <div className="space-y-2">
-            <div className="flex items-center gap-3 text-amber-400">
-              <Icons.Factions className="w-8 h-8" />
-              <h1 className="text-3xl font-bold font-serif text-slate-100">Faction Editor</h1>
-            </div>
-        </div>
-        <Button variant="danger" size="sm" onClick={handleDelete}>
-            <Icons.Trash className="w-3.5 h-3.5 mr-2" />
-            Delete Faction
-        </Button>
-      </header>
+    <div className={layout.shell}>
+      {!isDraftPreview && (
+        <FactionHeader
+          formData={formData}
+          onDelete={handleDelete}
+        />
+      )}
 
-      <div className="bg-slate-900/50 p-6 rounded-xl border border-slate-800/50">
-        <TabLayout tabs={FACTION_TABS} activeTab={activeTab} onTabChange={setActiveTab}>
+      {/* In a draft preview the host (chat generator, preview dialog) is the frame. */}
+      <div className={layout.panel}>
+        <TabLayout tabs={layout.tabs} activeTab={activeTab} onTabChange={setActiveTab}>
 
           {/* Overview Tab */}
           {activeTab === 'overview' && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div>
-                    <label className="block text-sm font-medium text-slate-400 mb-1.5">Faction Name</label>
+                    <label className={`${fieldLabelClasses} mb-1.5`}>Faction Name</label>
                     <input
                       type="text"
                       name="name"
                       value={formData.name}
                       onChange={handleChange}
                       onBlur={handleBlur}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all placeholder:text-slate-600"
+                      className={`${inputBaseClasses} w-full px-3 py-2`}
                     />
                   </div>
                   <div>
-                      <label className="block text-sm font-medium text-slate-400 mb-1.5">Alignment</label>
+                      <label className={`${fieldLabelClasses} mb-1.5`}>Alignment</label>
                       <input
                           type="text"
                           name="alignment"
@@ -231,17 +350,39 @@ export const FactionEditor: React.FC<FactionEditorProps> = ({ faction, allNpcs, 
                           onChange={handleChange}
                           onBlur={handleBlur}
                           placeholder="e.g. Neutral Good, Chaotic Evil"
-                          className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all placeholder:text-slate-600"
+                          className={`${inputBaseClasses} w-full px-3 py-2`}
                       />
                   </div>
               </div>
+
+              <EntityAliasesField
+                entityId={faction.id}
+                primaryName={formData.name}
+                aliases={formData.aliases}
+                onChange={(next) => {
+                  setFormData((prev) => ({ ...prev, aliases: next }));
+                  onUpdate(faction.id, { aliases: next });
+                }}
+              />
+
+              {!isDraftPreview && (
+                <PicturePicker
+                  name={formData.name}
+                  noun="crest"
+                  url={formData.crestUrl}
+                  onChange={(crestUrl) => {
+                    setFormData((prev) => (prev.id === faction.id ? { ...prev, crestUrl } : prev));
+                    onUpdate(faction.id, { crestUrl });
+                  }}
+                />
+              )}
 
               {/* Description */}
               <div>
                 <div className="flex justify-between items-center mb-1.5">
                   <div className="flex items-center">
-                    <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider">Description</label>
-                    <RegenerateButton fieldName="description" currentValue={formData.description} entityType="Faction" entityContext={factionEntityContext} onRegenerate={handleFieldRegenerate('description')} isMockMode={isMockMode} campaignContext={campaignContext} />
+                    <label className={fieldLabelClasses}>Description</label>
+                    <RegenerateButton entityId={faction.id} fieldName="description" currentValue={formData.description} entityType="Faction" entityContext={factionEntityContext} onRegenerate={handleFieldRegenerate('description')} isMockMode={isMockMode} campaignContext={campaignContext} />
                   </div>
                 </div>
                 <MentionInput
@@ -252,19 +393,17 @@ export const FactionEditor: React.FC<FactionEditorProps> = ({ faction, allNpcs, 
                   rows={4}
                   placeholder="The faction's purpose, public image, and typical members. (type @ to mention entities)"
                 />
+                {formData.description && onNavigate && (
+                  <LinkedTextWell className="mt-2" text={formData.description} onNavigate={onNavigate} />
+                )}
               </div>
-              {formData.description && onNavigate && (
-                  <p className="text-sm text-slate-300 leading-relaxed mt-1 px-1">
-                      <LinkedText text={formData.description} onNavigate={onNavigate} />
-                  </p>
-              )}
 
               {/* Goals */}
               <div>
                 <div className="flex justify-between items-center mb-1.5">
                   <div className="flex items-center">
-                    <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider">Goals</label>
-                    <RegenerateButton fieldName="goals" currentValue={formData.goals} entityType="Faction" entityContext={factionEntityContext} onRegenerate={handleFieldRegenerate('goals')} isMockMode={isMockMode} campaignContext={campaignContext} />
+                    <label className={fieldLabelClasses}>Goals</label>
+                    <RegenerateButton entityId={faction.id} fieldName="goals" currentValue={formData.goals} entityType="Faction" entityContext={factionEntityContext} onRegenerate={handleFieldRegenerate('goals')} isMockMode={isMockMode} campaignContext={campaignContext} />
                   </div>
                 </div>
                 <MentionInput
@@ -275,12 +414,10 @@ export const FactionEditor: React.FC<FactionEditorProps> = ({ faction, allNpcs, 
                   rows={3}
                   placeholder="The faction's primary short-term and long-term objectives. (type @ to mention entities)"
                 />
+                {formData.goals && onNavigate && (
+                  <LinkedTextWell className="mt-2" text={formData.goals} onNavigate={onNavigate} />
+                )}
               </div>
-              {formData.goals && onNavigate && (
-                  <p className="text-sm text-slate-300 leading-relaxed mt-1 px-1">
-                      <LinkedText text={formData.goals} onNavigate={onNavigate} />
-                  </p>
-              )}
 
               {/* Resources */}
               <AiTextarea
@@ -291,7 +428,7 @@ export const FactionEditor: React.FC<FactionEditorProps> = ({ faction, allNpcs, 
                 onBlur={handleBlur}
                 rows={3}
                 placeholder="Wealth, magic items, safehouses, connections, military might."
-                regenerateButton={<RegenerateButton fieldName="resources" currentValue={formData.resources || ''} entityType="Faction" entityContext={factionEntityContext} onRegenerate={handleFieldRegenerate('resources')} isMockMode={isMockMode} campaignContext={campaignContext} />}
+                regenerateButton={<RegenerateButton entityId={faction.id} fieldName="resources" currentValue={formData.resources || ''} entityType="Faction" entityContext={factionEntityContext} onRegenerate={handleFieldRegenerate('resources')} isMockMode={isMockMode} campaignContext={campaignContext} />}
               />
 
               {/* Influence */}
@@ -303,7 +440,7 @@ export const FactionEditor: React.FC<FactionEditorProps> = ({ faction, allNpcs, 
                 onBlur={handleBlur}
                 rows={3}
                 placeholder="Where do they hold sway? Who fears or respects them?"
-                regenerateButton={<RegenerateButton fieldName="influence" currentValue={formData.influence || ''} entityType="Faction" entityContext={factionEntityContext} onRegenerate={handleFieldRegenerate('influence')} isMockMode={isMockMode} campaignContext={campaignContext} />}
+                regenerateButton={<RegenerateButton entityId={faction.id} fieldName="influence" currentValue={formData.influence || ''} entityType="Faction" entityContext={factionEntityContext} onRegenerate={handleFieldRegenerate('influence')} isMockMode={isMockMode} campaignContext={campaignContext} />}
               />
             </div>
           )}
@@ -311,92 +448,38 @@ export const FactionEditor: React.FC<FactionEditorProps> = ({ faction, allNpcs, 
           {/* Members Tab */}
           {activeTab === 'members' && (
             <div className="space-y-6">
-              {/* Headquarters */}
-              <div>
-                <label className="block text-sm font-medium text-slate-400 mb-1.5">Headquarters</label>
-                <select
-                    name="headquartersLocationId"
-                    value={formData.headquartersLocationId || "none"}
-                    onChange={handleHeadquartersChange}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all"
-                >
-                    <option value="none">-- None / Unknown --</option>
-                    {allLocations.map(loc => (
-                        <option key={loc.id} value={loc.id}>{loc.name}</option>
-                    ))}
-                </select>
-                {formData.headquartersLocationId && onNavigate && (
-                    <div className="mt-1.5">
-                        <EntityLink
-                            entityType="location"
-                            entityId={formData.headquartersLocationId}
-                            label={allLocations.find(l => l.id === formData.headquartersLocationId)?.name}
-                            onNavigate={onNavigate}
-                        />
-                    </div>
-                )}
-              </div>
+              <FactionLink field="leaderId" target={formData.leaderId} records={allNpcs}
+                onChange={handleLinkChange} onNavigate={onNavigate} />
+              <FactionLink field="headquartersLocationId" target={formData.headquartersLocationId} records={allLocations}
+                onChange={handleLinkChange} onNavigate={onNavigate} />
 
               {/* Members list */}
               <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                  <label className="block text-sm font-medium text-slate-400">Members</label>
+                {/* items-start: the "Generate member NPC" panel opens tall, and the
+                    label must stay at the top of the row, not float mid-panel. */}
+                <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
+                  <label className={`${fieldLabelClasses} pt-2`}>Members</label>
                   <GenerateHerePanel
                     buttonLabel="Generate member NPC"
                     defaultPrompt={memberGenerationDefaultPrompt}
-                    isGenerating={isGeneratingMember}
+                    isGenerating={memberRequest.isGenerating}
+                    onCancel={memberRequest.cancel}
                     onGenerate={handleGenerateMemberNpc}
                     disabled={isDraftPreview}
-                    disabledReason={isDraftPreview ? 'Save this faction before generating members.' : undefined}
+                    disabledReason={layout.memberDisabledReason}
                   />
                 </div>
-                {memberGenerationError && (
-                  <p role="alert" className="text-xs text-red-400 mb-1.5">{memberGenerationError}</p>
+                {memberRequest.error && (
+                  <p role="alert" className="text-xs text-red-300 mb-1.5">{memberRequest.error}</p>
                 )}
-                {memberNpcs.length > 0 ? (
-                   <div className="bg-slate-950 border border-slate-800 rounded-md p-3 space-y-2 max-h-64 overflow-y-auto custom-scrollbar">
-                       {memberNpcs.map(npc => (
-                           <div key={npc.id} className="text-sm text-slate-300 flex items-center gap-2">
-                               <Icons.NPCs className="w-3 h-3 text-slate-500 flex-shrink-0" />
-                               {onNavigate ? (
-                                   <EntityLink
-                                       entityType="npc"
-                                       entityId={npc.id}
-                                       label={npc.name}
-                                       onNavigate={onNavigate}
-                                   />
-                               ) : npc.name}
-                           </div>
-                       ))}
-                   </div>
-                ) : (
-                   <p className="text-sm text-slate-500 italic mt-2">No members assigned to this faction. Assign NPCs by setting their faction in the NPC editor, or generate a member above.</p>
-                )}
+                <FactionRoster memberNpcs={memberNpcs} onNavigate={onNavigate} />
               </div>
             </div>
           )}
 
-          {/* Connections Tab */}
           {activeTab === 'connections' && (
-            <div className="space-y-6">
-              {/* Backlinks Panel */}
-              <BacklinksPanel entityId={faction.id} entityType="faction" onNavigate={onNavigate} />
-
-              {/* History Manager */}
-              {campaign && (
-                <EntityHistoryManager
-                    subjectId={faction.id}
-                    subjectType="faction"
-                    campaign={campaign}
-                    onUpdateEntity={(type, id, changes) => {
-                        if (type === 'npc') campaignService.updateNpc(id, changes);
-                        if (type === 'location') campaignService.updateLocation(id, changes);
-                    }}
-                />
-              )}
-            </div>
+            <FactionConnections faction={faction} campaign={campaign} onNavigate={onNavigate} isPreview={isDraftPreview} />
           )}
-
         </TabLayout>
       </div>
     </div>

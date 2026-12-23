@@ -30,12 +30,13 @@
  *    session log. The session name wears the session-log accent from
  *    ENTITY_TYPE_CONFIG, and nothing on this screen is indigo.
  *
- * 4. **The panel is one of the family.** It looks like the four panels already
- *    on the screen — same card, same heading treatment — and it is a labelled
- *    region like they are.
+ * 4. **Populated signals use the shared card family.** The Moments panel has
+ *    the shared card and heading treatment when moments exist; the panel does
+ *    not appear as an empty card when no entry was starred.
  *
- * 5. **The empty state is an invitation**, in the view's own voice: "Star a
- *    moment during play and it lands here." Never a report of missing rows.
+ * 5. **Missing signals share one invitation.** Tonight's Table gathers them
+ *    into "Give the story another thread to follow" rather than rendering an
+ *    empty card for every missing category.
  *
  * 6. **Nothing is truncated.** The offstage panel caps at six because a cast
  *    list is a glance; the reel is the spine of the campaign and shows all of
@@ -60,6 +61,11 @@ import type { Campaign, SessionLog, SessionLogEntry } from '../types/index';
 import { ENTITY_TYPE_CONFIG } from '../utils/entityUtils';
 import { ToastProvider } from '../hooks/useToast';
 import { ConfirmDialogProvider } from '../hooks/useConfirmDialog';
+import { TEST_TIMEOUT } from './helpers/waits';
+
+// Each test renders Tonight's Table: at load ~20 one took 2.6 s, over half of CI's default 5 s a
+// test, so the file's tests get a loaded machine's budget.
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 const h = vi.hoisted(() => ({ wizardProps: [] as Record<string, unknown>[] }));
 
@@ -235,7 +241,8 @@ describe('The Moments reel — every star, in the order they happened', () => {
       ],
     });
     renderTable(campaign);
-    expect(within(reel()).queryAllByRole('button')).toHaveLength(0);
+    expect(screen.queryByRole('region', { name: /moments/i })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Give the story another thread to follow' })).toBeTruthy();
   });
 
   it('shows every moment, however many there are', () => {
@@ -304,10 +311,8 @@ describe('Each moment carries its session with it', () => {
 describe('The panel belongs to the screen it sits on', () => {
   it('is built like the panels beside it', () => {
     renderTable();
-    const previously = screen.getByRole('region', { name: /previously on/i });
-    const shared = ['bg-slate-800/60', 'border-slate-700', 'rounded-xl'];
+    const shared = ['surface-card', 'rounded-xl'];
     for (const cls of shared) {
-      expect(previously.className).toContain(cls);
       expect(reel().className).toContain(cls);
     }
   });
@@ -323,9 +328,10 @@ describe('The panel belongs to the screen it sits on', () => {
 // --- 5. the empty state ----------------------------------------------------
 
 describe('Nothing starred yet', () => {
-  it('invites the first star instead of reporting an absence', () => {
+  it('uses the single story-material invitation instead of an empty moments card', () => {
     renderTable(makeCampaign());
-    expect(screen.getByText('Star a moment during play and it lands here.')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Give the story another thread to follow' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /moments/i })).toBeNull();
   });
 
   it('says the same when sessions exist but nothing was ever starred', () => {
@@ -333,13 +339,14 @@ describe('Nothing starred yet', () => {
       sessionLogs: [session({ id: 's1', structuredNotes: [entry({ id: 'n1', content: CHATTER })] })],
     });
     renderTable(campaign);
-    expect(screen.getByText('Star a moment during play and it lands here.')).toBeTruthy();
-    expect(within(reel()).queryAllByRole('button')).toHaveLength(0);
+    expect(screen.getByRole('heading', { name: 'Give the story another thread to follow' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /moments/i })).toBeNull();
   });
 
   it('keeps the writing-room voice', () => {
     renderTable(makeCampaign());
-    const text = reel().textContent ?? '';
+    const invitation = screen.getByRole('heading', { name: 'Give the story another thread to follow' }).closest('section');
+    const text = invitation?.textContent ?? '';
     expect(text).not.toMatch(/\bentit(y|ies)\b|\bschema\b|\bmetadata\b|\bfield\b|\brecords?\b|\bflag(ged)?\b/i);
     expect(text).not.toMatch(/!/);
   });
@@ -364,11 +371,12 @@ describe('The cold open lives in the prep wizard, not here', () => {
 // --- 8. old saves ----------------------------------------------------------
 
 describe('A save written by an older build', () => {
-  it('reads a session with no running log at all as no moments', () => {
+  it('reads a session with no running log at all without adding an empty moments panel', () => {
     const legacy = session({ id: 's1', title: 'The Drowned Gate' });
     delete (legacy as Partial<SessionLog>).structuredNotes;
     expect(() => renderTable(makeCampaign({ sessionLogs: [legacy] }))).not.toThrow();
-    expect(screen.getByText('Star a moment during play and it lands here.')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Give the story another thread to follow' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /moments/i })).toBeNull();
   });
 
   it('survives a session with no date on it', () => {

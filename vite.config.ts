@@ -3,6 +3,7 @@ import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { aiProxyPlugin } from './vite-plugin-ai-proxy';
+import { sheetReaderPlugin } from './vite-plugin-sheet-reader';
 
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, '.', '');
@@ -35,6 +36,7 @@ export default defineConfig(({ mode }) => {
         react(),
         tailwindcss(),
         aiProxyPlugin(),
+        sheetReaderPlugin(),
       ],
       build: {
         rollupOptions: {

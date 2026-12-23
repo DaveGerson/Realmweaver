@@ -31,7 +31,7 @@
  * 4. **Keep only what is checked.** A keep button whose accessible name carries
  *    the current checked count ("Keep 3") calls
  *    `campaignService.createSecret` once per checked draft, passing the draft's
- *    `title` / `content` / `category` / `notes` and `isRevealed: false` — a
+ *    `title` / `content` / `category` / `notes`, without legacy learning fields — a
  *    kept proposal is never pre-revealed. Unchecked drafts are never created.
  *    With nothing checked the keep button is disabled.
  *
@@ -58,7 +58,7 @@ import type { Campaign } from '../types/index';
 const h = vi.hoisted(() => ({
   createSecret: vi.fn(() => 'new-secret-id'),
   updateSecret: vi.fn(),
-  revealSecret: vi.fn(),
+  recordPartyLearned: vi.fn(() => true),
   deleteSecret: vi.fn(),
   generateSecretBatch: vi.fn(),
   buildCampaignContext: vi.fn(() => 'GENERATION CONTEXT'),
@@ -66,9 +66,10 @@ const h = vi.hoisted(() => ({
 
 vi.mock('@/services/campaignService', () => ({
   campaignService: {
+    inDocument: <T,>(_id: string, write: () => T): T => write(),
     createSecret: h.createSecret,
     updateSecret: h.updateSecret,
-    revealSecret: h.revealSecret,
+    recordPartyLearned: h.recordPartyLearned,
     deleteSecret: h.deleteSecret,
   },
 }));
@@ -136,7 +137,7 @@ const generate = async () => {
 beforeEach(() => {
   h.createSecret.mockClear();
   h.updateSecret.mockClear();
-  h.revealSecret.mockClear();
+  h.recordPartyLearned.mockClear();
   h.deleteSecret.mockClear();
   h.buildCampaignContext.mockClear();
   h.generateSecretBatch.mockReset();
@@ -174,7 +175,7 @@ describe('SecretsTracker — the Generate ten button', () => {
     );
     expect(h.generateSecretBatch).toHaveBeenCalledTimes(1);
     expect(h.generateSecretBatch).toHaveBeenCalledWith(
-      expect.any(String), true, 'GENERATION CONTEXT'
+      expect.any(String), true, 'GENERATION CONTEXT', expect.any(AbortSignal),
     );
   });
 
@@ -184,7 +185,7 @@ describe('SecretsTracker — the Generate ten button', () => {
 
     await generate();
 
-    expect(h.generateSecretBatch).toHaveBeenCalledWith(expect.any(String), false, 'GENERATION CONTEXT');
+    expect(h.generateSecretBatch).toHaveBeenCalledWith(expect.any(String), false, 'GENERATION CONTEXT', expect.any(AbortSignal));
   });
 
   it('disables itself while the batch is in flight, so a double click cannot start two', async () => {
@@ -251,7 +252,7 @@ describe('SecretsTracker — the preview cards', () => {
 // ---------------------------------------------------------------------------
 
 describe('SecretsTracker — keeping what you like', () => {
-  it('creates every checked draft, unrevealed, with its own category', async () => {
+  it('creates every checked draft with its category and no legacy learning fields', async () => {
     renderTracker();
     await generate();
 
@@ -263,8 +264,11 @@ describe('SecretsTracker — keeping what you like', () => {
         title: d.title,
         content: d.content,
         category: d.category,
-        isRevealed: false,
       }));
+    }
+    for (const [created] of h.createSecret.mock.calls as unknown as Array<[Record<string, unknown>]>) {
+      expect(created).not.toHaveProperty('isRevealed');
+      expect(created).not.toHaveProperty('revealedInSessionId');
     }
   });
 

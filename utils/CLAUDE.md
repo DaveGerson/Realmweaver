@@ -18,10 +18,36 @@ as arguments and are safe to call inside `useMemo`.
 | `demoTemplates.ts` | `WINTERS_DAUGHTER_SETTING`, `getWintersDaughterTemplate()`. |
 | `storyDerivations.ts` | `getPlayedSessionsInOrder`, `getLastCompletedSession`, `getSessionAppearanceIds`, `getSessionOnStageIds`, `deriveNpcLastAppearances`, `derivePlotThreadAges`, `deriveLoadedGuns`, `formatLastSeenLabel`, `formatThreadAgeLabel` — pure derivations behind the `TonightsTable` view (P1); zero schema change. Unstructured play adds `resolveSceneById` (a scene + its owning adventure, searched campaign-wide — the canonical scene lookup, used by the store too), `deriveSceneShelf` (runnable scenes not in tonight's list, any adventure), and the PC spotlight: `textNamesCharacter`, `countPcSpotlightInSession`, `derivePcSpotlight`, `formatSpotlightLabel` (read off running-log text/tags; names shorter than 3 letters never match). |
 | `dormantMaterial.ts` | `sampleDormantMaterial` (+ `DormantPiece`) — draws 2–3 dormant pieces (offstage NPC, unspent linked secret, stalled plot, unused planned scene) for the Callback Machine (P2); injectable random source; reuses `storyDerivations`. `presentNpcIds` (the Stage's cast) is excluded from the offstage bucket. |
+| `partyKnowledge.ts` | `readPartyKnowledge` (`learned`, `provenance`, `heldBy`), `unlearnedSecrets`, `isPlayableSession`, `buildDiscoveryEntry`, `migrateRevealFlags` — the one reader of what the party has learned. On well-formed campaigns it agrees with the AI DM app's Secret adapter on what was learned and by whom. |
+| `recordEntry.ts` | `cleanRecord(collection, record)` and the per-type `*Fields` functions — the one shape check for optional record fields, run by `migrateCampaignsData` and `importTemplateData`. |
+| `mirrorReconcile.ts` | `reconcileCampaignMirrors` — repairs links stored on both ends (NPC ↔ Faction, location and article trees) in imported data; the child's pointer wins and parent cycles are broken. |
 | `plotClock.ts` | `PLOT_CLOCK_SIZES`, `normalizePlotClock` (integer `segments >= 1`, `filled` clamped to `[0, segments]`, null otherwise), `isPlotClockExpired`, `formatPlotClock` — the one place a `Plot.clock` is read, shared by the Plot editor, `QuickToolsPanel`, `TonightsTable`, `contextBuilder` and `continuityChecker`. |
 | `canonCapture.ts` | `splitCanonNote(content)`, `buildCanonDraft(kind, content)`, `CanonEntityKind` — improv canon capture ("Make this canon"): splits a running-log / session note into a proposed entity name + body, and builds the exact `campaignService.create*` payload (`createDefault*`-spread for npc / location / item, `{ title, content, tags: ['Canon'] }` for a Note, using the note's FULL text as content). Pure, `useMemo`-safe. |
 | `lazyChecklist.ts` | `deriveLazyChecklistRows(input)` — the Session Prep Wizard's informational "Lazy DM checklist" (one neutral row per Shea step, derived from wizard state; "Relevant monsters" always reads "not tracked here"). Never a nag: no severity, no gate. |
 | `strongStartFormat.ts` | `STRONG_START_OPEN/CLOSE`, `composeStrongStartPrepNotes`, `parseStrongStartPrepNotes` — the zero-schema encoding of a session's strong start inside `prepNotes` (lazy prep path, R1); leaf module shared by `SessionPrepWizard` (write) and `SceneListPanel` (read). |
+
+### Characters, stat blocks and fights
+
+| File or folder | What it is for |
+|------|---------|
+| `build5e/` | The 5.5e character build. `readBuild` is the **only** reader of a stored `mechanicalBuild`; `derive` computes the sheet's numbers; `editSheet` / `editLists` change it; `checks` / `decisions` list what still needs a choice; `import/` reads the D&D Beyond PDF, `ddb/` its JSON; `mergeReimport` updates a sheet after a level-up. |
+| `statBlock5e/readStatBlock.ts` | The **only** reader of an NPC's `statBlock`. Its shared cases are in `tests/fixtures/readerCases/`, and the AI DM app's readers pass the same ones: change a reader only together with those cases. |
+| `nativeSheet/` | Kids on Bikes, Draw Steel and Blades in the Dark: fields and dice. |
+| `mechanicsReaders.ts` | Lenient readers for item mechanics and older stat blocks, run where a value enters the app. |
+| `npcCombatStats.ts`, `combatants.ts` | An NPC's AC / HP / CR (stat block first, then the freeform stats text) and new combat tracker rows. |
+| `plannedFight.ts`, `encounterZones.ts` | Loading a scene's `EncounterPlan` into the tracker, and who is in which zone. |
+| `storyProfile.ts`, `characterCore.ts`, `characterLibrary.ts`, `characterNames.ts`, `portraitUrl.ts` | A character's story page, copying a hero between campaigns, display names, and portraits stored in the campaign. |
+
+### Sessions, links and search
+
+| File | What it is for |
+|------|---------|
+| `modulePreparation.ts` | What an adventure needs from its campaign when it is copied to another, and fresh ids for the copies. |
+| `sessionPlots.ts`, `stageEvents.ts`, `recapNotes.ts`, `episodeModel.ts` | A session's plots, what a Stage entry means, the notes a recap is written from, and session list badges. |
+| `secretLinks.ts`, `leadTies.ts` | Collection-qualified lead links (`rec:<collection>/<id>`), and the leads tied to a record for its own page. |
+| `documentSearch.ts`, `recordLabels.ts`, `worldGraph.ts` | The text the command palette searches, numbering for repeated names, and the relationship graph's edges. |
+| `leaveGuard.ts`, `bannerStack.ts` | Asking before unsaved work is left, and keeping dialogs clear of the status banners. |
+| `npcLife.ts`, `deepEqual.ts`, `newId.ts`, `citedLoreExtractor.ts` | An NPC's recorded life, structural equality, one id maker, and pulling cited lore out of a pasted article. |
 
 ## `ENTITY_TYPE_CONFIG` (entityUtils.ts)
 
@@ -37,7 +63,7 @@ sessionLog rose · playerCharacter teal · plot yellow · note slate · scene bl
   keys (camelCase + the two kebab aliases), so a missing entry is a compile error. For an open-ended `string` type
   (linking candidates, `SecretsTracker`'s picker) use `getEntityTypeConfig(key)` / `isEntityTypeKey(key)`, which
   return `undefined` / `false` for unknown keys instead of indexing blind.
-- `secret` uses `icon: 'Lock'` (same as the sidebar's Secrets & Clues entry) and `fuchsia`.
+- `secret` uses `icon: 'Lock'` (same as the sidebar's Leads & Lore entry) and `fuchsia`.
 
 - `color` is a bare Tailwind color name; consumers compose the shade (`text-${color}-400`, `bg-${c}-900/50`).
 - `icon` is a **key into `components/common/Icons.tsx`**, not a lucide export name (`npc → 'NPCs'`,
@@ -109,15 +135,15 @@ Per-type coverage:
 
 | `entityType` | Inbound references found |
 |---|---|
-| `npc` | faction leader/member, scenes via `npcIds` (labelled `"<Adventure> — Appears in"`), other NPCs' relationships, article + plot `relatedEntityIds`, mentions |
-| `location` | child locations (`parentLocationId`), other locations' `connections`, faction HQ, scenes via `locationId`, article refs, mentions |
+| `npc` | faction leader/member, scenes via `npcIds` (labelled `"<Adventure> — Appears in"`), other NPCs' relationships, article + plot `relatedEntityIds`, items held (`"Carries"`), lairs (`"Lairs in"`), mentions |
+| `location` | child locations (`parentLocationId`), other locations' `connections`, faction HQ, scenes via `locationId`, article refs, items kept there (`"Contains"`), mentions |
 | `faction` | member NPCs, controlled locations, article refs, plot refs, mentions |
 | `item` | article refs, plot refs, mentions |
 | `adventure` | session logs (`adventureId`), article refs, mentions |
 | `article` | child articles (`parentArticleId`), other articles' `relatedEntityIds`, mentions |
 | `plot` | session logs (`relatedPlotIds`), article refs, mentions |
 | `scene` | **parent adventure only** — no mention sweep, no `relatedEntityIds` sweep |
-| `session-log`, `player-character`, `note` | the generic sweep above |
+| `session-log`, `player-character`, `note` | the generic sweep above, plus items held |
 | anything else | `{}` |
 
 Two honest limits: `computeBacklinksForScene` reports only `"Part of"` its adventure — it is currently unreachable

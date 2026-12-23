@@ -32,6 +32,7 @@ import { useToast } from '@/hooks/useToast';
 import { useModalState } from '@/hooks/useModalState';
 import { useEntitySelection } from '@/hooks/useEntitySelection';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
+import { isPlayableSession } from '@/utils/partyKnowledge';
 
 export type EditorView = 'tonight' | 'setting' | 'npcs' | 'locations' | 'factions' | 'items' | 'adventures' | 'lorebook' | 'session-logs' | 'player-characters' | 'plots' | 'notes' | 'combat' | 'relationships' | 'session-runner' | 'secrets';
 export type GeneratorType = 'npc' | 'location' | 'faction' | 'item' | 'scene' | 'article';
@@ -64,6 +65,8 @@ const App: FC = () => {
     () => campaigns.find(c => c.id === activeCampaignId),
     [campaigns, activeCampaignId]
   );
+  const otherCampaigns = useMemo(() => campaigns.filter(c => c.id !== activeCampaignId), [campaigns, activeCampaignId]);
+  const [bestiaryOnly, setBestiaryOnly] = useState(false);
   const isOfficialSetting = activeCampaign?.settingType === 'official';
 
   const modals = useModalState();
@@ -523,6 +526,9 @@ const App: FC = () => {
             onCreateCampaign={() => campaignService.prepareNewCampaign()}
             onDuplicateCampaign={(id) => campaignService.duplicateCampaign(id)}
             onDeleteCampaign={campaignService.deleteCampaign}
+            onStartTable={(id, table) => {
+              if (campaignService.startTable(id, table)) addToast(`"${table.title}" is ready. Add its characters to begin.`, 'success');
+            }}
           />
         );
       case 'loading':
@@ -612,6 +618,7 @@ const App: FC = () => {
                   <ErrorBoundary key={`${activeView}:${selectionSignature}`}>
                     <ViewRouter
                       campaign={activeCampaign}
+                      otherCampaigns={otherCampaigns}
                       activeView={activeView}
                       activeGenerator={activeGenerator}
                       isOfficialSetting={isOfficialSetting}
@@ -647,6 +654,9 @@ const App: FC = () => {
                       onSetSelectedNoteId={setSelectedNoteId}
                       onGoLive={handleGoLive}
                       onQuickStart={handleQuickStart}
+                      onDraftStarter={() => setIsFirstCampaignWizardOpen(true)}
+                      bestiaryOnly={bestiaryOnly}
+                      onSetBestiaryOnly={setBestiaryOnly}
                       onImportPC={handleImportPC}
                       onAddToast={addToast}
                     />
@@ -754,7 +764,7 @@ const App: FC = () => {
                           items: activeCampaign.items.length,
                           adventures: activeCampaign.adventures.length,
                           articles: activeCampaign.articles.length,
-                          sessionLogs: (activeCampaign.sessionLogs ?? []).length,
+                          sessionLogs: (activeCampaign.sessionLogs ?? []).filter(isPlayableSession).length,
                           plots: (activeCampaign.plots ?? []).length,
                           playerCharacters: (activeCampaign.playerCharacters ?? []).length,
                         } satisfies ExportEntityCounts}

@@ -26,6 +26,7 @@ import type { Campaign } from '../../types/index';
 
 const h = vi.hoisted(() => ({
     events: [] as any[],
+    currentCampaign: null as any,
     updateNpc: vi.fn(),
     updateFaction: vi.fn(),
     updateLocation: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock('../../services/aiService', async (importOriginal) => {
 
 vi.mock('../../services/campaignService', () => ({
     campaignService: {
+        getActiveCampaign: () => h.currentCampaign,
         updateNpc: h.updateNpc,
         updateFaction: h.updateFaction,
         updateLocation: h.updateLocation,
@@ -52,6 +54,11 @@ vi.mock('../../services/campaignService', () => ({
 }));
 
 import { WorldSimulationWizard } from '../../components/dialogs/WorldSimulationWizard';
+import { TEST_TIMEOUT } from '../helpers/waits';
+
+// Each test renders the World Simulation wizard: at load ~20 one took 3.1 s of CI's default 5 s a
+// test, so the file's tests get a loaded machine's budget.
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 const campaign = {
     id: 'c1',
@@ -100,11 +107,28 @@ async function simulateAndApply() {
 
 beforeEach(() => {
     h.events = [];
+    h.currentCampaign = {
+        ...campaign,
+        npcs: campaign.npcs.map((entity) => ({ ...entity })),
+        factions: campaign.factions.map((entity) => ({ ...entity })),
+    };
     h.updateNpc.mockClear();
     h.updateFaction.mockClear();
     h.updateLocation.mockClear();
     h.updatePlot.mockClear();
     h.updateAdventure.mockClear();
+    h.updateNpc.mockImplementation((id, patch) => {
+        h.currentCampaign = {
+            ...h.currentCampaign,
+            npcs: h.currentCampaign.npcs.map((row: any) => row.id === id ? { ...row, ...patch } : row),
+        };
+    });
+    h.updateFaction.mockImplementation((id, patch) => {
+        h.currentCampaign = {
+            ...h.currentCampaign,
+            factions: h.currentCampaign.factions.map((row: any) => row.id === id ? { ...row, ...patch } : row),
+        };
+    });
 });
 
 afterEach(() => cleanup());
@@ -174,4 +198,27 @@ describe('WorldSimulationWizard apply guards model-chosen field names', () => {
         // step must render normally.
         expect(await screen.findByText(/The Circle Moves/i)).toBeTruthy();
     });
+
+  it('shows the campaign’s own words as Before, not the model’s account of them', async () => {
+    h.events = [makeEvent([
+      { entityId: 'npc-1', entityType: 'npc', field: 'motivations', currentValue: 'Guard the bridge.', proposedValue: 'Hunt the informant.' },
+    ])];
+    render(<WorldSimulationWizard campaign={campaign} isMockMode onClose={() => {}} onApplyEvents={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /Simulate World/i }));
+    expect(await screen.findByText('Protect the pass.')).toBeTruthy();
+    expect(screen.queryByText('Guard the bridge.')).toBeNull();
+  });
+
+  it('says so when the words changed after the AI read them', async () => {
+    h.events = [makeEvent([
+      { entityId: 'npc-1', entityType: 'npc', field: 'motivations', currentValue: 'Protect the pass.', proposedValue: 'Hunt the informant.' },
+    ])];
+    const wizard = (c: typeof campaign) => <WorldSimulationWizard campaign={c} isMockMode onClose={() => {}} onApplyEvents={() => {}} />;
+    const { rerender } = render(wizard(campaign));
+    fireEvent.click(screen.getByRole('button', { name: /Simulate World/i }));
+    await screen.findByText('Protect the pass.');
+    expect(screen.queryByText(/changed after/)).toBeNull();
+    rerender(wizard({ ...campaign, npcs: campaign.npcs.map((npc) => ({ ...npc, motivations: 'Sell the pass.' })) }));
+    expect(screen.getByText(/changed after/)).toBeTruthy();
+  });
 });

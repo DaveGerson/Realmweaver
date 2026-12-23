@@ -3,7 +3,7 @@
  *
  * Strategy notes
  * --------------
- * - The Session Manager is reached via "Session Timeline" in the sidebar.
+ * - The Session Timeline page is reached via "Session Timeline" in the sidebar.
  * - The "Prepare Session" button opens the SessionPrepWizard modal. It is
  *   disabled when a session is already live.
  * - To get into the active SessionRunner we call "Go Live" which calls
@@ -45,8 +45,8 @@ test.describe('Session Runner', () => {
   test('Prepare Session button opens the Session Prep Wizard', async ({ page }) => {
     await navigateToView(page, 'Session Timeline');
 
-    // Wait for the Session Manager heading
-    await expect(page.getByRole('heading', { name: /session manager/i })).toBeVisible({ timeout: 5000 });
+    // Wait for the Session Timeline page heading
+    await expect(page.getByRole('heading', { name: 'Session Timeline' })).toBeVisible({ timeout: 5000 });
 
     // Click "Prepare Session"
     const prepBtn = page.getByRole('button', { name: /prepare session/i });
@@ -65,7 +65,7 @@ test.describe('Session Runner', () => {
 
   test('Session Prep Wizard can be closed without starting a session', async ({ page }) => {
     await navigateToView(page, 'Session Timeline');
-    await expect(page.getByRole('heading', { name: /session manager/i })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('heading', { name: 'Session Timeline' })).toBeVisible({ timeout: 5000 });
 
     await page.getByRole('button', { name: /prepare session/i }).click();
     await expect(page.getByRole('heading', { name: /session prep wizard/i })).toBeVisible({ timeout: 5000 });
@@ -82,7 +82,7 @@ test.describe('Session Runner', () => {
 
     // After closing, we should be back at the session manager (no wizard heading)
     await expect(page.getByRole('heading', { name: /session prep wizard/i })).not.toBeVisible({ timeout: 3000 });
-    await expect(page.getByRole('heading', { name: /session manager/i })).toBeVisible({ timeout: 3000 });
+    await expect(page.getByRole('heading', { name: 'Session Timeline' })).toBeVisible({ timeout: 3000 });
   });
 
   // -------------------------------------------------------------------------
@@ -92,13 +92,13 @@ test.describe('Session Runner', () => {
   test('active session accepts notes and they appear in the running log', async ({ page }) => {
     // Step 1: Create a quick-plan session
     await navigateToView(page, 'Session Timeline');
-    await expect(page.getByRole('heading', { name: /session manager/i })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('heading', { name: 'Session Timeline' })).toBeVisible({ timeout: 5000 });
 
     // Quick Plan creates a default session and opens the editor
     await page.getByRole('button', { name: /quick plan/i }).click();
 
     // The session log editor should open. Wait for the "Go Live" button.
-    const goLiveBtn = page.getByRole('button', { name: /go live/i });
+    const goLiveBtn = page.getByRole('button', { name: /run as human dm/i });
     await expect(goLiveBtn).toBeVisible({ timeout: 8000 });
     await goLiveBtn.click();
 
@@ -127,11 +127,11 @@ test.describe('Session Runner', () => {
   test('beats can be added and appear in the beats list', async ({ page }) => {
     // Create and go live with a session
     await navigateToView(page, 'Session Timeline');
-    await expect(page.getByRole('heading', { name: /session manager/i })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('heading', { name: 'Session Timeline' })).toBeVisible({ timeout: 5000 });
 
     await page.getByRole('button', { name: /quick plan/i }).click();
 
-    const goLiveBtn = page.getByRole('button', { name: /go live/i });
+    const goLiveBtn = page.getByRole('button', { name: /run as human dm/i });
     await expect(goLiveBtn).toBeVisible({ timeout: 8000 });
     await goLiveBtn.click();
 

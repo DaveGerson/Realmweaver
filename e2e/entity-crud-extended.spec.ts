@@ -30,6 +30,7 @@ import {
   createCampaign,
   enableMockMode,
   navigateToView,
+  openQuickForm,
 } from './helpers';
 
 test.describe('Extended Entity CRUD', () => {
@@ -49,9 +50,7 @@ test.describe('Extended Entity CRUD', () => {
   // -------------------------------------------------------------------------
 
   async function switchToFormMode(page: Page): Promise<void> {
-    const switchBtn = page.getByRole('button', { name: /switch to form/i });
-    await expect(switchBtn).toBeVisible({ timeout: 5000 });
-    await switchBtn.click();
+    await openQuickForm(page);
   }
 
   async function quickGenerate(
@@ -59,7 +58,7 @@ test.describe('Extended Entity CRUD', () => {
     prompt: string,
     generateBtnPattern: RegExp
   ): Promise<void> {
-    const textarea = page.locator('textarea').first();
+    const textarea = page.locator('[data-creation-active-panel="true"] textarea').first();
     await expect(textarea).toBeVisible({ timeout: 5000 });
     await textarea.fill(prompt);
 
@@ -202,6 +201,7 @@ test.describe('Extended Entity CRUD', () => {
   test.describe('Plots', () => {
     test('create Plot appears in the Active Arcs section', async ({ page }) => {
       await navigateToView(page, 'Plots & Arcs');
+      await page.getByRole('button', { name: 'Start a plot arc', exact: true }).click();
 
       // The Plot creator has a title input and "Create Plot" button
       const titleInput = page.getByPlaceholder(/the return of the lich king/i);
@@ -212,7 +212,7 @@ test.describe('Extended Entity CRUD', () => {
 
       // The plot should appear in the Active Arcs section
       await expect(
-        page.locator('main').getByText('The Dragon Conspiracy')
+        page.locator('main').getByText('The Dragon Conspiracy').first()
       ).toBeVisible({ timeout: 5000 });
 
       await page.screenshot({ path: 'e2e/screenshots/plot-created.png' });
@@ -220,6 +220,7 @@ test.describe('Extended Entity CRUD', () => {
 
     test('click Plot card opens the editor', async ({ page }) => {
       await navigateToView(page, 'Plots & Arcs');
+      await page.getByRole('button', { name: 'Start a plot arc', exact: true }).click();
 
       const titleInput = page.getByPlaceholder(/the return of the lich king/i);
       await expect(titleInput).toBeVisible({ timeout: 5000 });
@@ -227,7 +228,7 @@ test.describe('Extended Entity CRUD', () => {
       await page.getByRole('button', { name: /create plot/i }).click();
 
       // Click the plot card to open the editor
-      await page.locator('main').getByText('The Shadow War').click();
+      await page.locator('main').getByText('The Shadow War').first().click();
 
       // The editor should show the plot title in an input
       const plotTitleInput = page.locator('input[name="title"]');
@@ -237,6 +238,7 @@ test.describe('Extended Entity CRUD', () => {
 
     test('delete Plot removes it from the dashboard', async ({ page }) => {
       await navigateToView(page, 'Plots & Arcs');
+      await page.getByRole('button', { name: 'Start a plot arc', exact: true }).click();
 
       const titleInput = page.getByPlaceholder(/the return of the lich king/i);
       await expect(titleInput).toBeVisible({ timeout: 5000 });
@@ -244,7 +246,7 @@ test.describe('Extended Entity CRUD', () => {
       await page.getByRole('button', { name: /create plot/i }).click();
 
       // Click to open editor
-      await page.locator('main').getByText('Doomed Plot').click();
+      await page.locator('main').getByText('Doomed Plot').first().click();
 
       const deleteBtn = page.getByRole('button', { name: /delete plot/i });
       await expect(deleteBtn).toBeVisible({ timeout: 5000 });
@@ -257,7 +259,7 @@ test.describe('Extended Entity CRUD', () => {
 
       // After deletion, back to Plots dashboard — the plot should be gone
       await expect(
-        page.locator('main').getByText('Doomed Plot')
+        page.locator('main').getByText('Doomed Plot').first()
       ).not.toBeVisible({ timeout: 5000 });
     });
   });
@@ -269,6 +271,7 @@ test.describe('Extended Entity CRUD', () => {
   test.describe('Notes', () => {
     async function createNote(page: Page, title: string): Promise<void> {
       await navigateToView(page, 'Notes');
+      await page.getByRole('button', { name: 'Jot down a note', exact: true }).click();
       const titleInput = page.getByPlaceholder(/the villain.*secret plan/i);
       await expect(titleInput).toBeVisible({ timeout: 5000 });
       await titleInput.fill(title);
@@ -313,10 +316,8 @@ test.describe('Extended Entity CRUD', () => {
         page.locator('main').getByText(/player characters/i).first()
       ).toBeVisible({ timeout: 5000 });
 
-      // Empty state message
-      await expect(
-        page.locator('main').getByText(/adventuring party awaits/i)
-      ).toBeVisible({ timeout: 3000 });
+      await expect(page.locator('main').getByText('No characters yet', { exact: true })).toBeVisible({ timeout: 3000 });
+      await expect(page.locator('main').getByRole('button', { name: 'Add your first character', exact: true })).toBeVisible();
 
       await page.screenshot({ path: 'e2e/screenshots/pc-dashboard-empty.png' });
     });

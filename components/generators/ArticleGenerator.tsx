@@ -60,6 +60,7 @@ export const ArticleGenerator: React.FC<ArticleGeneratorProps> = ({
     renderChatPreview={(data, onUpdate) => (
       <ArticleEditor
         article={{ ...data, id: 'preview' }}
+        isPreview
         allArticles={allArticles}
         allNpcs={npcs}
         allLocations={locations}
@@ -67,6 +68,7 @@ export const ArticleGenerator: React.FC<ArticleGeneratorProps> = ({
         onUpdate={(_, updates) => onUpdate(updates)}
         onDelete={() => {}}
         isMockMode={isMockMode}
+        campaignContext={campaignContext}
       />
     )}
   />

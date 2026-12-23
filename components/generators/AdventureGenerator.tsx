@@ -1,16 +1,21 @@
-import React, { useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { generateAdventure } from '@/services/aiService';
+import { resolveSceneLinks } from '@/services/linking/sceneLinks';
 import type { AdventureForBatchAdd, Campaign } from '@/types/index';
 import { createDefaultAdventure } from '@/utils/entityUtils';
 import { AdventureEditor } from '@/components/editors/AdventureEditor';
+import { SceneLinkReview } from '@/components/common/SceneLinkReview';
 import { inputBaseClasses } from '@/components/common/Textarea';
+import { fieldLabelClasses } from '@/components/common/fieldStyles';
 import {
   QuickGeneratorForm,
   GeneratorSelectField,
   OfficialSettingNote,
+  ensureSceneLinksContext,
 } from '@/components/generators/QuickGeneratorForm';
 
 interface AdventureGeneratorProps {
+  campaign?: Campaign;
   onAdventureCreated: (adventureData: AdventureForBatchAdd) => void;
   isMockMode: boolean;
   isOfficialSetting?: boolean;
@@ -44,6 +49,7 @@ const PREVIEW_CAMPAIGN: Campaign = {
 };
 
 export const AdventureGenerator: React.FC<AdventureGeneratorProps> = ({
+  campaign,
   onAdventureCreated,
   isMockMode,
   isOfficialSetting = false,
@@ -51,6 +57,11 @@ export const AdventureGenerator: React.FC<AdventureGeneratorProps> = ({
 }) => {
   const [levelRange, setLevelRange] = useState('');
   const [partySize, setPartySize] = useState<number | ''>(4);
+  const partySizeId = useId();
+  const effectiveContext = useMemo(
+    () => ensureSceneLinksContext(campaign, campaignContext),
+    [campaign, campaignContext],
+  );
 
   const buildFullPrompt = (prompt: string): string => {
     const parts: string[] = [];
@@ -76,14 +87,14 @@ export const AdventureGenerator: React.FC<AdventureGeneratorProps> = ({
       placeholder="e.g., A mystery in a wizard's tower where spells have started to go haywire."
       promptChips={PROMPT_CHIPS}
       isMockMode={isMockMode}
-      campaignContext={campaignContext}
+      campaignContext={effectiveContext}
       buildPrompt={buildFullPrompt}
       onReset={() => {
         setLevelRange('');
         setPartySize(4);
       }}
       renderExtraFields={(isLoading) => (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <GeneratorSelectField
             label="Level Range"
             value={levelRange}
@@ -93,22 +104,54 @@ export const AdventureGenerator: React.FC<AdventureGeneratorProps> = ({
             formatOption={(opt) => `Levels ${opt}`}
             disabled={isLoading}
           />
-          <div>
-            <label className="block text-sm text-slate-400 mb-1">Party Size</label>
+          <div className="min-w-0">
+            <label htmlFor={partySizeId} className={`${fieldLabelClasses} mb-1.5`}>Party Size</label>
             <input
+              id={partySizeId}
               type="number"
               min={1}
               max={10}
               value={partySize}
               onChange={(e) => setPartySize(e.target.value === '' ? '' : parseInt(e.target.value, 10))}
               disabled={isLoading}
-              className={`${inputBaseClasses} w-full px-3 py-2 text-sm`}
+              className={`${inputBaseClasses} w-full px-3 py-2 text-sm tabular-nums`}
             />
           </div>
         </div>
       )}
-      generate={(fullPrompt, signal) => generateAdventure(fullPrompt, isMockMode, campaignContext, signal)}
+      generate={(fullPrompt, signal) => generateAdventure(fullPrompt, isMockMode, effectiveContext, signal)}
       onGenerated={onAdventureCreated}
+      renderWideOptionExtra={
+        campaign
+          ? (data, onUpdate) =>
+            data.scenes.length > 0 ? (
+              <div className="space-y-1.5 border-t border-white/[0.06] pt-2">
+                {data.scenes.map((scene, sceneIdx) => {
+                  const resolved = resolveSceneLinks(scene, campaign);
+                  return (
+                    <div key={sceneIdx} className="space-y-0.5">
+                      <p className="text-[11px] font-medium text-slate-300">
+                        {sceneIdx + 1}. {scene.title || 'Untitled scene'}
+                      </p>
+                      <SceneLinkReview
+                        scene={resolved}
+                        roster={campaign}
+                        onChange={(links) =>
+                          onUpdate({
+                            ...data,
+                            scenes: data.scenes.map((existing, i) =>
+                              i === sceneIdx ? { ...resolved, ...links } : existing,
+                            ),
+                          })
+                        }
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null
+          : undefined
+      }
       chatInitialData={createDefaultAdventure()}
       onChatEntityCreated={(data) => {
         const { id, ...advData } = data;
@@ -117,10 +160,11 @@ export const AdventureGenerator: React.FC<AdventureGeneratorProps> = ({
       renderChatPreview={(data, onUpdate) => (
         <AdventureEditor
           adventure={{ ...data, id: 'preview' }}
-          campaign={PREVIEW_CAMPAIGN}
+          isPreview
+          campaign={campaign ?? PREVIEW_CAMPAIGN}
           onUpdate={(_, updates) => onUpdate(updates)}
           isMockMode={isMockMode}
-          campaignContext={campaignContext}
+          campaignContext={effectiveContext}
         />
       )}
     />

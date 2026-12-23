@@ -51,7 +51,7 @@ import type { Campaign } from '../types/index';
 const h = vi.hoisted(() => ({
   createSecret: vi.fn(),
   updateSecret: vi.fn(),
-  revealSecret: vi.fn(),
+  recordPartyLearned: vi.fn(),
   deleteSecret: vi.fn(),
 }));
 
@@ -59,7 +59,7 @@ vi.mock('@/services/campaignService', () => ({
   campaignService: {
     createSecret: h.createSecret,
     updateSecret: h.updateSecret,
-    revealSecret: h.revealSecret,
+    recordPartyLearned: h.recordPartyLearned,
     deleteSecret: h.deleteSecret,
   },
 }));
@@ -75,7 +75,6 @@ const secret = (over: Record<string, unknown>) => ({
   title: 'A secret',
   content: 'Content.',
   category: 'secret',
-  isRevealed: false,
   createdAt: '2026-05-01T00:00:00.000Z',
   ...over,
 });
@@ -145,7 +144,7 @@ const lastUpdate = () => {
 beforeEach(() => {
   h.createSecret.mockClear();
   h.updateSecret.mockClear();
-  h.revealSecret.mockClear();
+  h.recordPartyLearned.mockClear();
   h.deleteSecret.mockClear();
 });
 
@@ -441,7 +440,7 @@ describe('SecretsTracker — the mystery controls are quiet until used', () => {
     expect(h.updateSecret).not.toHaveBeenCalled();
     expect(h.createSecret).not.toHaveBeenCalled();
     expect(h.deleteSecret).not.toHaveBeenCalled();
-    expect(h.revealSecret).not.toHaveBeenCalled();
+    expect(h.recordPartyLearned).not.toHaveBeenCalled();
   });
 
   it('survives a campaign whose secrets array is absent', () => {

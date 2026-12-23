@@ -201,12 +201,19 @@ describe('exportSessionPrepSheet — the filename', () => {
 
 describe('exportSessionPrepSheet — it cleans up after itself', () => {
     it('revokes the object URL it minted', () => {
-        exportSessionPrepSheet(makeSession('Session One'), campaign);
+    vi.useFakeTimers();
+    try {
+      exportSessionPrepSheet(makeSession('Session One'), campaign);
 
-        expect(createObjectURL).toHaveBeenCalledTimes(1);
-        expect(revoked).toHaveLength(1);
-        expect(revoked[0]).toBe(createObjectURL.mock.results[0].value);
-    });
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      expect(revoked).toHaveLength(0);
+      vi.advanceTimersByTime(60_000);
+      expect(revoked).toHaveLength(1);
+      expect(revoked[0]).toBe(createObjectURL.mock.results[0].value);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
     it('leaves no anchor behind in the document', () => {
         exportSessionPrepSheet(makeSession('Session One'), campaign);

@@ -67,8 +67,8 @@ const stagedCampaign = makeCampaign({
   npcs: [npc('npc-1', 'Serah Vane'), npc('npc-2', 'Gundren Mott')],
   locations: [{ id: 'loc-1', name: 'The Gull and Gallows', description: 'A crooked tavern on stilts.', secrets: '', subLocationIds: [], history: [] }],
   secrets: [
-    { id: 'sec-1', title: 'Serah is the harbourmaster\'s daughter', content: 'She ran away at fourteen.', category: 'secret', isRevealed: false, linkedEntityIds: ['npc-1'], createdAt: '2026-01-01' },
-    { id: 'sec-2', title: 'The chapel bell is bronze from a sunken ship', content: '', category: 'clue', isRevealed: false, linkedEntityIds: ['loc-9'], createdAt: '2026-01-01' },
+    { id: 'sec-1', title: 'Serah is the harbourmaster\'s daughter', content: 'She ran away at fourteen.', category: 'secret', linkedEntityIds: ['npc-1'], createdAt: '2026-01-01' },
+    { id: 'sec-2', title: 'The chapel bell is bronze from a sunken ship', content: '', category: 'clue', linkedEntityIds: ['loc-9'], createdAt: '2026-01-01' },
   ],
   sessionLogs: [
     session({

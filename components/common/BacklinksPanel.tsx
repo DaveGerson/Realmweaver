@@ -10,6 +10,8 @@
 import React, { useMemo, useState, useSyncExternalStore } from 'react';
 import { campaignService } from '@/services/campaignService';
 import { computeBacklinks } from '@/utils/backlinkUtils';
+import { leadsNaming, type LeadTie } from '@/utils/leadTies';
+import { Button } from '@/components/common/Button';
 import { EntityLink } from '@/components/common/EntityLink';
 import { Icons } from '@/components/common/Icons';
 import type { QuickCardEntityType } from '@/components/common/EntityQuickCard';
@@ -120,7 +122,7 @@ const BacklinkGroup: React.FC<BacklinkGroupProps> = ({ entityType, entries, onNa
           // computeBacklinks emits one entry per relationship kind, so the same
           // source entity can legitimately appear twice in a group — the label is
           // part of the identity, or the keys collide.
-          <li key={`${entry.entityType}-${entry.id}-${entry.relationshipLabel}`} className="flex items-center gap-2 text-sm">
+          <li key={`${entry.entityType}-${entry.id}-${entry.relationshipLabel}`} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
             {onNavigate ? (
               <EntityLink
                 entityType={entry.entityType as QuickCardEntityType}
@@ -141,12 +143,46 @@ const BacklinkGroup: React.FC<BacklinkGroupProps> = ({ entityType, entries, onNa
         <button
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
-          className="pl-5 text-xs text-slate-400 hover:text-slate-200 transition-colors"
+          className="ml-5 rounded-md px-1 text-xs text-slate-400 hover:text-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
         >
           {expanded
             ? 'Show fewer'
             : `Show all (${entries.length})`}
         </button>
+      )}
+    </div>
+  );
+};
+
+/**
+ * The leads linked to this record. One the party has not learned keeps its title covered until the GM asks. Key it by the record, so the next record starts covered.
+ */
+const LeadsGroup: React.FC<{ leads: LeadTie[] }> = ({ leads }) => {
+  const [open, setOpen] = useState(false);
+  const covered = leads.filter((lead) => !lead.learned).length;
+  const shown = open ? leads : leads.filter((lead) => lead.learned);
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-fuchsia-300">
+        <Icons.Lock className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
+        <span>Leads</span>
+        <span className="ml-auto text-slate-500 font-normal normal-case tracking-normal">{leads.length}</span>
+      </div>
+      {shown.length > 0 && (
+        <ul className="space-y-1 pl-5">
+          {shown.map((lead) => (
+            <li key={lead.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
+              <span className="text-slate-300">{lead.title}</span>
+              <span className="text-slate-500 text-xs">{lead.learned ? '(the party knows)' : '(not learned yet)'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {covered > 0 && (
+        <Button variant="ghost" size="sm" className="ml-3" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
+          {open ? 'Cover them again' : `Show ${covered} the party has not learned`}
+        </Button>
       )}
     </div>
   );
@@ -176,24 +212,28 @@ export const BacklinksPanel: React.FC<BacklinksPanelProps> = ({
     return computeBacklinks(entityId, entityType, campaign);
   }, [entityId, entityType, campaign]);
 
+  const leads = useMemo(() => leadsNaming(campaign ?? undefined, entityId, entityType), [campaign, entityId, entityType]);
+
   const groupEntries = Object.entries(backlinks);
-  const totalCount = groupEntries.reduce((sum, [, entries]) => sum + entries.length, 0);
+  const totalCount = groupEntries.reduce((sum, [, entries]) => sum + entries.length, leads.length);
 
   return (
-    <div className="rounded-lg border border-slate-700 bg-slate-800 overflow-hidden">
+    // A hairline card (not a solid slab), and no overflow clipping: the header's
+    // focus ring is drawn inset, so nothing cuts it off at the rounded corners.
+    <div className="rounded-xl border border-white/[0.07] bg-white/[0.025]">
       {/* Panel header — always visible, acts as collapse toggle */}
       <button
         type="button"
         onClick={() => setIsCollapsed((prev) => !prev)}
-        className="w-full flex items-center gap-2 px-4 py-3 text-left hover:bg-slate-700/50 transition-colors"
+        className={`w-full flex items-center gap-2 px-4 py-3 text-left transition-colors hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400/70 ${isCollapsed ? 'rounded-xl' : 'rounded-t-xl'}`}
         aria-expanded={!isCollapsed}
       >
-        <Icons.Link className="w-4 h-4 text-slate-400 flex-shrink-0" />
-        <span className="text-sm font-semibold text-slate-200 flex-1">
+        <Icons.Link className="w-4 h-4 text-slate-400 flex-shrink-0" aria-hidden="true" />
+        <span className="text-sm font-semibold text-slate-100 flex-1">
           Referenced By{isCollapsed && totalCount > 0 ? ` (${totalCount})` : ''}
         </span>
         {!isCollapsed && totalCount > 0 && (
-          <span className="text-xs bg-slate-700 text-slate-300 rounded-full px-2 py-0.5 font-mono">
+          <span className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 text-xs tabular-nums text-slate-300">
             {totalCount}
           </span>
         )}
@@ -206,9 +246,9 @@ export const BacklinksPanel: React.FC<BacklinksPanelProps> = ({
 
       {/* Panel body */}
       {!isCollapsed && (
-        <div className="px-4 pb-4 pt-1 border-t border-slate-700">
-          {groupEntries.length === 0 ? (
-            <p className="text-sm text-slate-500 italic py-2">
+        <div className="px-4 pb-4 pt-1 border-t border-white/[0.06]">
+          {totalCount === 0 ? (
+            <p className="text-sm text-slate-400 italic py-2">
               No other entities reference this one.
             </p>
           ) : (
@@ -221,6 +261,7 @@ export const BacklinksPanel: React.FC<BacklinksPanelProps> = ({
                   onNavigate={onNavigate}
                 />
               ))}
+              {leads.length > 0 && <LeadsGroup key={`${entityType}-${entityId}`} leads={leads} />}
             </div>
           )}
         </div>

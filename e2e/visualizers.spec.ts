@@ -19,6 +19,7 @@ import {
   createCampaign,
   enableMockMode,
   navigateToView,
+  openQuickForm,
 } from './helpers';
 
 // =========================================================================
@@ -53,11 +54,9 @@ test.describe('Relationship Graph', () => {
     // Generate an NPC first to populate the graph
     await navigateToView(page, 'NPCs');
 
-    const switchBtn = page.getByRole('button', { name: /switch to form/i });
-    await expect(switchBtn).toBeVisible({ timeout: 5000 });
-    await switchBtn.click();
+    await openQuickForm(page);
 
-    const textarea = page.locator('textarea').first();
+    const textarea = page.locator('[data-creation-active-panel="true"] textarea').first();
     await expect(textarea).toBeVisible({ timeout: 5000 });
     await textarea.fill('A mysterious figure');
     await page.getByRole('button', { name: /generate npc/i }).click();
@@ -69,11 +68,9 @@ test.describe('Relationship Graph', () => {
 
     // Generate a faction too, to create potential relationships
     await navigateToView(page, 'Factions');
-    const switchBtn2 = page.getByRole('button', { name: /switch to form/i });
-    await expect(switchBtn2).toBeVisible({ timeout: 5000 });
-    await switchBtn2.click();
+    await openQuickForm(page);
 
-    const textarea2 = page.locator('textarea').first();
+    const textarea2 = page.locator('[data-creation-active-panel="true"] textarea').first();
     await expect(textarea2).toBeVisible({ timeout: 5000 });
     await textarea2.fill('A shadowy guild');
     await page.getByRole('button', { name: /generate faction/i }).click();
@@ -168,6 +165,7 @@ test.describe('Plot Timeline', () => {
     await navigateToView(page, 'Plots & Arcs');
 
     // Create a plot
+    await page.getByRole('button', { name: 'Start a plot arc', exact: true }).click();
     const titleInput = page.getByPlaceholder(/the return of the lich king/i);
     await expect(titleInput).toBeVisible({ timeout: 5000 });
     await titleInput.fill('The Awakening');

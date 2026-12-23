@@ -29,10 +29,16 @@
  *      ## Cast              planned NPCs, one line each, plus voice when known
  *      ## Locations         planned locations, one line each
  *      ## Plot Threads      related plots that are still ACTIVE
- *      ## Secrets & Clues   UNREVEALED secrets linked to that cast/those locations
+ *      ## Leads & Lore   the leads the party has not learned linked to that
+ *                           cast/those locations, then under "### For any scene"
+ *                           the ones linked to nothing (read
+ *                           through `leadsForTonight`; with no roster, every lead
+ *                           not learned, once)
  *
  *    A session with nothing prepped produces the header and nothing else — no
- *    empty headings, no "None" placeholders. Sections are relatively ordered as
+ *    empty headings, no "None" placeholders — apart from the leads the party
+ *    has not learned, which a session with no roster lists in full, as the prep
+ *    wizard's "Leads for tonight" does. Sections are relatively ordered as
  *    listed; nothing forbids an implementation from adding a section of its own
  *    (e.g. the remaining prep notes) between them.
  *
@@ -217,7 +223,7 @@ const makeCampaign = (overrides: Partial<Campaign> = {}): Campaign =>
                 ],
             },
         ],
-        sessionLogs: [],
+        sessionLogs: [learnedLog('sec-spent')],
         playerCharacters: [],
         plots: [
             {
@@ -267,7 +273,6 @@ const makeCampaign = (overrides: Partial<Campaign> = {}): Campaign =>
                 title: 'Already told at the table',
                 content: 'The party knows this one.',
                 category: 'revelation',
-                isRevealed: true,
                 linkedEntityIds: ['npc-brannock'],
                 createdAt: '2026-04-01T00:00:00.000Z',
             },
@@ -392,7 +397,7 @@ describe('session prep sheet — section presence and order', () => {
         expect(md).toContain('## Cast');
         expect(md).toContain('## Locations');
         expect(md).toContain('## Plot Threads');
-        expect(md).toContain('## Secrets & Clues');
+        expect(md).toContain('## Leads & Lore');
     });
 
     it('orders them strong start → beats → scenes → cast → locations → plots → secrets', () => {
@@ -405,7 +410,7 @@ describe('session prep sheet — section presence and order', () => {
             at(md, '## Cast'),
             at(md, '## Locations'),
             at(md, '## Plot Threads'),
-            at(md, '## Secrets & Clues'),
+            at(md, '## Leads & Lore'),
         ];
 
         expect(order.every(i => i !== -1)).toBe(true);
@@ -413,10 +418,18 @@ describe('session prep sheet — section presence and order', () => {
     });
 
     it('emits nothing but the header for a session with nothing prepped', () => {
-        const md = generateSessionPrepSheetMarkdown(emptySession(), makeCampaign());
+        const md = generateSessionPrepSheetMarkdown(emptySession(), makeCampaign({ secrets: [] }));
 
         expect(linesOf(md)[0]).toBe('# Session Four');
         expect(headingsOf(md)).toEqual([]);
+    });
+
+    // with no roster, the leads the party has not
+    // learned are listed in full, as the wizard's "Leads for tonight" lists them.
+    it('lists only the leads not learned for a session with nothing prepped', () => {
+        const md = generateSessionPrepSheetMarkdown(emptySession(), makeCampaign());
+
+        expect(headingsOf(md)).toEqual(['## Leads & Lore']);
     });
 
     const emptySectionCases: Array<[string, string, Partial<SessionLog>]> = [
@@ -448,7 +461,7 @@ describe('session prep sheet — section presence and order', () => {
             makeCampaign({ secrets: undefined }),
         );
 
-        expect(md).not.toContain('## Secrets & Clues');
+        expect(md).not.toContain('## Leads & Lore');
         expect(md).toContain('## Cast');
     });
 });
@@ -838,7 +851,7 @@ describe('session prep sheet — active related plots', () => {
 describe('session prep sheet — unrevealed secrets for tonight\'s roster', () => {
     it('includes an unrevealed secret linked to a planned NPC', () => {
         const md = generateSessionPrepSheetMarkdown(makeSession(), makeCampaign());
-        const secrets = section(md, '## Secrets & Clues');
+        const secrets = section(md, '## Leads & Lore');
 
         expect(secrets).toContain('The bell is a lure');
     });
@@ -846,7 +859,7 @@ describe('session prep sheet — unrevealed secrets for tonight\'s roster', () =
     it('includes an unrevealed secret linked to a planned location', () => {
         const md = generateSessionPrepSheetMarkdown(makeSession(), makeCampaign());
 
-        expect(section(md, '## Secrets & Clues')).toContain('The chapel floor is hollow');
+        expect(section(md, '## Leads & Lore')).toContain('The chapel floor is hollow');
     });
 
     it('excludes a secret the party has already been told', () => {
@@ -861,10 +874,15 @@ describe('session prep sheet — unrevealed secrets for tonight\'s roster', () =
         expect(md).not.toContain('A whisper about Kess');
     });
 
-    it('excludes a secret linked to nothing at all', () => {
+    // a lead linked to nothing drops into any
+    // scene, so it is listed after tonight's leads under "For any scene".
+    it('lists a secret linked to nothing at all under "For any scene", after tonight\'s leads', () => {
         const md = generateSessionPrepSheetMarkdown(makeSession(), makeCampaign());
+        const secrets = section(md, '## Leads & Lore');
 
-        expect(md).not.toContain('Linked to nothing at all');
+        expect(secrets).toContain('### For any scene');
+        expect(secrets.indexOf('Linked to nothing at all')).toBeGreaterThan(secrets.indexOf('### For any scene'));
+        expect(secrets.indexOf('The chapel floor is hollow')).toBeLessThan(secrets.indexOf('### For any scene'));
     });
 
     it('collapses the secret body onto one line', () => {
@@ -879,8 +897,57 @@ describe('session prep sheet — unrevealed secrets for tonight\'s roster', () =
             makeCampaign(),
         );
 
-        expect(section(md, '## Secrets & Clues')).toContain('The bell is a lure');
+        expect(section(md, '## Leads & Lore')).toContain('The bell is a lure');
         expect(md).not.toContain('A whisper about Kess');
+    });
+});
+
+// the sheet reads what the party learned
+// through the session logs: a current discovery entry.
+function learnedLog(...secretIds: string[]): SessionLog {
+    return {
+        id: 'log-0', title: 'Session Three', status: 'completed', sessionDate: '2026-04-20T18:00:00.000Z',
+        plannedSceneIds: [], prepNotes: '', relatedPlotIds: [], runningNotes: '', encounterLog: [], recap: '',
+        notableEvents: '', looseEnds: '', structuredNotes: secretIds.map(secretId => ({
+            id: `tap-${secretId}`, timestamp: '2026-04-20T20:00:00.000Z', content: 'Party learned: a lead',
+            taggedEntityIds: [secretId], type: 'discovery',
+        })),
+    };
+}
+describe('session prep sheet — what the party learned, through the session logs', () => {
+
+    it('leaves out a lead learned by its entry alone, tied or for any scene', () => {
+        const md = generateSessionPrepSheetMarkdown(
+            makeSession(),
+            makeCampaign({ sessionLogs: [learnedLog('sec-spent', 'sec-cast', 'sec-floating')] } as never),
+        );
+
+        expect(md).not.toContain('The bell is a lure');
+        expect(md).not.toContain('Linked to nothing at all');
+        expect(section(md, '## Leads & Lore')).toContain('The chapel floor is hollow');
+    });
+
+    it('lists a lead whose mark was hand-edited to "true": it is not learned', () => {
+        const campaign = makeCampaign({ sessionLogs: [] });
+        const secrets = (campaign.secrets ?? []).map(s => (s.id === 'sec-spent' ? { ...s, isRevealed: 'true' as unknown as boolean } : s));
+        const md = generateSessionPrepSheetMarkdown(makeSession(), { ...campaign, secrets });
+
+        expect(section(md, '## Leads & Lore')).toContain('Already told at the table');
+    });
+
+    it('with no roster, lists every lead not learned once, and no "For any scene"', () => {
+        const md = generateSessionPrepSheetMarkdown(
+            makeSession({ plannedNpcIds: [], plannedLocationIds: [], plannedSceneIds: [] }),
+            makeCampaign({ sessionLogs: [learnedLog('sec-spent', 'sec-location')] } as never),
+        );
+        const secrets = section(md, '## Leads & Lore');
+
+        expect(secrets).not.toContain('### For any scene');
+        for (const title of ['The bell is a lure', 'A whisper about Kess', 'Linked to nothing at all']) {
+            expect(secrets.split(title)).toHaveLength(2);
+        }
+        expect(secrets).not.toContain('The chapel floor is hollow');
+        expect(secrets).not.toContain('Already told at the table');
     });
 });
 
@@ -907,7 +974,8 @@ describe('session prep sheet — it degrades, it does not throw', () => {
             md = generateSessionPrepSheetMarkdown(oldSave, makeCampaign());
         }).not.toThrow();
         expect(linesOf(md)[0]).toBe('# Session Zero');
-        expect(headingsOf(md)).toEqual([]);
+        // No roster, so the leads the party has not learned are listed in full.
+        expect(headingsOf(md)).toEqual(['## Leads & Lore']);
     });
 
     it('survives a campaign object that is missing its entity arrays', () => {

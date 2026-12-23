@@ -16,7 +16,7 @@ RealmWeaver is an AI-native campaign management tool for tabletop RPG Game Maste
 |---------|-----------------|
 | **World Building** | AI-powered entity generation (NPCs, locations, factions, items, adventures, articles, plots) with campaign context injection |
 | **Session Management** | Session Prep Wizard, Session Runner with scene advancement, running log, beats mode, voice capture |
-| **In-Session Tools** | DM Coach (narrate, improvise, rollable tables, NPC roleplay), Combat Tracker, Dice Roller, Secrets & Clues Tracker |
+| **In-Session Tools** | DM Coach (narrate, improvise, rollable tables, NPC roleplay), Combat Tracker, Dice Roller, Leads & Lore |
 | **Navigation** | Entity cross-linking (EntityLink + QuickCard hover), backlinks ("Referenced By"), back stack, recent items, pinned favorites, command palette (Ctrl+K) |
 | **World Intelligence** | Continuity Checker (8 rules), Plot Timeline, World Simulation Engine, Content Style Matching, Smart Context Builder (tiered, token-budget-aware) |
 | **Smart Linking** | `services/linking/` matching engine behind `@mention` capture, template-import auto-linking, scene smart-link bar, link suggestions panel |
@@ -105,6 +105,10 @@ RealmWeaver is an AI-native campaign management tool for tabletop RPG Game Maste
 
 20. **Continuity & combat utilities** — `utils/continuityThreads.ts` ranks last session's loose ends, unresolved plots, in-progress scenes/adventures and loaded-gun secrets for the prep wizard's opt-in carry-forward and the runner's `LooseEndsPanel`. `utils/encounterDifficulty.ts` rates a fight from party levels and monster CRs for `CombatTracker`, whose combatants now carry `ac` / `cr` / `level` / timed `conditions`; `campaignService.endCombat()` archives mid-session fights to the session's `encounterLog`.
 
+21. **Party knowledge is a record of play** — a `Secret` is a prepared lead with no reveal flag. What the party learned is a `discovery` entry in a `SessionLog` (`discovery-alone` for one character), read only through `utils/partyKnowledge.ts` and written by `recordPartyLearned` / `takeBackDiscovery`. Discoveries made with no live session go in one `outside-session` log that nothing counts as a session.
+
+22. **One model with the AI DM app** — the optional fields and rules of the AI DM app's semantic model that are not about its AI are declared here (`types/CLAUDE.md` lists them), so a campaign file can move between the apps. `utils/recordEntry.ts` checks their shape on entry and `utils/mirrorReconcile.ts` repairs two-ended links.
+
 ---
 
 ## 3. Data Model
@@ -120,7 +124,7 @@ Campaign
 ├── adventures: Adventure[]    # Story arcs containing Scene[] (nested)
 ├── articles: Article[]        # Lore entries with parent/child hierarchy
 ├── sessionLogs: SessionLog[]  # Session records with notes, beats, recaps, and the live `stage?` (where / who / what, scene-optional)
-├── playerCharacters: PC[]     # Imported from PDF or manual entry; optional playerFlags (what the player wants more of)
+├── playerCharacters: PC[]     # D&D Beyond link/JSON, PDF, another campaign or by hand; 5.5e build or another ruleset's sheet; optional playerFlags (what the player wants more of)
 ├── plots: Plot[]              # Cross-session storyline threads; optional pressure — `clock?` (countdown) + `ifIgnored?` (the plot's move)
 ├── notes: Note[]              # Quick freeform notes
 ├── secrets?: Secret[]         # DM secrets/clues with reveal tracking + the E1 mystery edge (revealsSecretId/isVital/cluesNeeded)
@@ -130,6 +134,7 @@ Campaign
 ├── pinnedEntities?: PinnedRef[] # Sidebar favorites
 ├── dmStyle?: DmStyle          # guided | standard | power
 ├── featureOverrides?: Record  # Per-feature manual visibility toggles
+├── tableRun?: TableRunMetadata # Set on a copy made for another group
 ├── wizardDismissed?: boolean  # First Campaign Wizard completion flag
 ├── styleProfile?: string      # AI-learned DM writing voice
 └── gcpApiKey?: string         # Optional GCP key for real-time audio transcription
@@ -170,6 +175,7 @@ collections both run through `makeEntityCrud`, so the sweep cannot be forgotten;
 | Deleted entity | Type-specific cascade |
 |----------------|----------------------|
 | NPC | Removed from `Faction.memberIds`; removed from `Scene.npcIds` |
+| SessionLog | Its `discovery` entries move to the "Outside a session" log |
 | Faction | Clears `factionId` on member NPCs; clears `Location.controllingFactionId` |
 | Location | Un-parents child locations; clears `Scene.locationId` |
 | Article | Detaches from its parent and un-parents every sub-article in the Lorebook tree |
@@ -180,7 +186,9 @@ collections both run through `makeEntityCrud`, so the sweep cannot be forgotten;
 `Faction.leaderId` / `headquartersLocationId`, `Location.connections[].targetLocationId`,
 `Plot`/`Article.relatedEntityIds`, `SessionLog.relatedPlotIds` / `plotProgressions` /
 `structuredNotes[].taggedEntityIds` / `plannedNpcIds` / `plannedLocationIds` / `stage.locationId` / `stage.npcIds`,
-`Secret.linkedEntityIds` / `revealedInSessionId` / `revealsSecretId`, `Campaign.pinnedEntities`, and
+`Secret.linkedEntityIds` / `linkedEntityRefs` / `revealsSecretId`, `Item.holderId`, `Location.lair.of`,
+`Scene.encounter.locationId`, `PlayerCharacter.storyProfile.ties[].localEntityId`, `NPC.knowsPlayerHistory[].playerId`,
+every archived and live fight's links, `Campaign.pinnedEntities`, and
 `mentionedEntityIds` on every entity type that carries it.
 
 ---
@@ -201,7 +209,17 @@ collections both run through `makeEntityCrud`, so the sweep cannot be forgotten;
 | Session End | `dialogs/SessionEndWizard.tsx` | `aiService` -> `ai/dmCoach` |
 | Combat Tracker | `tools/CombatTracker.tsx` | `campaignService` |
 | Dice Roller | `tools/DiceRoller.tsx` | `utils/diceUtils` |
-| Secrets Tracker | `tools/SecretsTracker.tsx` | `campaignService`; `aiService.generateSecretBatch` -> `ai/realmWeaver` for R2 "Generate ten" |
+| Prepared fights | `editors/EncounterPlanPanel.tsx` (scene), `editors/BattlefieldPanel.tsx` (place), `tools/PlannedFightBar.tsx`, `tools/EncounterZonesPanel.tsx` | `utils/plannedFight`, `utils/encounterZones`, `utils/encounterDifficulty` |
+| Stat blocks and bestiary | `editors/StatBlockEditor.tsx`, `dashboards/NpcDashboard.tsx` | `utils/statBlock5e/readStatBlock`; `aiService.generateNpcStatBlock` / `generateNpcTactics` -> `ai/statBlocks` |
+| Character sheets | `editors/characterSheet/*`, `editors/nativeSheet/*`, `editors/SystemSheets.tsx` | `utils/build5e`, `utils/nativeSheet` |
+| Character import | `generators/DirectDdbImport.tsx`, `generators/PlayerCharacterImporter.tsx`, `generators/manifestImport/*` | `sheetReader.ts` -> `vite-plugin-sheet-reader.ts` (no AI); `aiService.parseCharacterSheetPdf` as the fallback |
+| Character library | `characterLibrary/*`, `dashboards/ForkCharacterCorePanel.tsx` | `utils/characterLibrary` |
+| Several groups | `dialogs/StartTableDialog.tsx` from `views/CrossCampaignDashboard.tsx` | `campaignService.startTable` |
+| Saved modules | `dialogs/AddSavedModuleDialog.tsx` from `dashboards/AdventureDashboard.tsx` | `campaignService.copyModules`, `utils/modulePreparation` |
+| Look up lore | `views/SessionRunner.tsx` (`WorldResearchView`) | Pure search over the campaign |
+| Story digest and questions | `dashboards/NoteDashboard.tsx` | `aiService` -> `ai/notesCopilot` |
+| Link review | `common/SceneLinkReview.tsx`, `common/DraftLinkReview.tsx` | `linking/sceneLinks`, `linking/batchLinks` |
+| Leads & Lore | `tools/SecretsTracker.tsx` | `campaignService`; `aiService.generateSecretBatch` -> `ai/realmWeaver` for R2 "Generate ten" |
 | Continuity Check | `dialogs/ContinuityChecker.tsx` | `continuityChecker.ts` (pure, no AI) |
 | Plot Timeline | `visualizers/PlotTimeline.tsx` | Pure component |
 | Relationship Graph | `visualizers/RelationshipGraph.tsx` | Pure component (D3) |
@@ -236,8 +254,8 @@ collections both run through `makeEntityCrud`, so the sweep cannot be forgotten;
 
 | Layer | Framework | Count | Purpose |
 |-------|-----------|-------|---------|
-| Unit + component | Vitest | 990 (143 files) | Service logic, storage/migration/backup recovery, context builder, utilities, linking engine, AI adapters/providers, archetype scenarios, plus jsdom render tests (`@testing-library/react`) for editors, dialogs and hooks under `tests/ship/` |
-| E2E | Playwright | 114 per project × 2 projects (chromium, mobile-chrome), 14 spec files, 2 permanently skipped + 4 runtime skip guards | User workflows: campaign CRUD, navigation, entity CRUD, generators, dialogs, session runner, DM tools, visualizers, mobile, RealmChat |
+| Unit + component | Vitest | 4,534 (347 files) | Service logic, storage/migration/backup recovery, context builder, utilities, linking engine, AI adapters/providers, archetype scenarios, plus jsdom render tests (`@testing-library/react`) for editors, dialogs and hooks under `tests/ship/` |
+| E2E | Playwright | 117 per project × 2 projects (chromium, mobile-chrome), 15 spec files, incl. `session-journey.spec.ts` (one whole in-person session) | User workflows: campaign CRUD, navigation, entity CRUD, generators, dialogs, session runner, DM tools, visualizers, mobile, RealmChat |
 | Smoke | Built-in (`smokeTest.ts`) | ~20 | Service function availability, entity CRUD on app startup — opt-in via `VITE_RUN_SMOKE_TESTS=true` in dev only |
 | Type Check | `npm run typecheck` (`tsc --noEmit`) | 0 errors | Standalone gate; `npm run build` does **not** typecheck |
 | CI | GitHub Actions (`.github/workflows/ci.yml`) | — | typecheck → unit → build → Chromium E2E on push to `main` and every PR (`mobile-chrome` temporarily excluded) |
@@ -255,6 +273,7 @@ Realmweaver/
 ├── index.css                        # Tailwind build-time entry (`@import "tailwindcss"` + @source safelists)
 ├── vite.config.ts                   # Dev server (127.0.0.1:4200, strictPort), Tailwind plugin, AI proxy, path alias, env define, vendor chunking
 ├── vite-plugin-ai-proxy.ts          # Vite dev + preview middleware: POST /api/ai/generate -> claude CLI
+├── vite-plugin-sheet-reader.ts      # Vite dev + preview middleware: D&D Beyond sheets and PDF text, no AI (same local-request gate)
 ├── .github/workflows/ci.yml         # typecheck -> unit -> build -> Chromium E2E
 │
 ├── hooks/                           # Custom React hooks (extracted from App.tsx)
@@ -328,7 +347,8 @@ Realmweaver/
 │   ├── generators/                  # AI creation forms (8 generators + EntityChatGenerator)
 │   ├── editors/                     # Detail editors with tabbed layouts (12 editors + PrepDocumentView)
 │   ├── dialogs/                     # Modals (all use DialogShell): DmCoach, 4 wizards, ContinuityChecker, ExportModal
-│   ├── tools/                       # CombatTracker, DiceRoller, SecretsTracker
+│   ├── characterLibrary/            # Characters across campaigns
+│   ├── tools/                       # CombatTracker, EncounterZonesPanel, PlannedFightBar, DiceRoller, SecretsTracker
 │   ├── visualizers/                 # RelationshipGraph (D3), PlotTimeline
 │   └── RealmChat/                   # Floating chat assistant (indigo accent only)
 │
@@ -339,7 +359,8 @@ Realmweaver/
 │   ├── contextBuilder.ts            # Tiered token-budget-aware context assembly
 │   ├── continuityChecker.ts         # 13 rule-based consistency checks, incl. the E2 mystery lints and the expired-clock nudge (pure function)
 │   ├── importExportService.ts       # JSON/Obsidian import-export with validation warnings; generateSessionPrepSheetMarkdown/exportSessionPrepSheet (R3 one-page session prep sheet)
-│   ├── linking/                     # Smart linking: matchingEngine, engineRegistry, autoLinker
+│   ├── sheetReader.ts               # Client of vite-plugin-sheet-reader.ts
+│   ├── linking/                     # Smart linking: matchingEngine, engineRegistry, autoLinker, sceneLinks, batchLinks
 │   └── ai/                          # AI implementation layer
 │       ├── core.ts                  # Backward-compat adapter (preserves 3 func signatures)
 │       ├── modelConfig.ts           # ModelTier type, tier->model mappings, provider config
@@ -349,6 +370,8 @@ Realmweaver/
 │       ├── evocationWizard.ts       # Batch generation & parsing
 │       ├── worldSimulation.ts       # World event simulation
 │       ├── styleMatching.ts         # DM writing style analysis
+│       ├── notesCopilot.ts          # Story digest and cited answers over notes and logs
+│       ├── statBlocks.ts            # Stat block and tactics drafts
 │       ├── audioTranscription.ts    # AI Scribe live transcription (reached via the aiService facade)
 │       ├── mockService.ts           # Static mock data for offline dev and tests
 │       └── providers/               # AI provider backends
@@ -358,9 +381,11 @@ Realmweaver/
 │           ├── anthropic-api.ts     # Anthropic API stub (future production)
 │           └── retry.ts             # Transient failure retry
 │
-├── types/                           # TypeScript interfaces (24 files, barrel via index.ts)
+├── types/                           # TypeScript interfaces (barrel via index.ts)
 │
-├── utils/
+├── utils/                           # Full table in utils/CLAUDE.md
+│   ├── build5e/                     # The 5.5e character build: read, derive, edit, check, import, re-import
+│   ├── statBlock5e/, nativeSheet/   # NPC stat blocks; Kids on Bikes, Draw Steel, Blades in the Dark
 │   ├── entityUtils.ts               # Entity factories + ENTITY_TYPE_CONFIG
 │   ├── formReconciliation.ts        # Merge in-progress editor form state with incoming entity prop updates
 │   ├── entityDetailExtractors.ts    # Extract display strings from entity fields

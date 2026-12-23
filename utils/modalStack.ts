@@ -11,7 +11,7 @@
  * the parent dialog; closing it un-inerts the parent again.
  *
  * Kept elements: the topmost modal plus every element carrying
- * `data-modal-inert-exempt` — the toast region (z-[90], above dialogs) and
+ * `data-modal-inert-exempt` — the toast region (z-[110], above dialogs) and
  * the data-safety StatusBanners. An exempt element nested inside the app
  * root is handled by walking INTO its ancestors and hiding their other
  * children instead of hiding the ancestor wholesale (the approach of the
@@ -37,6 +37,32 @@ interface OriginalAttrs {
 const stack: HTMLElement[] = [];
 const touched = new Map<Element, OriginalAttrs>();
 let observer: MutationObserver | null = null;
+let bodyScrollLockCount = 0;
+let savedBodyOverflow: string | null = null;
+
+/**
+ * Ref-counted body scroll lock for stacked modals: transitions `0 -> 1` save
+ * `document.body.style.overflow` and lock it to `'hidden'`; transitions
+ * `1 -> 0` restore the saved value. The returned release callback is idempotent.
+ */
+export function lockBodyScroll(): () => void {
+  if (typeof document === 'undefined') return () => {};
+  if (bodyScrollLockCount === 0) {
+    savedBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+  }
+  bodyScrollLockCount += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    bodyScrollLockCount = Math.max(0, bodyScrollLockCount - 1);
+    if (bodyScrollLockCount === 0) {
+      document.body.style.overflow = savedBodyOverflow ?? '';
+      savedBodyOverflow = null;
+    }
+  };
+}
 
 function keptElements(top: HTMLElement): Element[] {
   const exempt = Array.from(document.querySelectorAll(`[${MODAL_INERT_EXEMPT_ATTR}]`));
@@ -154,4 +180,9 @@ export function pushModalLayer(node: HTMLElement): () => void {
 /** Number of currently registered modal layers (for tests / diagnostics). */
 export function getModalLayerCount(): number {
   return stack.length;
+}
+
+/** True when `node` is the topmost registered modal layer. */
+export function isTopModalLayer(node: HTMLElement | null): boolean {
+  return Boolean(node && stack.length > 0 && stack[stack.length - 1] === node);
 }

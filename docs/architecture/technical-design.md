@@ -77,7 +77,8 @@ Realmweaver/
 │   ├── dialogs/                # Modal tools (7 dialogs, all use DialogShell)
 │   │                           #   ContinuityChecker, DmCoach, EvocationWizard, ExportModal,
 │   │                           #   SessionEndWizard, SessionPrepWizard, WorldSimulationWizard
-│   ├── tools/                  # Gameplay tools: CombatTracker, DiceRoller, SecretsTracker
+│   ├── characterLibrary/       # Characters across campaigns
+│   ├── tools/                  # Gameplay tools: CombatTracker, EncounterZonesPanel, PlannedFightBar, DiceRoller, SecretsTracker
 │   ├── visualizers/            # Data viz: RelationshipGraph (D3), PlotTimeline
 │   └── RealmChat/              # Floating chat widget (indigo accent only)
 │
@@ -107,7 +108,7 @@ Realmweaver/
 │           ├── anthropic-api.ts # Anthropic REST API (stub)
 │           └── retry.ts        # Transient failure retry logic
 │
-├── types/                      # TypeScript type definitions (24 files, barrel via index.ts)
+├── types/                      # TypeScript type definitions (29 files, barrel via index.ts)
 └── utils/                      # Utility functions (10 files)
 ```
 
@@ -250,7 +251,8 @@ field through the ordinary updater — `updateNpc(id, { factionId })`,
 internally:
 
 - **Bidirectional sync:** `_synchronizeNpcFactionLink()` runs inside `createNpc`/`updateNpc`/`deleteNpc`
-  and keeps the NPC's `factionId` and the Faction's `memberIds` in step. `_synchronizeLocationHierarchy()`
+  and keeps the NPC's `factionId` and the Faction's `memberIds` in step; writing `memberIds` through
+  `createFaction`/`updateFaction` moves the NPCs it names (`_applyFactionMembers`). `_synchronizeLocationHierarchy()`
   and `_synchronizeArticleHierarchy()` do the same for `parentLocationId` ↔ `subLocationIds` and
   `parentArticleId` ↔ `subArticleIds`.
 - **Cascade deletion:** Deleting a faction removes `factionId` from all linked NPCs; every delete path
@@ -259,6 +261,19 @@ internally:
   `_isArticleParentingAllowed()` *before* applying the patch and abort the whole update (logging an
   error, leaving state untouched) if the new parent would close a cycle.
 - **Scene linking:** Scenes reference NPCs and locations; deletion cascades to these references
+
+- **Item holder:** `holderId` and `holderKind` are one link in two fields; clearing the id clears the kind.
+
+#### Party knowledge
+
+`SessionLog.structuredNotes` holds what the party learned: `discovery` tags the Secrets, `discovery-alone` tags exactly
+one Secret and one player character, `discovery-withdrawn` is a taken-back receipt from an AI-run session and counts for
+nothing. `readPartyKnowledge(campaign)` returns the learned ids, where each was learned, and who holds what alone.
+Learning a clue never marks its revelation as learned.
+
+`migrateRevealFlags` runs on load, JSON import and template import. A Secret with the old `isRevealed: true` gets a
+`discovery` entry in the session `revealedInSessionId` named, or in the "Outside a session" log, and both flags are
+removed. It is one-way: an older build of this app that opens a migrated save shows those Secrets as unrevealed.
 
 ### 4.5 deleteAdventure Cascade
 
@@ -960,3 +975,19 @@ piped to the child's stdin instead of argv to stay under `ARG_MAX`.
 10. **Backup rotation costs on every autosave** — each debounced save serializes the campaigns array and performs additional `localStorage` round trips to rotate slots
 
 The fuller, continuously maintained list lives in `system-architecture.md` §12.
+
+---
+
+## In-person sessions: shared with the AI DM app
+
+Realmweaver and the AI DM app share one campaign format. Everything a human GM uses to prepare, run and wrap up a session
+exists in both; what is left out, and why, is in [session-parity.md](session-parity.md).
+
+- **One reader per stored format.** `utils/build5e/readBuild` and `utils/statBlock5e/readStatBlock` are the only readers of
+  a 5.5e build and stat block. `tests/fixtures/readerCases/` holds the cases both apps' readers must pass.
+- **Character import without AI.** `vite-plugin-sheet-reader.ts` serves `POST /api/sheets/ddb` (a public D&D Beyond
+  character, by numeric id only) and `POST /api/sheets/pdf-pages` (`pdftotext`). Both use the AI proxy's local-request gate.
+- **Ending a session is one write.** `endSession(review)` saves the wrap-up and closes the session together, so a failure
+  cannot leave a finished session without its recap.
+- **Copies start unplayed.** `startTable` and `copyModules` carry preparation and drop play. A new field that records play
+  has to be cleared there.

@@ -167,6 +167,7 @@
         <dl>
           <dt>Content</dt><dd><code>description</code>, <code>traits</code>, <code>backstory</code>, <code>motivations</code>, <code>secrets</code>, <code>stats</code>, <code>exampleQuote</code>, <code>voiceNotes?</code> (how they sound — non-id-bearing, read defensively)</dd>
           <dt>Edges out</dt><dd><code>factionId?</code> → Faction (bidi) · <code>relationships[]</code> → NPC | PlayerCharacter (reified, labeled) · <code>mentionedEntityIds?</code> · <code>history[].referenceId?</code> → SessionLog | Article</dd>
+          <dt>Shared model</dt><dd><code>aliases?</code>, <code>tags?</code>, <code>statBlock?</code>, <code>kind?</code>, <code>lifeStatus?</code> (absent means nobody has said), <code>portraitUrl?</code></dd>
           <dt>Legacy</dt><dd><code>knowsPlayerHistory[]</code> (deprecated, kept for compatibility)</dd>
         </dl>
       </div>
@@ -175,7 +176,7 @@
         <div class="file">types/Location.ts · accent emerald</div>
         <dl>
           <dt>Content</dt><dd><code>description</code>, <code>secrets</code>, <code>loot?[]</code>, <code>pointsOfInterest?[]</code></dd>
-          <dt>Edges out</dt><dd><code>parentLocationId?</code> ↔ <code>subLocationIds[]</code> (bidi hierarchy, cycle-guarded) · <code>connections?[]</code> → Location (described links) · <code>controllingFactionId?</code> → Faction · <code>mentionedEntityIds?</code> · <code>history[].referenceId?</code></dd>
+          <dt>Edges out</dt><dd><code>parentLocationId?</code> ↔ <code>subLocationIds[]</code> (bidi hierarchy, cycle-guarded) · <code>connections?[]</code> → Location (described links) · <code>controllingFactionId?</code> → Faction · <code>lair?.of</code> → NPC · <code>mentionedEntityIds?</code> · <code>history[].referenceId?</code></dd>
         </dl>
       </div>
       <div class="card">
@@ -191,7 +192,7 @@
         <div class="file">types/Item.ts · accent sky</div>
         <dl>
           <dt>Content</dt><dd><code>description</code>, <code>rarity</code> (6-step union), <code>properties</code>, <code>itemType?</code>, <code>attunement?</code>, <code>weight?</code>, <code>value?</code></dd>
-          <dt>Edges out</dt><dd><em>None.</em> Items participate in the graph only inbound — via article/plot <code>relatedEntityIds</code>, @-mentions, and secrets.</dd>
+          <dt>Edges out</dt><dd><code>holderId?</code> + <code>holderKind?</code> → PlayerCharacter | NPC | Location (who carries it or where it rests). Inbound via article/plot <code>relatedEntityIds</code>, @-mentions, and secrets.</dd>
         </dl>
       </div>
       <div class="card">
@@ -221,7 +222,7 @@
         <div class="file">types/Scene.ts · accent blue · nested in Adventure</div>
         <dl>
           <dt>Content</dt><dd><code>type</code> (<code>combat | social | exploration | puzzle</code>), <code>status</code> (<code>planned | in-progress | completed</code>), <code>readAloudText</code>, <code>gmNotes</code>, <code>skillChecks[]</code>, <code>rewards</code></dd>
-          <dt>Edges out</dt><dd><code>locationId?</code> → Location · <code>npcIds[]</code> → NPC · <code>mentionedEntityIds?</code></dd>
+          <dt>Edges out</dt><dd><code>locationId?</code> → Location · <code>npcIds[]</code> → NPC · <code>encounter?.locationId</code> → Location · <code>mentionedEntityIds?</code></dd>
         </dl>
       </div>
       <div class="card">
@@ -236,8 +237,8 @@
         <h4><span class="dot" style="background:#64748b"></span>Secret <span class="keyed">title</span></h4>
         <div class="file">types/Secret.ts · GM-only facts</div>
         <dl>
-          <dt>Content</dt><dd><code>content</code>, <code>category</code> (<code>secret | clue | revelation | rumor</code>), <code>isRevealed</code>, <code>isVital?</code> (revelation the mystery dead-ends without), <code>cluesNeeded?</code> (per-revelation Three-Clue threshold, absent ⇒ 3), <code>notes?</code>, <code>createdAt</code></dd>
-          <dt>Edges out</dt><dd><code>linkedEntityIds?[]</code> → any entity · <code>revealedInSessionId?</code> → SessionLog · <code>revealsSecretId?</code> → Secret (clue→revelation, the model's only self-referential FK)</dd>
+          <dt>Content</dt><dd><code>content</code>, <code>category</code> (<code>secret | clue | revelation | rumor</code>), <code>isVital?</code> (revelation the mystery dead-ends without), <code>cluesNeeded?</code> (per-revelation Three-Clue threshold, absent ⇒ 3), <code>notes?</code>, <code>createdAt</code></dd>
+          <dt>Edges out</dt><dd><code>linkedEntityIds?[]</code> → any entity (qualified by <code>linkedEntityRefs?[]</code>, <code>rec:&lt;collection&gt;/&lt;id&gt;</code>) · <code>revealsSecretId?</code> → Secret (clue→revelation, the model's only self-referential FK)</dd>
         </dl>
       </div>
     </div>
@@ -250,7 +251,7 @@
         <h4><span class="dot" style="background:#f43f5e"></span>SessionLog <span class="keyed">title</span></h4>
         <div class="file">types/SessionLog.ts · accent rose · richest node in the model</div>
         <dl>
-          <dt>Lifecycle</dt><dd><code>status</code> (<code>planned | active | completed</code>), <code>sessionDate</code>, <code>startedAt?</code></dd>
+          <dt>Lifecycle</dt><dd><code>status</code> (<code>planned | active | completed | outside-session</code>, the last being the one log for discoveries made with no live session), <code>sessionDate</code>, <code>startedAt?</code></dd>
           <dt>Planning edges</dt><dd><code>adventureId?</code> → Adventure · <code>plannedSceneIds[]</code> → Scene · <code>plannedNpcIds?[]</code> → NPC · <code>plannedLocationIds?[]</code> → Location (curated session cast; <code>undefined</code> = derive from scene)</dd>
           <dt>Plot edges</dt><dd><code>relatedPlotIds[]</code> → Plot · <code>plotProgressions?</code>: <code>Record&lt;plotId, advanced | stalled | unchanged&gt;</code> — the model's only <em>attributed</em> edge map</dd>
           <dt>Execution</dt><dd><code>runningNotes</code>, <code>structuredNotes[]</code> (typed entries with <code>taggedEntityIds</code>), <code>beats?[]</code>, <code>diceRolls?[]</code>, <code>encounterLog[]</code> (archived Encounters)</dd>
@@ -382,9 +383,9 @@
       <text x="648" y="428" font-size="11" fill="currentColor">relatedPlotIds ·</text>
       <text x="648" y="442" font-size="11" fill="currentColor">plotProgressions{status}</text>
 
-      <!-- Secret.revealedInSessionId -> SessionLog -->
-      <path d="M 858 350 C 800 430, 620 470, 520 486" fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#ah)"/>
-      <text x="762" y="452" font-size="11" fill="currentColor">revealedInSessionId</text>
+      <!-- SessionLog discovery entry -> Secret -->
+      <path d="M 520 486 C 620 470, 800 430, 858 350" fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#ah)"/>
+      <text x="762" y="452" font-size="11" fill="currentColor">discovery entry</text>
 
       <!-- Secret.revealsSecretId self-loop (clue -> revelation) -->
       <path d="M 850 294 C 850 254, 920 254, 920 294" fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#ah)"/>
@@ -462,7 +463,7 @@
         <rect x="828" y="294" width="122" height="56" rx="7" fill="var(--surface-2)" stroke="currentColor" stroke-width="1.2"/>
         <circle cx="846" cy="315" r="5" fill="#64748b"/>
         <text x="858" y="319" font-size="13" font-weight="600" fill="currentColor">Secret</text>
-        <text x="846" y="338" font-size="10.5" fill="currentColor" opacity="0.7">GM-only · isRevealed</text>
+        <text x="846" y="338" font-size="10.5" fill="currentColor" opacity="0.7">GM-only · learned via log</text>
       </g>
 
       <!-- table tier -->
@@ -532,15 +533,20 @@
       <tr><td><code>SessionLog.plannedNpcIds?[]</code>, <code>plannedLocationIds?[]</code></td><td>SessionLog → NPC / Location</td><td>1 : N</td><td>FK</td><td>Prep-wizard curation; SessionRunner prefers them when present, falls back to scene-derived cast when <code>undefined</code></td><td>Ids filtered by sweep</td></tr>
       <tr><td><code>SessionLog.relatedPlotIds[]</code></td><td>SessionLog → Plot</td><td>1 : N</td><td>FK</td><td>Session end wizard</td><td>Id filtered by sweep</td></tr>
       <tr><td><code>SessionLog.plotProgressions</code></td><td>SessionLog → Plot</td><td>map</td><td>FK + attribute</td><td><code>Record&lt;plotId, advanced | stalled | unchanged&gt;</code> — the model's only attributed edge map</td><td>Key deleted by sweep</td></tr>
-      <tr><td><code>Secret.revealedInSessionId</code></td><td>Secret → SessionLog</td><td>1 : 1</td><td>FK</td><td>SecretsTracker reveal flow</td><td>Cleared by sweep</td></tr>
+      <tr><td><code>SessionLogEntry</code> of type <code>discovery</code> / <code>discovery-alone</code></td><td>SessionLog → Secret (+ PC when alone)</td><td>N : N</td><td>tagged</td><td>What the party learned. Written by <code>recordPartyLearned</code>, undone by <code>takeBackDiscovery</code>, read only by <code>utils/partyKnowledge.ts</code></td><td>Secret's tag filtered by sweep; deleting the log moves its discoveries to the "Outside a session" log</td></tr>
+      <tr><td><code>Item.holderId</code> + <code>holderKind</code></td><td>Item → PC / NPC / Location</td><td>N : 1</td><td>FK</td><td>Imports; surfaced as backlinks; missing holder linted</td><td>Both cleared by sweep</td></tr>
+      <tr><td><code>Location.lair.of</code></td><td>Location → NPC</td><td>1 : 1</td><td>FK</td><td>Imports; surfaced as a backlink; missing owner linted</td><td>Cleared by sweep (regional effects kept)</td></tr>
+      <tr><td><code>Scene.encounter.locationId</code>, <code>Encounter.encounterPlan.locationId</code></td><td>Scene / Encounter → Location</td><td>1 : 1</td><td>FK</td><td>Imports</td><td>Cleared by sweep</td></tr>
+      <tr><td><code>Combatant.npcId</code></td><td>Combatant → NPC</td><td>1 : 1</td><td>FK</td><td>Stamped when an NPC joins a fight</td><td>Cleared by sweep; the fighter stays</td></tr>
+      <tr><td><code>PlayerCharacter.storyProfile.ties[].localEntityId</code></td><td>PC → any</td><td>1 : N</td><td>untyped</td><td>Imports</td><td>Link cleared by sweep; the tie stays</td></tr>
       <tr><td><code>Secret.revealsSecretId</code></td><td>Secret → Secret</td><td>1 : 1</td><td>FK</td><td>SecretsTracker's "Supports revelation" picker — the clue→revelation mystery edge (E1); rewritten by <em>both</em> id-remap passes (get-or-keep on duplicate, lookup-or-drop on template import, which also validates <code>isVital</code>/<code>cluesNeeded</code>); linted by <code>checkMysteryEdges</code> + the broken-ref rule</td><td>Cleared by sweep</td></tr>
-      <tr><td><code>Encounter.sessionId</code>, <code>Encounter.sceneId</code></td><td>Encounter → SessionLog / Scene</td><td>1 : 1</td><td>soft</td><td>Stamped when combat starts; archived copies live inside <code>SessionLog.encounterLog</code></td><td>Outside the sweep — dangles harmlessly (display-only provenance)</td></tr>
+      <tr><td><code>Encounter.sessionId</code>, <code>Encounter.sceneId</code></td><td>Encounter → SessionLog / Scene</td><td>1 : 1</td><td>soft</td><td>Stamped when combat starts; archived copies live inside <code>SessionLog.encounterLog</code></td><td>Cleared by sweep, live and archived</td></tr>
       <tr><td><code>Article.relatedEntityIds?[]</code>, <code>Plot.relatedEntityIds[]</code></td><td>Article/Plot → any</td><td>1 : N</td><td>untyped</td><td>Editors + AI generation; surfaced as backlinks; validated by <code>continuityChecker</code> against the full id universe</td><td>Id filtered by sweep</td></tr>
       <tr><td><code>*.mentionedEntityIds?[]</code></td><td>NPC, Location, Faction, Article, Plot, Scene → any mention target</td><td>1 : N</td><td>untyped</td><td><code>MentionInput</code> @-mentions; rename-safe (id-tracked, not text-tracked); editor-level per-field maps rebuilt on entity switch; swept by <code>scanAllMentionSources</code></td><td>Id filtered by sweep</td></tr>
       <tr><td><code>SessionLogEntry.taggedEntityIds[]</code></td><td>SessionLog entry → any</td><td>1 : N</td><td>untyped</td><td>Running-log tagging</td><td>Id filtered by sweep</td></tr>
       <tr><td><code>Campaign.pinnedEntities?[]</code></td><td>Campaign → any</td><td>≤ 15</td><td>untyped</td><td><code>pinEntity/unpinEntity</code> (<code>{ type: string, id }</code>, capped at 15)</td><td>Entry removed by sweep</td></tr>
       <tr><td><code>LootItem.pointOfInterestId?</code></td><td>Location.loot → Location.pointsOfInterest</td><td>intra</td><td>soft</td><td>Links loot to the PoI that hides it — never crosses the entity boundary</td><td>n/a (dies with its Location)</td></tr>
-      <tr><td><code>NPC.knowsPlayerHistory[].playerId</code></td><td>NPC → PC</td><td>1 : N</td><td>deprecated</td><td>Kept for save compatibility; no writer in the current UI; outside the sweep</td><td>Dangles (accepted legacy)</td></tr>
+      <tr><td><code>NPC.knowsPlayerHistory[].playerId</code></td><td>NPC → PC</td><td>1 : N</td><td>deprecated</td><td>Kept for save compatibility; no writer in the current UI</td><td>Row removed by sweep</td></tr>
     </tbody>
   </table></div>
 </section>
@@ -557,7 +563,7 @@
       <tr><td><code>PointOfInterest</code></td><td><code>Location.pointsOfInterest?</code></td><td><code>name</code>, <code>passivePerceptionDC</code>, read-aloud <code>description</code>, <code>investigationChecks[]</code> + <code>interactions[]</code> (both <code>PoiInteraction { description, outcome }</code>)</td></tr>
       <tr><td><code>LootItem</code></td><td><code>Location.loot?</code></td><td><code>description</code>, <code>pointOfInterestId?</code> — intra-entity link to the PoI concealing it</td></tr>
       <tr><td><code>HistoryEntry</code></td><td><code>NPC.history</code>, <code>Location.history</code></td><td><code>summary</code>, <code>referenceType</code> (<code>session | article | manual</code>), <code>referenceId?</code> — the model's temporal breadcrumb</td></tr>
-      <tr><td><code>SessionLogEntry</code></td><td><code>SessionLog.structuredNotes</code></td><td><code>timestamp</code>, <code>content</code>, <code>taggedEntityIds[]</code>, <code>type?</code> (<code>manual | scene-transition | combat | npc-created | entity-created | dice-roll | coach-used | world-moved</code>), <code>tags?</code>, <code>isImportant?</code></td></tr>
+      <tr><td><code>SessionLogEntry</code></td><td><code>SessionLog.structuredNotes</code></td><td><code>timestamp</code>, <code>content</code>, <code>taggedEntityIds[]</code>, <code>type?</code> (<code>manual | scene-transition | combat | npc-created | entity-created | dice-roll | coach-used | world-moved | npc-appearance | discovery | discovery-alone | discovery-withdrawn</code>), <code>tags?</code>, <code>isImportant?</code></td></tr>
       <tr><td><code>Beat</code></td><td><code>SessionLog.beats?</code></td><td>Lightweight planning checklist: <code>title</code>, <code>notes?</code>, <code>isCompleted</code></td></tr>
       <tr><td><code>DiceRoll</code></td><td><code>SessionLog.diceRolls?</code></td><td><code>formula</code>, <code>results[]</code>, <code>total</code>, <code>timestamp</code>, <code>note?</code></td></tr>
       <tr><td><code>Combatant</code></td><td><code>Encounter.combatants</code></td><td><code>name</code>, <code>type</code> (<code>pc | npc | monster</code>), <code>initiative</code>, <code>hp/maxHp</code>, <code>ac?</code>, <code>notes?</code> — seeded from Scene NPCs (HP parsed from <code>stats</code>) and party PCs</td></tr>
@@ -578,7 +584,7 @@
   <ul class="plain">
     <li><strong>Bidirectional sync</strong> — <code>_synchronizeNpcFactionLink</code>, <code>_synchronizeLocationHierarchy</code>, <code>_synchronizeArticleHierarchy</code> run inside the normal updaters (<code>updateNpc({factionId})</code>, <code>updateLocation({parentLocationId})</code>, …). There are no dedicated "link" methods; the relationship field <em>is</em> the API.</li>
     <li><strong>Cycle guards</strong> — <code>_isLocationParentingAllowed</code> / <code>_isArticleParentingAllowed</code> reject any re-parenting that would close a loop, and their ancestor walks carry visited-sets so a pre-existing cycle in imported data cannot hang them. AI batch-add runs the same guard on name-resolved parents. Editors' <code>possibleParents</code> walks are guarded identically.</li>
-    <li><strong>Cascade deletion</strong> — every one of the 12 delete methods calls the central sweep <code>_purgeEntityReferences(campaign, id)</code>, which clears the deleted id from: NPC <code>relationships</code> + <code>mentionedEntityIds</code> + <code>history[].referenceId</code>; Location <code>mentionedEntityIds</code> + <code>connections</code> + <code>history[].referenceId</code>; Faction <code>leaderId</code>/<code>headquartersLocationId</code>/<code>memberIds</code>; Scene <code>locationId</code>/<code>npcIds</code>/<code>mentionedEntityIds</code>; Article/Plot <code>relatedEntityIds</code> + <code>mentionedEntityIds</code>; SessionLog planning ids, <code>relatedPlotIds</code>, <code>plotProgressions</code> keys, <code>structuredNotes[].taggedEntityIds</code>; Secret <code>linkedEntityIds</code>/<code>revealedInSessionId</code>/<code>revealsSecretId</code>; <code>pinnedEntities</code>. <code>deleteAdventure</code> additionally runs the sweep for every contained scene id.</li>
+    <li><strong>Cascade deletion</strong> — every one of the 12 delete methods calls the central sweep <code>_purgeEntityReferences(campaign, id)</code>, which clears the deleted id from: NPC <code>relationships</code> + <code>mentionedEntityIds</code> + <code>history[].referenceId</code>; Location <code>mentionedEntityIds</code> + <code>connections</code> + <code>history[].referenceId</code>; Faction <code>leaderId</code>/<code>headquartersLocationId</code>/<code>memberIds</code>; Scene <code>locationId</code>/<code>npcIds</code>/<code>mentionedEntityIds</code>; Article/Plot <code>relatedEntityIds</code> + <code>mentionedEntityIds</code>; SessionLog planning ids, <code>relatedPlotIds</code>, <code>plotProgressions</code> keys, <code>structuredNotes[].taggedEntityIds</code>; Secret <code>linkedEntityIds</code>/<code>linkedEntityRefs</code>/<code>revealsSecretId</code>; Item <code>holderId</code>; Location <code>lair.of</code>; the links of every prepared, live and archived fight; player-character story ties; <code>pinnedEntities</code>. <code>deleteAdventure</code> additionally runs the sweep for every contained scene id.</li>
     <li><strong>Duplicate / template import</strong> — <code>duplicateCampaign</code> and <code>importTemplateData</code> do a two-pass id remap: pass one mints new ids for every entity <em>and nested sub-object</em> (scenes, PoIs, loot, history entries), pass two rewrites every edge through the map — <code>idMap.get(id) ?? id</code> on duplicate (preserve external refs) vs. remap-or-drop on template import (no dangling refs from partial payloads). <code>Secret.revealsSecretId</code> rides both passes like every other FK; template import additionally validates the non-id-bearing riders (<code>isVital</code> must be literally <code>true</code>, <code>cluesNeeded</code> a positive integer — anything else is dropped).</li>
     <li><strong>JSON import</strong> — <code>validateImportedCampaign</code> (<code>services/importExportService.ts</code>) structurally validates, backfills required arrays (<code>normaliseRequiredArrays</code>), dedupes ids campaign-wide including nested collections, and rejects files whose envelope <code>version</code> exceeds <code>CURRENT_CAMPAIGN_VERSION</code> <em>before</em> any mutation.</li>
     <li><strong>Versioning</strong> — the <code>Campaign</code> interface itself is unversioned; <code>version</code> exists only on the exported JSON envelope. In-memory/localStorage payloads are upgraded structurally by <code>migrateCampaignsData</code> (shape-sniffing, e.g. legacy <code>plots[].name</code> → <code>title</code>), which backfills every required array and is kept in lockstep with <code>normaliseRequiredArrays</code>.</li>
@@ -632,7 +638,7 @@
   <ul class="plain">
     <li><code>AdventureForBatchAdd</code> = <code>Adventure</code> minus <code>id</code>/<code>scenes</code>, with scenes minus <code>id</code> and with <code>status</code>/<code>npcIds</code> <em>optional</em> — the real provider's scene schema never returns them, so consumers of the raw shape get a compile error instead of a false promise. Normalization to full <code>Scene</code>s (defaulting <code>status: 'planned'</code>, <code>npcIds: []</code>, <code>skillChecks: []</code>) happens in exactly two places, both in <code>campaignService.ts</code>: <code>createFullAdventure</code> and <code>batchAddToCampaign</code>, each building from <code>createDefaultScene()</code> and spreading AI data over it.</li>
     <li><code>BatchAddData</code> applies the same rule per kind: NPCs omit <code>id</code> + <code>knowsPlayerHistory</code>; locations omit <code>id</code> + <code>subLocationIds</code>; factions omit <code>id</code> + <code>leaderId</code> + <code>memberIds</code>; items omit <code>id</code>. <code>batchAddToCampaign</code> resolves AI-returned faction/location <em>names or ids</em> to real ids and establishes the bidirectional links (membership, hierarchy — cycle-guarded) itself.</li>
-    <li><code>generateSecretBatch</code>'s <code>SecretDraft</code> (<code>services/ai/realmWeaver.ts</code>) applies the same contract to the mystery machinery: <code>title</code>, <code>content</code>, <code>category</code>, <code>notes?</code> and nothing else — <code>id</code>, <code>isRevealed</code>, and <code>revealsSecretId</code> are deliberately omitted as store-owned, so drafts arrive unrevealed and unwired; the GM threads a kept clue onto a revelation in the SecretsTracker, never the model.</li>
+    <li><code>generateSecretBatch</code>'s <code>SecretDraft</code> (<code>services/ai/realmWeaver.ts</code>) applies the same contract to the mystery machinery: <code>title</code>, <code>content</code>, <code>category</code>, <code>notes?</code> and nothing else — <code>id</code> and <code>revealsSecretId</code> are deliberately omitted as store-owned, so drafts arrive unrevealed and unwired; the GM threads a kept clue onto a revelation in the SecretsTracker, never the model.</li>
     <li>The world simulation goes further: <code>WORLD_SIM_WRITABLE_FIELDS</code> allowlists prose fields only — the simulation can narrate change but can never rewire ids, arrays, or edges.</li>
   </ul>
 </section>

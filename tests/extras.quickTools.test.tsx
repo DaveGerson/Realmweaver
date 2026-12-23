@@ -25,8 +25,9 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, cleanup, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import type { Campaign, Scene, Adventure } from '../types/index';
+import { holdEnter, pressEnter } from './helpers/enterKey';
 
 const h = vi.hoisted(() => ({
   generateExtras: vi.fn(),
@@ -278,5 +279,186 @@ describe('Promote to NPC creates a minimal NPC and links it', () => {
     const names = screen.getAllByRole('button', { name: /promote to npc/i }).map(b => b.getAttribute('aria-label'));
     expect(names).toContain('Promote to NPC: Bram Kettle');
     expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+// --- 8. Cancel and late responses ---------------------------------------------
+
+describe('cancelling a running request', () => {
+  const MORE_EXTRAS = [
+    { name: 'Orin Pell', detail: 'Counts brass pins under his breath.' },
+  ];
+
+  it('aborts the initial request on Cancel, renders nothing, ignores late resolve and reject, and stays reusable', async () => {
+    const first = deferred<typeof EXTRAS>();
+    const second = deferred<typeof EXTRAS>();
+    const third = deferred<typeof EXTRAS>();
+    h.generateExtras
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise)
+      .mockReturnValueOnce(third.promise);
+
+    renderPanel();
+    fireEvent.click(toggle());
+    fireEvent.click(generateButton());
+
+    const firstSignal = h.generateExtras.mock.calls[0][4] as AbortSignal;
+    expect(firstSignal).toBeInstanceOf(AbortSignal);
+    expect(firstSignal.aborted).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }));
+    expect(firstSignal.aborted).toBe(true);
+    expect(screen.queryByRole('button', { name: /^cancel$/i })).toBeNull();
+    expect((generateButton() as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(generateButton());
+    expect(screen.queryByText('Bram Kettle')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    // Late resolve does nothing.
+    await act(async () => {
+      first.resolve(EXTRAS);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.queryByText('Bram Kettle')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    // Second request can also be cancelled and ignores a late reject.
+    fireEvent.click(generateButton());
+    const secondSignal = h.generateExtras.mock.calls[1][4] as AbortSignal;
+    fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }));
+    expect(secondSignal.aborted).toBe(true);
+    await act(async () => {
+      second.reject(new Error('504 gateway timeout'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('Bram Kettle')).toBeNull();
+
+    // Tool is ready to use again.
+    fireEvent.click(generateButton());
+    third.resolve(EXTRAS);
+    expect(await screen.findByText('Bram Kettle')).toBeTruthy();
+  });
+
+  it('keeps the earlier list and promoted state when Generate more is cancelled, ignoring late answers', async () => {
+    const first = deferred<typeof EXTRAS>();
+    const more = deferred<typeof EXTRAS>();
+    const moreRejected = deferred<typeof EXTRAS>();
+    const retry = deferred<typeof EXTRAS>();
+    h.generateExtras
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(more.promise)
+      .mockReturnValueOnce(moreRejected.promise)
+      .mockReturnValueOnce(retry.promise);
+
+    renderPanel();
+    fireEvent.click(toggle());
+    fireEvent.click(generateButton());
+    first.resolve(EXTRAS);
+    await screen.findByText('Bram Kettle');
+
+    fireEvent.click(screen.getAllByRole('button', { name: /promote to npc/i })[0]);
+    expect(screen.getByRole('button', { name: /added: bram kettle/i })).toBeTruthy();
+
+    // Cancel Generate more (late resolve must not overwrite list or promoted state).
+    fireEvent.click(generateButton());
+    const moreSignal = h.generateExtras.mock.calls[1][4] as AbortSignal;
+    expect(moreSignal).toBeInstanceOf(AbortSignal);
+    fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }));
+
+    expect(moreSignal.aborted).toBe(true);
+    expect(screen.queryByRole('button', { name: /^cancel$/i })).toBeNull();
+    expect((generateButton() as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(generateButton());
+    expect(screen.getByText('Bram Kettle')).toBeTruthy();
+    expect(screen.getByText('Sela Voss')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /added: bram kettle/i })).toBeTruthy();
+
+    await act(async () => {
+      more.resolve(MORE_EXTRAS);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Bram Kettle')).toBeTruthy();
+    expect(screen.queryByText('Orin Pell')).toBeNull();
+    expect(screen.getByRole('button', { name: /added: bram kettle/i })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    // Cancel Generate more again (late reject must not clear list or show error).
+    fireEvent.click(generateButton());
+    const rejectSignal = h.generateExtras.mock.calls[2][4] as AbortSignal;
+    fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }));
+    expect(rejectSignal.aborted).toBe(true);
+    await act(async () => {
+      moreRejected.reject(new Error('500 failed'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Bram Kettle')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /added: bram kettle/i })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    // Still usable afterwards.
+    fireEvent.click(generateButton());
+    retry.resolve(MORE_EXTRAS);
+    expect(await screen.findByText('Orin Pell')).toBeTruthy();
+  });
+
+  it('aborts the in-flight request on unmount', () => {
+    const req = deferred<typeof EXTRAS>();
+    h.generateExtras.mockReturnValueOnce(req.promise);
+
+    const { unmount } = renderPanel();
+    fireEvent.click(toggle());
+    fireEvent.click(generateButton());
+
+    const signal = h.generateExtras.mock.calls[0][4] as AbortSignal;
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(signal.aborted).toBe(false);
+
+    unmount();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it('stays cancelled when Enter is held on Cancel', () => {
+    const req = deferred<typeof EXTRAS>();
+    h.generateExtras.mockReturnValueOnce(req.promise);
+
+    renderPanel();
+    fireEvent.click(toggle());
+    fireEvent.click(generateButton());
+
+    const signal = h.generateExtras.mock.calls[0][4] as AbortSignal;
+    const cancel = screen.getByRole('button', { name: /^cancel$/i });
+    cancel.focus();
+    holdEnter();
+
+    expect(signal.aborted).toBe(true);
+    expect(h.generateExtras).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: /^cancel$/i })).toBeNull();
+    expect(document.activeElement).toBe(generateButton());
+  });
+
+  it('keeps focus in the panel when the answer beats an Enter meant for Cancel', async () => {
+    const req = deferred<typeof EXTRAS>();
+    h.generateExtras.mockReturnValueOnce(req.promise);
+
+    renderPanel();
+    fireEvent.click(toggle());
+    fireEvent.click(generateButton());
+    screen.getByRole('button', { name: /^cancel$/i }).focus();
+
+    await act(async () => {
+      req.resolve(EXTRAS);
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('button', { name: /^cancel$/i })).toBeNull();
+    expect(screen.getByText('Bram Kettle')).toBeTruthy();
+
+    pressEnter();
+    expect(h.generateExtras).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).not.toBe(document.body);
   });
 });

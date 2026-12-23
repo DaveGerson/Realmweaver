@@ -1,7 +1,8 @@
 
-import React, { useEffect, useRef, useCallback, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useCallback, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { Icons } from '@/components/common/Icons';
+import { inputBaseClasses } from '@/components/common/Textarea';
 import { campaignService } from '@/services/campaignService';
 import { ENTITY_TYPE_CONFIG } from '@/utils/entityUtils';
 import {
@@ -19,19 +20,37 @@ export type { QuickCardEntityType } from '@/utils/entityDetailExtractors';
 
 interface EntityTypeConfig {
   label: string;
-  badgeClass: string;       // bg-* text-* classes for the type badge
-  borderClass: string;      // left-border accent class
+  badgeClass: string;       // the small type badge
+  edgeLeftClass: string;    // 2px accent leading edge (desktop popover)
+  edgeTopClass: string;     // 2px accent top edge (phone bottom sheet)
   Icon: React.ElementType;
 }
 
+/**
+ * Literal accent classes per ENTITY_TYPE_CONFIG colour. Static strings (not
+ * `bg-${color}-…` templates) so the build-time Tailwind scanner sees them.
+ * Every colour ENTITY_TYPE_CONFIG uses has an entry; an unknown one falls
+ * back to slate.
+ */
+const ACCENT_CLASSES: Record<string, { badge: string; edgeLeft: string; edgeTop: string }> = {
+  amber:   { badge: 'bg-amber-400/10 text-amber-200 ring-amber-300/25',       edgeLeft: 'border-l-amber-400/80',   edgeTop: 'border-t-amber-400/80' },
+  emerald: { badge: 'bg-emerald-400/10 text-emerald-200 ring-emerald-300/25', edgeLeft: 'border-l-emerald-400/80', edgeTop: 'border-t-emerald-400/80' },
+  violet:  { badge: 'bg-violet-400/10 text-violet-200 ring-violet-300/25',    edgeLeft: 'border-l-violet-400/80',  edgeTop: 'border-t-violet-400/80' },
+  sky:     { badge: 'bg-sky-400/10 text-sky-200 ring-sky-300/25',             edgeLeft: 'border-l-sky-400/80',     edgeTop: 'border-t-sky-400/80' },
+  orange:  { badge: 'bg-orange-400/10 text-orange-200 ring-orange-300/25',    edgeLeft: 'border-l-orange-400/80',  edgeTop: 'border-t-orange-400/80' },
+  cyan:    { badge: 'bg-cyan-400/10 text-cyan-200 ring-cyan-300/25',          edgeLeft: 'border-l-cyan-400/80',    edgeTop: 'border-t-cyan-400/80' },
+  rose:    { badge: 'bg-rose-400/10 text-rose-200 ring-rose-300/25',          edgeLeft: 'border-l-rose-400/80',    edgeTop: 'border-t-rose-400/80' },
+  teal:    { badge: 'bg-teal-400/10 text-teal-200 ring-teal-300/25',          edgeLeft: 'border-l-teal-400/80',    edgeTop: 'border-t-teal-400/80' },
+  yellow:  { badge: 'bg-yellow-400/10 text-yellow-200 ring-yellow-300/25',    edgeLeft: 'border-l-yellow-400/80',  edgeTop: 'border-t-yellow-400/80' },
+  slate:   { badge: 'bg-slate-400/10 text-slate-200 ring-slate-300/25',       edgeLeft: 'border-l-slate-400/80',   edgeTop: 'border-t-slate-400/80' },
+  blue:    { badge: 'bg-blue-400/10 text-blue-200 ring-blue-300/25',          edgeLeft: 'border-l-blue-400/80',    edgeTop: 'border-t-blue-400/80' },
+  fuchsia: { badge: 'bg-fuchsia-400/10 text-fuchsia-200 ring-fuchsia-300/25', edgeLeft: 'border-l-fuchsia-400/80', edgeTop: 'border-t-fuchsia-400/80' },
+};
+
 // Build EntityQuickCard config from the centralized ENTITY_TYPE_CONFIG.
-// scene is card-local only (not in the global config) so it is defined inline.
 function makeQuickCardConfig(type: QuickCardEntityType): EntityTypeConfig {
-  if (type === 'scene') {
-    return { label: 'Scene', badgeClass: 'bg-blue-900/60 text-blue-300', borderClass: 'border-l-blue-500', Icon: Icons.Scenes };
-  }
   const base = ENTITY_TYPE_CONFIG[type];
-  const c = base.color;
+  const accent = ACCENT_CLASSES[base.color] ?? ACCENT_CLASSES.slate;
   const singularLabel = base.label.replace(/s$/, '');
   const labelOverrides: Partial<Record<QuickCardEntityType, string>> = {
     'session-log': 'Session',
@@ -40,8 +59,9 @@ function makeQuickCardConfig(type: QuickCardEntityType): EntityTypeConfig {
   };
   return {
     label: labelOverrides[type] ?? singularLabel,
-    badgeClass: `bg-${c}-900/60 text-${c}-300`,
-    borderClass: `border-l-${c}-500`,
+    badgeClass: accent.badge,
+    edgeLeftClass: accent.edgeLeft,
+    edgeTopClass: accent.edgeTop,
     Icon: Icons[base.icon as keyof typeof Icons] as React.ElementType,
   };
 }
@@ -59,26 +79,48 @@ const ENTITY_CONFIG: Record<QuickCardEntityType, EntityTypeConfig> = {
   scene:            makeQuickCardConfig('scene'),
 };
 
+/** Gap kept between the popover and the trigger / the viewport edge. */
+const POPOVER_MARGIN = 8;
+
+/** Below this width the card is a bottom sheet instead of a popover by the link. */
+const SHEET_MAX_PX = 768;
+
+/**
+ * Whether the card shows as a phone's bottom sheet (a modal whose backdrop covers the link) rather
+ * than a popover. `EntityLink` passes this to `useHoverCard` as its `isSheet` rule, so hover never
+ * opens or closes a sheet.
+ */
+export function quickCardIsSheet(): boolean {
+  return typeof window !== 'undefined' && window.innerWidth < SHEET_MAX_PX;
+}
+
 // ─── EntityQuickCard (the floating card) ─────────────────────────────────────
 
 export interface EntityQuickCardProps {
   entityType: QuickCardEntityType;
   entityId: string;
   triggerRect: DOMRect;
+  /**
+   * The element that opened the card. A press on it is not an "outside"
+   * press, so the trigger's own click can toggle the card closed instead of
+   * the card closing on pointerdown and the click re-opening it.
+   */
+  anchorRef?: React.RefObject<HTMLElement | null>;
   /** Called when user clicks "View" or the card's navigate action */
   onNavigate: (entityType: QuickCardEntityType, entityId: string) => void;
   /** Called when the popover should close */
   onClose: () => void;
   /** Called when the pointer enters the card (keeps it alive during hover) */
-  onPointerEnter?: () => void;
+  onPointerEnter?: (e: React.PointerEvent) => void;
   /** Called when the pointer leaves the card */
-  onPointerLeave?: () => void;
+  onPointerLeave?: (e: React.PointerEvent) => void;
 }
 
 export const EntityQuickCard: React.FC<EntityQuickCardProps> = React.memo(({
   entityType,
   entityId,
   triggerRect,
+  anchorRef,
   onNavigate,
   onClose,
   onPointerEnter,
@@ -91,8 +133,33 @@ export const EntityQuickCard: React.FC<EntityQuickCardProps> = React.memo(({
   const campaign = campaignService.getActiveCampaign();
   const entityData = lookupEntity(entityType, entityId, campaign);
 
-  // Position recalculates on every render — isExpanded triggers re-render
+  // Horizontal placement (and a first vertical estimate) from the shared
+  // helper; recalculated on every render — isExpanded triggers a re-render.
   const { top, left } = calculatePopoverPosition(triggerRect, isExpanded);
+
+  // ── Mobile bottom sheet ───────────────────────────────────────────────────
+  // On screens narrower than 768px, render as a fixed bottom sheet overlay.
+  const isMobile = quickCardIsSheet();
+
+  // The helper places the card from an estimated height. Once it has rendered,
+  // place it from its real height instead: below the trigger when it fits,
+  // above when that fits, otherwise pinned inside the viewport — so an
+  // expanded card never runs off the bottom of the screen.
+  const [measuredTop, setMeasuredTop] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (isMobile) return;
+    const el = cardRef.current;
+    if (!el) return;
+    const height = el.offsetHeight;
+    const viewportHeight = window.innerHeight;
+    const below = triggerRect.bottom + POPOVER_MARGIN;
+    const above = triggerRect.top - POPOVER_MARGIN - height;
+    let next: number;
+    if (below + height <= viewportHeight - POPOVER_MARGIN) next = below;
+    else if (above >= POPOVER_MARGIN) next = above;
+    else next = Math.max(POPOVER_MARGIN, viewportHeight - POPOVER_MARGIN - height);
+    setMeasuredTop(prev => (prev === next ? prev : next));
+  });
 
   // Close on Escape key
   useEffect(() => {
@@ -106,19 +173,23 @@ export const EntityQuickCard: React.FC<EntityQuickCardProps> = React.memo(({
   // Close on outside click
   useEffect(() => {
     const handlePointerDown = (e: PointerEvent) => {
-      if (cardRef.current && !cardRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (anchorRef?.current && anchorRef.current.contains(target)) return;
+      if (cardRef.current && !cardRef.current.contains(target)) {
         onClose();
       }
     };
     // Use capture so we intercept before the trigger's own pointer handler
     document.addEventListener('pointerdown', handlePointerDown, true);
     return () => document.removeEventListener('pointerdown', handlePointerDown, true);
-  }, [onClose]);
+  }, [onClose, anchorRef]);
 
   const handleCopyName = useCallback(() => {
-    if (entityData?.name) {
+    // In a non-secure context (plain http on the home network) `navigator.clipboard` is
+    // undefined, so `.writeText` would throw before `.catch` runs: guard first.
+    if (entityData?.name && navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(entityData.name).catch(() => {
-        // Clipboard API may not be available in all contexts; silently ignore
+        // The browser may refuse the write (no focus, no permission); silently ignore
       });
     }
     onClose();
@@ -133,15 +204,10 @@ export const EntityQuickCard: React.FC<EntityQuickCardProps> = React.memo(({
     setIsExpanded(prev => !prev);
   }, []);
 
-  // ── Mobile bottom sheet ───────────────────────────────────────────────────
-  // On screens narrower than 768px, render as a fixed bottom sheet overlay.
-  const isMobile = window.innerWidth < 768;
-
   if (isMobile) {
     return ReactDOM.createPortal(
       <div
-        className="fixed inset-0 z-[80] flex flex-col justify-end"
-        style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}
+        className="fixed inset-0 z-[80] flex flex-col justify-end bg-slate-950/70 backdrop-blur-[2px]"
         onPointerDown={(e) => {
           // Close when tapping the backdrop (not the card itself)
           if (e.target === e.currentTarget) onClose();
@@ -152,8 +218,8 @@ export const EntityQuickCard: React.FC<EntityQuickCardProps> = React.memo(({
       >
         <div
           ref={cardRef}
-          className={`bg-slate-800 border-t-2 border-slate-600 border-l-4 ${config.borderClass} rounded-t-xl p-4 w-full overflow-y-auto shadow-xl transition-all duration-200 ${isExpanded ? 'max-h-[80vh]' : 'max-h-[60vh]'}`}
-          style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
+          className={`flex w-full flex-col overflow-hidden rounded-t-2xl border border-b-0 border-white/10 border-t-2 ${config.edgeTopClass} bg-slate-900 shadow-float ${isExpanded ? 'max-h-[85vh]' : 'max-h-[70vh]'}`}
+          style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
         >
           <QuickCardContent
             config={config}
@@ -179,8 +245,8 @@ export const EntityQuickCard: React.FC<EntityQuickCardProps> = React.memo(({
       role="dialog"
       aria-modal="false"
       aria-label={`Quick info: ${entityData?.name ?? 'Entity'}`}
-      className={`fixed z-50 bg-slate-800 border border-slate-600 border-l-4 ${config.borderClass} rounded-lg shadow-xl transition-all duration-200 ${isExpanded ? 'w-96' : 'w-72'}`}
-      style={{ top, left }}
+      className={`fixed z-50 flex max-h-[min(80vh,560px)] flex-col overflow-hidden rounded-xl border border-white/10 border-l-2 ${config.edgeLeftClass} bg-slate-900 shadow-float ${isExpanded ? 'w-96' : 'w-72'}`}
+      style={{ top: measuredTop ?? top, left }}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
     >
@@ -242,15 +308,14 @@ const EditableField: React.FC<EditableFieldProps> = ({
     };
   }, []);
 
-  const baseInputClass =
-    'w-full bg-slate-700/60 border border-slate-600 rounded text-xs text-slate-200 px-2 py-1 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500/30 placeholder-slate-500 resize-none';
+  const fieldClass = `${inputBaseClasses} w-full px-2.5 py-1.5 text-xs leading-relaxed`;
 
   return (
-    <div className="space-y-0.5">
+    <div className="space-y-1">
       <div className="flex items-center justify-between">
-        <span className="text-slate-500 text-xs">{label}</span>
+        <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">{label}</span>
         {savedIndicator && (
-          <span className="text-xs text-emerald-400 flex items-center gap-0.5">
+          <span className="text-xs text-emerald-300 flex items-center gap-0.5">
             <Icons.Check className="w-3 h-3" />
             saved
           </span>
@@ -258,7 +323,7 @@ const EditableField: React.FC<EditableFieldProps> = ({
       </div>
       {multiline ? (
         <textarea
-          className={`${baseInputClass} min-h-[60px]`}
+          className={`${fieldClass} min-h-[60px] resize-none`}
           value={localValue}
           onChange={e => setLocalValue(e.target.value)}
           onBlur={handleBlur}
@@ -268,7 +333,7 @@ const EditableField: React.FC<EditableFieldProps> = ({
       ) : (
         <input
           type="text"
-          className={baseInputClass}
+          className={fieldClass}
           value={localValue}
           onChange={e => setLocalValue(e.target.value)}
           onBlur={handleBlur}
@@ -292,6 +357,11 @@ interface QuickCardContentProps {
   isExpanded: boolean;
   onToggleExpand: () => void;
 }
+
+/** The action-bar buttons: quiet text controls, 44px tall on a phone. */
+const ACTION_CLASS =
+  'flex items-center gap-1.5 rounded-md text-xs transition-colors min-h-[44px] sm:min-h-0 py-2 sm:py-1 px-1.5 ' +
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70';
 
 const QuickCardContent: React.FC<QuickCardContentProps> = ({
   config,
@@ -321,20 +391,21 @@ const QuickCardContent: React.FC<QuickCardContentProps> = ({
   const isPlayerCharacter = entityType === 'player-character';
 
   return (
-    <div>
+    <div className="flex min-h-0 flex-1 flex-col">
       {/* Header */}
-      <div className="flex items-start justify-between gap-2 px-3 pt-3 pb-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <config.Icon className="w-4 h-4 flex-shrink-0 text-slate-400" />
-          <span className="font-semibold text-slate-100 text-sm truncate">{entityData.name}</span>
+      <div className="flex flex-shrink-0 items-start justify-between gap-2 px-3.5 pt-3 pb-2">
+        <div className="flex min-w-0 items-start gap-2">
+          <config.Icon className="mt-1 w-4 h-4 flex-shrink-0 text-slate-400" aria-hidden="true" />
+          <span className="min-w-0 break-words font-serif text-[15px] font-semibold leading-snug text-slate-50">{entityData.name}</span>
         </div>
-        <div className="flex items-center gap-1.5 flex-shrink-0">
-          <span className={`text-xs px-1.5 py-0.5 rounded font-medium ${config.badgeClass}`}>
+        <div className="flex items-center gap-1 flex-shrink-0">
+          <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${config.badgeClass}`}>
             {config.label}
           </span>
           <button
+            type="button"
             onClick={onClose}
-            className="text-slate-500 hover:text-slate-300 transition-colors p-0.5"
+            className="rounded-full p-1.5 text-slate-400 transition-colors hover:bg-white/[0.07] hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
             aria-label="Close"
           >
             <Icons.X className="w-3.5 h-3.5" />
@@ -344,21 +415,21 @@ const QuickCardContent: React.FC<QuickCardContentProps> = ({
 
       {/* Compact details row (collapsed mode only) */}
       {!isExpanded && entityData.details.length > 0 && (
-        <dl className="px-3 pb-2 space-y-1">
+        <dl className="min-h-0 flex-1 overflow-y-auto px-3.5 pb-2.5 space-y-1">
           {entityData.details.map((detail, i) => (
-            <div key={i} className="flex gap-1.5 text-xs">
-              <dt className="text-slate-500 flex-shrink-0 w-20 truncate">{detail.label}</dt>
-              <dd className="text-slate-300 min-w-0 break-words">{detail.value}</dd>
+            <div key={i} className="flex gap-2 text-xs">
+              <dt className="text-slate-400 flex-shrink-0 w-20 truncate">{detail.label}</dt>
+              <dd className="text-slate-200 min-w-0 break-words">{detail.value}</dd>
             </div>
           ))}
         </dl>
       )}
 
-      {/* Expanded details panel */}
+      {/* Expanded details panel — the part that scrolls; header and actions stay put */}
       {isExpanded && (
-        <div className="px-3 pb-2 max-h-[60vh] overflow-y-auto space-y-2.5">
+        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-3.5 pb-3 space-y-3">
           {isPlayerCharacter && (
-            <p className="text-xs text-slate-500 italic mb-1">
+            <p className="text-xs text-slate-400 italic mb-1">
               Player Characters support read-only preview here. Use the full editor to make changes.
             </p>
           )}
@@ -379,9 +450,9 @@ const QuickCardContent: React.FC<QuickCardContentProps> = ({
             // Read-only row
             return (
               <div key={i} className="space-y-0.5">
-                <span className="text-slate-500 text-xs block">{detail.label}</span>
-                <p className="text-slate-300 text-xs leading-relaxed break-words">
-                  {detail.value || <span className="text-slate-600 italic">empty</span>}
+                <span className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">{detail.label}</span>
+                <p className="text-slate-200 text-xs leading-relaxed break-words">
+                  {detail.value || <span className="text-slate-500 italic">empty</span>}
                 </p>
               </div>
             );
@@ -390,26 +461,29 @@ const QuickCardContent: React.FC<QuickCardContentProps> = ({
       )}
 
       {/* Action bar */}
-      <div className="border-t border-slate-700 px-3 py-2 flex items-center gap-2 flex-wrap">
+      <div className="flex flex-shrink-0 flex-wrap items-center gap-1 border-t border-white/[0.06] px-2.5 py-1.5">
         <button
+          type="button"
           onClick={onNavigate}
-          className="flex items-center gap-1.5 text-xs text-amber-400 hover:text-amber-300 transition-colors min-h-[44px] sm:min-h-0 py-2 sm:py-1 px-1"
+          className={`${ACTION_CLASS} text-amber-300 hover:text-amber-200`}
           aria-label={`View ${entityData.name}`}
         >
           <Icons.FolderOpen className="w-3.5 h-3.5" />
           View
         </button>
         <button
+          type="button"
           onClick={onNavigate}
-          className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 transition-colors min-h-[44px] sm:min-h-0 py-2 sm:py-1 px-1"
+          className={`${ACTION_CLASS} text-slate-400 hover:text-slate-200`}
           aria-label={`Edit ${entityData.name}`}
         >
           <Icons.Edit className="w-3.5 h-3.5" />
           Edit
         </button>
         <button
+          type="button"
           onClick={onToggleExpand}
-          className={`flex items-center gap-1.5 text-xs transition-colors min-h-[44px] sm:min-h-0 py-2 sm:py-1 px-1 ${isExpanded ? 'text-amber-400 hover:text-amber-300' : 'text-slate-400 hover:text-slate-200'}`}
+          className={`${ACTION_CLASS} ${isExpanded ? 'text-amber-300 hover:text-amber-200' : 'text-slate-400 hover:text-slate-200'}`}
           aria-label={isExpanded ? 'Collapse quick card' : 'Expand quick card'}
           aria-expanded={isExpanded}
         >
@@ -420,6 +494,7 @@ const QuickCardContent: React.FC<QuickCardContentProps> = ({
           {isExpanded ? 'Collapse' : 'Expand'}
         </button>
         <button
+          type="button"
           onClick={() => {
             if (pinned) {
               campaignService.unpinEntity(entityType, entityId);
@@ -428,7 +503,7 @@ const QuickCardContent: React.FC<QuickCardContentProps> = ({
             }
             setPinned(prev => !prev);
           }}
-          className={`flex items-center gap-1.5 text-xs transition-colors min-h-[44px] sm:min-h-0 py-2 sm:py-1 px-1 ${pinned ? 'text-amber-400 hover:text-amber-300' : 'text-slate-400 hover:text-slate-200'}`}
+          className={`${ACTION_CLASS} ${pinned ? 'text-amber-300 hover:text-amber-200' : 'text-slate-400 hover:text-slate-200'}`}
           aria-label={pinned ? `Unpin ${entityData.name}` : `Pin ${entityData.name}`}
           title={pinned ? 'Unpin from sidebar' : 'Pin to sidebar'}
         >
@@ -436,8 +511,9 @@ const QuickCardContent: React.FC<QuickCardContentProps> = ({
           {pinned ? 'Pinned' : 'Pin'}
         </button>
         <button
+          type="button"
           onClick={onCopyName}
-          className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 transition-colors min-h-[44px] sm:min-h-0 py-2 sm:py-1 px-1 ml-auto"
+          className={`${ACTION_CLASS} ml-auto text-slate-400 hover:text-slate-200`}
           aria-label={`Copy name: ${entityData.name}`}
         >
           <Icons.Clipboard className="w-3.5 h-3.5" />

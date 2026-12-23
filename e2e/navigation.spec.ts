@@ -5,7 +5,7 @@
  * Strategy notes
  * --------------
  * - The campaign is created with dmStyle 'power' so all sidebar items
- *   (including Secrets & Clues, World Graph) are visible.
+ *   (including Leads & Lore, World Graph) are visible.
  * - Breadcrumbs are rendered in a <nav aria-label="Breadcrumb"> element.
  *   When only one segment exists AND canGoBack is false the component
  *   returns null, so breadcrumbs only appear once we navigate into an entity.
@@ -24,6 +24,7 @@ import {
   enableMockMode,
   navigateToView,
   openMobileSidebar,
+  openQuickForm,
 } from './helpers';
 
 test.describe('Navigation', () => {
@@ -64,11 +65,9 @@ test.describe('Navigation', () => {
     await navigateToView(page, 'NPCs');
 
     // Switch to form mode and generate a mock NPC
-    const switchBtn = page.getByRole('button', { name: /switch to form/i });
-    await expect(switchBtn).toBeVisible({ timeout: 5000 });
-    await switchBtn.click();
+    await openQuickForm(page);
 
-    const textarea = page.locator('textarea').first();
+    const textarea = page.locator('[data-creation-active-panel="true"] textarea').first();
     await expect(textarea).toBeVisible({ timeout: 5000 });
     await textarea.fill('A dwarven blacksmith');
     await page.getByRole('button', { name: /generate npc/i }).click();
@@ -92,10 +91,8 @@ test.describe('Navigation', () => {
   test('back button returns to previous view after navigating via sidebar entity', async ({ page }) => {
     // Generate a mock NPC so there is an entity in the sidebar list
     await navigateToView(page, 'NPCs');
-    const switchBtn = page.getByRole('button', { name: /switch to form/i });
-    await expect(switchBtn).toBeVisible({ timeout: 5000 });
-    await switchBtn.click();
-    const textarea = page.locator('textarea').first();
+    await openQuickForm(page);
+    const textarea = page.locator('[data-creation-active-panel="true"] textarea').first();
     await expect(textarea).toBeVisible({ timeout: 5000 });
     await textarea.fill('A city guard');
     await page.getByRole('button', { name: /generate npc/i }).click();
@@ -143,10 +140,8 @@ test.describe('Navigation', () => {
   test('recently visited NPC appears in sidebar Recent section', async ({ page }) => {
     // Generate a mock NPC so there is an entity in the sidebar list
     await navigateToView(page, 'NPCs');
-    const switchBtn = page.getByRole('button', { name: /switch to form/i });
-    await expect(switchBtn).toBeVisible({ timeout: 5000 });
-    await switchBtn.click();
-    const textarea = page.locator('textarea').first();
+    await openQuickForm(page);
+    const textarea = page.locator('[data-creation-active-panel="true"] textarea').first();
     await expect(textarea).toBeVisible({ timeout: 5000 });
     await textarea.fill('A gruff merchant');
     await page.getByRole('button', { name: /generate npc/i }).click();
@@ -195,7 +190,7 @@ test.describe('Navigation', () => {
 
     // The command palette renders as a modal-like overlay with a search input
     // The input has placeholder "Search entities and actions..."
-    const paletteInput = page.getByPlaceholder(/search entities/i);
+    const paletteInput = page.getByRole('combobox', { name: 'Search this campaign' });
     await expect(paletteInput).toBeVisible({ timeout: 5000 });
   });
 });

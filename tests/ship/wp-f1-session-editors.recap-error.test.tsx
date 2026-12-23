@@ -2,38 +2,26 @@
 /**
  * wp-f1-session-editors — findings #43 and #68 (same defect, two reports)
  *
- * handleAiGenerateRecap (SessionLogEditor.tsx ~137-146) is:
- *
- *   setIsGenerating(true);
- *   try { const recap = await generateEnhancedText(prompt, undefined, isMockMode); ... }
- *   finally { setIsGenerating(false); }
- *
- * There is no `catch`. It is wired straight into AiTextarea's `onAiGenerate`,
- * so nothing awaits the returned promise: a provider failure (CLI timeout,
- * proxy 5xx, malformed JSON) escapes as an unhandled rejection, the spinner
- * just stops and the GM gets no toast, no inline error, no console message.
- * The sibling handleAnalyzeNotes in the same file does it correctly.
- *
- * #43 additionally notes the call passes `undefined` for campaignContext,
- * violating CLAUDE.md's "Always pass campaignContext" rule — the editor has
- * the campaign right there in props.
+ * The "GM recap" button in the Session Log editor. It sends the request End Session sends for the
+ * GM's recap (`generateSessionRecap`), so a GM gets the same recap from either place.
  *
  * Contract:
- *  1. A rejected generateEnhancedText must be caught — no unhandled rejection.
- *  2. The user must get an error toast (mirroring handleAnalyzeNotes).
- *  3. generateEnhancedText must be called with real campaign context, not undefined.
+ *  1. A failed request, or a reply with no recap, gives an error toast and changes nothing.
+ *  2. The request carries campaign context, the scratchpad, the log entries and the plots.
+ *  3. The button saves at once, so it asks for no player recap and writes no field but the GM's.
+ *  4. Words typed in the recap while the draft is written stay.
  */
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, render, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Campaign, SessionLog } from '../../types/index';
 
-const generateEnhancedText = vi.fn();
+const generateSessionRecap = vi.fn();
 const analyzeSessionNotes = vi.fn();
 
 vi.mock('../../services/aiService', () => ({
-  generateEnhancedText: (...args: unknown[]) => generateEnhancedText(...args),
+  generateSessionRecap: (...args: unknown[]) => generateSessionRecap(...args),
   analyzeSessionNotes: (...args: unknown[]) => analyzeSessionNotes(...args),
 }));
 
@@ -65,14 +53,17 @@ const log: SessionLog = {
   looseEnds: '',
 } as SessionLog;
 
-function renderEditor() {
+/** A reply with only a recap, so nothing else is filled. */
+const recapOnly = (recap: string) => ({ recap, looseEnds: [] as string[], playerFacingRecap: '' });
+
+function renderEditor(shownLog: SessionLog = log, inCampaign: Campaign = campaign) {
   const onUpdate = vi.fn();
   const result = render(
     <ConfirmDialogProvider>
       <ToastProvider>
         <SessionLogEditor
-          log={log}
-          campaign={campaign}
+          log={shownLog}
+          campaign={inCampaign}
           onUpdate={onUpdate}
           onDelete={vi.fn()}
           isMockMode={false}
@@ -102,7 +93,7 @@ const onUnhandled = (e: PromiseRejectionEvent | { reason?: unknown }) => {
 
 beforeEach(() => {
   unhandled = [];
-  generateEnhancedText.mockReset();
+  generateSessionRecap.mockReset();
   process.on('unhandledRejection', onUnhandled);
 });
 
@@ -113,7 +104,7 @@ afterEach(() => {
 
 describe('wp-f1-session-editors #43/#68 — AI recap failure handling', () => {
   it('shows an error toast when recap generation rejects', async () => {
-    generateEnhancedText.mockRejectedValue(new Error('CLI timed out after 120s'));
+    generateSessionRecap.mockRejectedValue(new Error('CLI timed out after 120s'));
     const { container } = renderEditor();
 
     clickGenerateRecap(container);
@@ -124,7 +115,7 @@ describe('wp-f1-session-editors #43/#68 — AI recap failure handling', () => {
   });
 
   it('does not leak an unhandled promise rejection when recap generation fails', async () => {
-    generateEnhancedText.mockRejectedValue(new Error('proxy returned 504'));
+    generateSessionRecap.mockRejectedValue(new Error('proxy returned 504'));
     const { container } = renderEditor();
 
     clickGenerateRecap(container);
@@ -135,15 +126,52 @@ describe('wp-f1-session-editors #43/#68 — AI recap failure handling', () => {
     expect(unhandled).toEqual([]);
   });
 
-  it('passes campaign context to generateEnhancedText (CLAUDE.md: always pass campaignContext)', async () => {
-    generateEnhancedText.mockResolvedValue('A cohesive recap.');
+  it('passes campaign context to the request (CLAUDE.md: always pass campaignContext)', async () => {
+    generateSessionRecap.mockResolvedValue(recapOnly('A cohesive recap.'));
     const { container } = renderEditor();
 
     clickGenerateRecap(container);
 
-    await waitFor(() => expect(generateEnhancedText).toHaveBeenCalled());
-    const [, context] = generateEnhancedText.mock.calls[0];
+    await waitFor(() => expect(generateSessionRecap).toHaveBeenCalled());
+    const [, , context] = generateSessionRecap.mock.calls[0];
     expect(typeof context).toBe('string');
     expect(context as string).toContain(campaign.title);
+  });
+});
+
+describe('the same GM recap as End Session', () => {
+  const at = '2026-05-01T20:00:00.000Z';
+  const played = {
+    ...log,
+    structuredNotes: [{ id: 'n1', timestamp: at, content: 'The mate is a spy.', taggedEntityIds: [], type: 'manual' }],
+  } as unknown as SessionLog;
+  const saga = {
+    ...campaign,
+    plots: [{ id: 'p1', title: 'The Brass Throne', description: 'The mate wants it.', status: 'active' }],
+  } as unknown as Campaign;
+
+  async function draft(reply: unknown) {
+    generateSessionRecap.mockResolvedValue(reply);
+    const { container, onUpdate } = renderEditor({ ...played, recap: 'An older recap.' }, saga);
+    await act(async () => clickGenerateRecap(container));
+    return { sent: generateSessionRecap.mock.calls[0], onUpdate };
+  }
+
+  it('sends the scratchpad, the entries and the plots', async () => {
+    const { sent } = await draft(recapOnly('The kraken sank.'));
+    expect(sent[0]).toContain('The party fought a kraken.');
+    expect(sent[0]).toContain('The mate is a spy.');
+    expect(sent[1]).toContain('The Brass Throne');
+  });
+
+  it('writes the GM recap and no other field, whatever else the reply holds', async () => {
+    const { onUpdate } = await draft({ recap: 'The kraken sank.', looseEnds: ['Who fed it?'], playerFacingRecap: 'You won.' });
+    expect(onUpdate.mock.calls).toEqual([['log-1', { recap: 'The kraken sank.' }]]);
+  });
+
+  it.each([[{}], [{ recap: '  ' }]])('keeps the recap and says so when the reply holds none: %j', async (reply) => {
+    const { onUpdate } = await draft(reply);
+    expect(screen.getByText(/fail/i)).toBeTruthy();
+    expect(onUpdate).not.toHaveBeenCalled();
   });
 });

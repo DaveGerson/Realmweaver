@@ -4,6 +4,8 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 
 interface ConfirmOptions {
   confirmLabel?: string;
+  /** Lines listed under the message (`ConfirmDialog`'s `details`). */
+  details?: string[];
   cancelLabel?: string;
   variant?: 'default' | 'danger';
 }
@@ -80,6 +82,7 @@ export const ConfirmDialogProvider: React.FC<ConfirmDialogProviderProps> = ({ ch
       isOpen: dialogState.isOpen,
       title: dialogState.title,
       message: dialogState.message,
+      details: dialogState.options.details,
       confirmLabel: dialogState.options.confirmLabel,
       cancelLabel: dialogState.options.cancelLabel,
       variant: dialogState.options.variant,
