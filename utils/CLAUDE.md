@@ -26,6 +26,29 @@ as arguments and are safe to call inside `useMemo`.
 | `lazyChecklist.ts` | `deriveLazyChecklistRows(input)` — the Session Prep Wizard's informational "Lazy DM checklist" (one neutral row per Shea step, derived from wizard state; "Relevant monsters" always reads "not tracked here"). Never a nag: no severity, no gate. |
 | `strongStartFormat.ts` | `STRONG_START_OPEN/CLOSE`, `composeStrongStartPrepNotes`, `parseStrongStartPrepNotes` — the zero-schema encoding of a session's strong start inside `prepNotes` (lazy prep path, R1); leaf module shared by `SessionPrepWizard` (write) and `SceneListPanel` (read). |
 
+### Characters, stat blocks and fights
+
+| File or folder | What it is for |
+|------|---------|
+| `build5e/` | The 5.5e character build. `readBuild` is the **only** reader of a stored `mechanicalBuild`; `derive` computes the sheet's numbers; `editSheet` / `editLists` change it; `checks` / `decisions` list what still needs a choice; `import/` reads the D&D Beyond PDF, `ddb/` its JSON; `mergeReimport` updates a sheet after a level-up. |
+| `statBlock5e/readStatBlock.ts` | The **only** reader of an NPC's `statBlock`. Its shared cases are in `tests/fixtures/readerCases/`, and the AI DM app's readers pass the same ones: change a reader only together with those cases. |
+| `nativeSheet/` | Kids on Bikes, Draw Steel and Blades in the Dark: fields and dice. |
+| `mechanicsReaders.ts` | Lenient readers for item mechanics and older stat blocks, run where a value enters the app. |
+| `npcCombatStats.ts`, `combatants.ts` | An NPC's AC / HP / CR (stat block first, then the freeform stats text) and new combat tracker rows. |
+| `plannedFight.ts`, `encounterZones.ts` | Loading a scene's `EncounterPlan` into the tracker, and who is in which zone. |
+| `storyProfile.ts`, `characterCore.ts`, `characterLibrary.ts`, `characterNames.ts`, `portraitUrl.ts` | A character's story page, copying a hero between campaigns, display names, and portraits stored in the campaign. |
+
+### Sessions, links and search
+
+| File | What it is for |
+|------|---------|
+| `modulePreparation.ts` | What an adventure needs from its campaign when it is copied to another, and fresh ids for the copies. |
+| `sessionPlots.ts`, `stageEvents.ts`, `recapNotes.ts`, `episodeModel.ts` | A session's plots, what a Stage entry means, the notes a recap is written from, and session list badges. |
+| `secretLinks.ts`, `leadTies.ts` | Collection-qualified lead links (`rec:<collection>/<id>`), and the leads tied to a record for its own page. |
+| `documentSearch.ts`, `recordLabels.ts`, `worldGraph.ts` | The text the command palette searches, numbering for repeated names, and the relationship graph's edges. |
+| `leaveGuard.ts`, `bannerStack.ts` | Asking before unsaved work is left, and keeping dialogs clear of the status banners. |
+| `npcLife.ts`, `deepEqual.ts`, `newId.ts`, `citedLoreExtractor.ts` | An NPC's recorded life, structural equality, one id maker, and pulling cited lore out of a pasted article. |
+
 ## `ENTITY_TYPE_CONFIG` (entityUtils.ts)
 
 The single source of truth for every entity's **icon name**, **Tailwind color name**, and **plural label**. Never
@@ -40,7 +63,7 @@ sessionLog rose · playerCharacter teal · plot yellow · note slate · scene bl
   keys (camelCase + the two kebab aliases), so a missing entry is a compile error. For an open-ended `string` type
   (linking candidates, `SecretsTracker`'s picker) use `getEntityTypeConfig(key)` / `isEntityTypeKey(key)`, which
   return `undefined` / `false` for unknown keys instead of indexing blind.
-- `secret` uses `icon: 'Lock'` (same as the sidebar's Secrets & Clues entry) and `fuchsia`.
+- `secret` uses `icon: 'Lock'` (same as the sidebar's Leads & Lore entry) and `fuchsia`.
 
 - `color` is a bare Tailwind color name; consumers compose the shade (`text-${color}-400`, `bg-${c}-900/50`).
 - `icon` is a **key into `components/common/Icons.tsx`**, not a lucide export name (`npc → 'NPCs'`,

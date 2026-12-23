@@ -1,6 +1,6 @@
 # CLAUDE.md - AI Assistant Guide for Realmweaver
 
-> **Last Updated:** 2026-12-22
+> **Last Updated:** 2026-12-23
 
 ---
 
@@ -72,7 +72,8 @@ All code lives at the **project root**. Import alias: `@/` maps to root.
 
 ```
 Realmweaver/
-├── App.tsx, index.tsx, index.html, index.css, vite.config.ts, vite-plugin-ai-proxy.ts
+├── App.tsx, index.tsx, index.html, index.css, vite.config.ts, vite-plugin-ai-proxy.ts,
+│   vite-plugin-sheet-reader.ts (D&D Beyond and PDF sheets, no AI; PDFs need `pdftotext`)
 ├── hooks/           # useEntitySelection, useModalState, useConfirmDialog, useToast,
 │                      useEntitySearch, useRovingTabIndex, useDebouncedFieldCommit,
 │                      useAiRequest (abortable AI calls), useIncrementalList (bounded big lists)
@@ -99,8 +100,10 @@ Realmweaver/
 │   ├── editors/     # Detail editors per entity type + CampaignSettingEditor, PrepDocumentView
 │   ├── dialogs/     # DmCoach (+ DmCoachCheckIn), EvocationWizard, WorldSimulationWizard,
 │   │                  ContinuityChecker, SessionPrepWizard (+ prep/ sub-panels),
-│   │                  SessionEndWizard, ExportModal
-│   ├── tools/       # CombatTracker, DiceRoller, SecretsTracker
+│   │                  SessionEndWizard, ExportModal, StartTableDialog, AddSavedModuleDialog,
+│   │                  SavedCharacterSheetDialog
+│   ├── characterLibrary/ # characters across campaigns, copy a hero
+│   ├── tools/       # CombatTracker, EncounterZonesPanel, PlannedFightBar, DiceRoller, SecretsTracker
 │   ├── visualizers/ # RelationshipGraph, PlotTimeline
 │   └── RealmChat/   # RealmChatWidget (indigo accent ONLY here)
 ├── services/
@@ -110,14 +113,16 @@ Realmweaver/
 │   ├── contextBuilder.ts     # Tiered token-budget-aware context assembly
 │   ├── continuityChecker.ts  # Rule-based consistency checks
 │   ├── importExportService.ts
+│   ├── sheetReader.ts        # client of vite-plugin-sheet-reader.ts
 │   ├── linking/              # matchingEngine.ts (TextMatchingEngine), engineRegistry.ts,
-│   │                           autoLinker.ts — swappable entity-name matching
+│   │                           autoLinker.ts, sceneLinks.ts, batchLinks.ts — swappable entity-name matching
 │   └── ai/                   # core.ts, modelConfig.ts, realmWeaver.ts, dmCoach.ts,
 │                               evocationWizard.ts, realmChat.ts, worldSimulation.ts,
-│                               styleMatching.ts, audioTranscription.ts, mockService.ts,
+│                               styleMatching.ts, audioTranscription.ts, notesCopilot.ts,
+│                               statBlocks.ts, mockService.ts,
 │                               providers/ (registry, claude-cli, anthropic-api, retry, types)
 ├── types/           # One file per entity, barrel export via index.ts
-├── utils/           # entityUtils.ts (factories + ENTITY_TYPE_CONFIG), backlinkUtils,
+├── utils/           # build5e/, statBlock5e/, nativeSheet/ (character sheets and stat blocks), entityUtils.ts (factories + ENTITY_TYPE_CONFIG), backlinkUtils,
 │                      dmStyleUtils, entityFieldSave, formReconciliation, demoTemplates,
 │                      diceUtils, keyboardShortcuts, popoverPosition, entityDetailExtractors,
 │                      storyDerivations (Tonight's Table derivations, campaign-wide scene
@@ -263,9 +268,14 @@ Lifecycle methods: `init`, `destroy`, `saveCampaign`, `flushPendingSave`, `resol
 
 **Combat:** `endCombat(campaignId?, sessionId?)` archives a non-empty `activeEncounter` onto the
 session's `encounterLog` and resets it (mid-session fights are never lost); `endSession()` archives a
-still-live fight and never logs an empty one. `Combatant` carries optional `ac`, `cr`, `level`, and
+still-live fight and never logs an empty one. `endSession(review)` writes the wrap-up wizard's recap, loose ends, plot
+changes and appearances in the same update, and returns `false` if that session is no longer live. `Combatant` carries optional `ac`, `cr`, `level`, and
 `conditions[{ name, roundsRemaining? }]` (ticked on round advance); `utils/encounterDifficulty`
 rates a fight from party levels + monster CRs.
+
+**Several groups and reused modules:** `startTable(campaignId, { title })` copies a campaign's preparation for another
+group and leaves behind everything that was played; `copyModules(sourceId, adventureIds)` brings adventures over from
+another campaign with what their scenes rely on. New fields that record *play* must be cleared in `startTable`.
 
 **Live-session methods (the Stage & the scene menu — `docs/design/unstructured-play.md`).** A session
 does not need a scene track. `SessionLog.stage?: SessionStage` (`{ locationId?, place?, npcIds, focus? }`)
@@ -313,8 +323,7 @@ integrity contract each one carries): `NPC.voiceNotes?`, `Secret.revealsSecretId
 `Plot.clock?` / `Plot.ifIgnored?` (read through `utils/plotClock`), `PlayerCharacter.playerFlags?`,
 `Location.aspects?`. The shared-model fields (`aliases?`, `tags?`, `statBlock?`, `lifeStatus?`, `Item.holderId?`,
 `Location.lair?`, `Scene.encounter?`, `PlayerCharacter.storyProfile?` and the rest) are listed in `types/CLAUDE.md`;
-they come from the AI DM app's model so a campaign can move between the two apps without loss, and most have no editor
-here yet. Every one of them is optional on every surface and never lints as a gap; an old save
+they come from the AI DM app's model so a campaign can move between the two apps without loss. Every one of them is optional on every surface and never lints as a gap; an old save
 without them is exactly as valid as a new one.
 
 ### What the party knows

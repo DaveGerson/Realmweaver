@@ -6,13 +6,14 @@ Every React component in the app. Hooks live in `hooks/` (see `hooks/CLAUDE.md`)
 | Directory | Responsibility |
 |-----------|----------------|
 | `common/` | Shared building blocks — dialogs, buttons, entity links, mention input, toasts, skeletons. |
-| `dashboards/` | One per entity type. Creation panel + searchable/keyboard-navigable card grid. |
+| `dashboards/` | One per entity type, in a shared `DashboardFrame`: creation workspace + searchable/keyboard-navigable card grid. |
+| `characterLibrary/` | Every character in every campaign, and copying one into another campaign. |
 | `generators/` | AI creation forms (`*Generator.tsx`) + `EntityChatGenerator` + `PlayerCharacterImporter`. |
 | `editors/` | Detail views. Tabbed, inline AI-assist, per-field store writes. |
 | `layout/` | `Header`, `CampaignSidebar` (+ `sidebar/`), `ContentWrapper`, `ViewRouter`, `StatusBanners`. |
-| `dialogs/` | Multi-step / long-running modals: `DmCoach` (+ `DmCoachCheckIn` — the zero-prompt "Ask the Table" tab body), `EvocationWizard`, `WorldSimulationWizard`, `ContinuityChecker`, `SessionPrepWizard` (+ `prep/`: `SceneMenuSuggestions` "Suggest a few" → check → "Add N" / "Discard", `StrongStartStyles` chip row — "Draft it from last session" / "Drop into action" / "Reincorporate", `LazyChecklist` — collapsed-by-default, never-red mirror of Shea's eight steps on Review & Go Live), `SessionEndWizard`, `ExportModal`. |
+| `dialogs/` | Multi-step / long-running modals: `DmCoach` (+ `DmCoachCheckIn` — the zero-prompt "Ask the Table" tab body), `EvocationWizard`, `WorldSimulationWizard`, `ContinuityChecker`, `SessionPrepWizard` (+ `prep/`: `SceneMenuSuggestions` "Suggest a few" → check → "Add N" / "Discard", `StrongStartStyles` chip row — "Draft it from last session" / "Drop into action" / "Reincorporate", `LazyChecklist` — collapsed-by-default, never-red mirror of Shea's eight steps on Review & Go Live), `SessionEndWizard`, `ExportModal`, `StartTableDialog` (run a campaign for another group), `AddSavedModuleDialog` (bring an adventure over from another campaign), `SavedCharacterSheetDialog`. |
 | `views/` | Top-level screens: `TonightsTable`, `WelcomeScreen`, `CampaignCreator`, `FirstCampaignWizard`, `CrossCampaignDashboard`, `SessionRunner` (+ `session/`: `SceneListPanel`, `ActiveScenePanel`, `StagePanel`, `QuickToolsPanel` — which hosts the Callback Machine's zero-prompt "Complicate This" flow, GM Intrusion, the dormant shelf, Extras and Quick Tables — `QuickNpcGenerator`, `RunningLog`). |
-| `tools/` | `CombatTracker`, `DiceRoller`, `SecretsTracker`. |
+| `tools/` | `CombatTracker` (+ `EncounterZonesPanel`, `PlannedFightBar`), `DiceRoller`, `SecretsTracker` ("Leads & Lore"). |
 | `visualizers/` | `RelationshipGraph`, `PlotTimeline` — heavy dep (D3); `RelationshipGraph` is `React.lazy`-loaded from `ViewRouter`. |
 | `RealmChat/` | `RealmChatWidget` — the only place indigo is allowed. |
 
@@ -123,7 +124,25 @@ autocomplete. Also exports `findMentionedIdsInText`, `resolveMentionCandidates`,
 ### EntityCreationPanel
 
 `entityLabel`, `chatPanel`, `formPanel`, `defaultMode = 'chat'`. Owns only the chat↔form toggle and its heading; the
-panels themselves are passed in (`EntityChatGenerator` and the entity's `*Generator`).
+panels themselves are passed in (`EntityChatGenerator` and the entity's `*Generator`). It opens from the collection's
+Create button (`DashboardCreationWorkspace`), and both panels stay mounted so switching keeps what was typed.
+
+### Dialog and page looks
+
+`DialogFrame` (`DialogPanel`, `DialogHeader`, `DialogBody`, `DialogFooter`) is the inside of every modal; `DialogShell`
+still owns behaviour. `PageHeader` is a page's title row. `Switch` is the one on/off control.
+
+### Character sheets (`editors/characterSheet/`, `editors/nativeSheet/`)
+
+A player character with a readable `mechanicalBuild` opens `CharacterSheet5e`; otherwise the older editor. Every edit goes
+through `useBuildDraft` and `utils/build5e`, never straight to the record. The other rulesets' sheets sit beside it in
+`SystemSheets`. Imports always show a review before anything is saved.
+
+### Prepared fights
+
+`SceneEditor`'s Encounter tab (`EncounterPlanPanel`) writes `Scene.encounter`; `LocationEditor`'s Battlefield tab
+(`BattlefieldPanel`) writes `Location.zones` / `lair`. `PlannedFightBar` offers the live scene's plan in both places the
+tracker shows: the Session Runner's drawer and the Combat Tracker page. It goes away once a plan is in the tracker.
 
 ### StatusBanners (`layout/`)
 

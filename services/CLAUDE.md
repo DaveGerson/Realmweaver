@@ -10,6 +10,9 @@ AI lives in `services/ai/` — see `services/ai/CLAUDE.md`.
 | `importExportService.ts` | `validateImportedCampaign`, `validateExportRoundTrip`, `exportCampaignAsJson`, `exportCampaignAsObsidian`, `importCampaignFromJsonValidated`, `importCampaignFromJson`, `CURRENT_CAMPAIGN_VERSION`. |
 | `contextBuilder.ts` | `buildCampaignContext(options)` — tiered, token-budget-aware `campaignContext` string. |
 | `continuityChecker.ts` | `checkContinuity(campaign)` — pure, 10 rule functions emitting 13 distinct `ruleId`s (`checkMysteryEdges` alone emits four E1/E2 mystery lints; `checkExpiredClocks` emits the `info`-only `clock-expired` nudge for an active plot whose countdown is full), returns `ContinuityIssue[]`. |
+| `sheetReader.ts` | `fetchDdbCharacter(id)` and `readPdfPages(base64)`: the page's side of `vite-plugin-sheet-reader.ts` (`POST /api/sheets/ddb`, `POST /api/sheets/pdf-pages`). No AI. Failures are a `SheetReaderError` with a sentence for the GM. |
+| `linking/sceneLinks.ts` | `resolveSceneLinks`, `reviseAdventureScenes`: which records a scene's text names, for the GM to approve. |
+| `linking/batchLinks.ts` | `resolveBatchLinks`: turns names in a generated batch into ids and refuses parent cycles. |
 | `aiService.ts` | The AI facade. See `services/ai/CLAUDE.md`. |
 | `linking/autoLinker.ts` | `autoLinkScenes`, `linkFactionMentions` — name-in-prose → id linking (a named faction becomes a mention, never a membership), used by `importTemplateData`. Applies a match only when `confidence >= minConfidence` (default 0.9) **and** `!ambiguous`. |
 | `linking/matchingEngine.ts` | `MatchingEngine` + `TextMatchingEngine` (Unicode word-boundary regex, longest-name-first, min 3 chars, optional `aliases`). **The single entity-name matcher** — `LinkedText`, `SceneSmartLinkBar`, `LinkSuggestionsPanel`, `autoLinker`, and `utils/storyDerivations.textNamesCharacter` all route through `getMatchingEngine()`. `confidence` is scored by `scoreMatch` (exact-case name 1.0 > case-insensitive 0.9 > alias 0.85; penalties for short names ≤4 chars, common words, a capitalised one-word name seen lowercase; ×0.6 when ambiguous). Names shared by several entities (case-folded, names + aliases) produce ONE match with `ambiguous: true` and every entity in `candidates` (canonical-name owners first); `entityId` stays the first candidate for backward compatibility — use `expandAmbiguousMatch` to offer each. The compiled index is cached per candidate-array identity (WeakMap, validated against in-place mutation), so pass a memoized array. |
@@ -74,6 +77,13 @@ Tests use `{ persist: false }` (init then just sets `appStatus: 'welcome'`).
   title), `plannedNpcIds` / `plannedLocationIds`, and `relatedPlotIds` / `plannedSceneIds` (`cleanStringList`), so
   readers — the prep sheet the Session Log editor builds on every render among them — use a plain `?? []`.
   `importTemplateData` applies the same `withCleanBeats` check to template session logs before storing them.
+
+### Sessions, tables and modules
+
+- `endSession(review?)` closes the live session and, given a `SessionReview`, writes the recap, loose ends, plot changes, player recap and NPC appearances **in the same update**. It returns `false` and writes nothing when that session is no longer live.
+- `startTable(campaignId, { title, scheduleLabel? })` copies a campaign for another group and returns the new id. The preparation comes along; played sessions, player characters, deaths, discoveries and clock progress do not. The copy carries `Campaign.tableRun`.
+- `copyModules(sourceId, adventureIds)` copies adventures from another campaign into the active one with everything their scenes rely on (`utils/modulePreparation`), under fresh ids, and returns the new adventure ids.
+- On `pagehide` and when the page is hidden, the store blurs the focused text field before its save flush, so text that was still being typed is committed; focus returns when the page is shown.
 
 ### Cascade deletion
 

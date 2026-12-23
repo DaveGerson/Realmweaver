@@ -19,6 +19,8 @@ Component → services/aiService.ts (facade, mock switch)
 | `realmChat.ts` | `chatWithRealmWeaver` (draft-entity flattening), `generateNpcRoleplay`. |
 | `worldSimulation.ts` | `WorldEvent`, `WORLD_SIM_WRITABLE_FIELDS`, `isValidSuggestedUpdate`, `generateWorldEvents`. |
 | `styleMatching.ts` | `analyzeWritingStyle(samples, campaignContext)`. |
+| `notesCopilot.ts` | `summarizeCampaignNotesAndLogs`, `askCampaignNotesAndLogs`: a story digest and answers with citations, over Notes and Session Logs. Cited ids the campaign does not hold are dropped. |
+| `statBlocks.ts` | `generateNpcStatBlock`, `generateNpcTactics`: a 5.5e stat block or tactics brief drafted from the NPC record, read back through `readStatBlock`. |
 | `audioTranscription.ts` | `startAudioTranscription` (AI Scribe) + its config/session types. The one deliberate Gemini holdout — uses `@google/genai` Live API via dynamic import. |
 | `mockService.ts` | Canned counterparts for every facade function, `MOCK_DELAY = 500`. |
 | `providers/types.ts` | `AIProvider` interface + `GenerateWithSchemaOptions` / `GenerateTextOptions` / `GenerateChatOptions` / `MultimodalPart`. |

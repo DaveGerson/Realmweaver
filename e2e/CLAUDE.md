@@ -1,6 +1,6 @@
 # CLAUDE.md — `e2e/`
 
-Playwright end-to-end specs. 14 spec files, ~112 tests, driving the real app in a browser. Unit tests live in
+Playwright end-to-end specs. 15 spec files, ~117 tests per project, driving the real app in a browser. Unit tests live in
 `tests/` (see `tests/CLAUDE.md`) and are excluded from this run; `vite.config.ts`'s vitest block excludes `e2e/**`
 symmetrically.
 
@@ -53,8 +53,9 @@ fixed overlay partly off-screen (this was the root cause of all 8 original mobil
 | `editors.spec.ts` | Editor tab navigation, field editing, dropdowns. |
 | `generators.spec.ts` | Quick-generate vs chat mode, prompt chips, `EntityChatGenerator`. |
 | `dialogs.spec.ts` | ExportModal, EvocationWizard, WorldSimulationWizard, SessionEndWizard, FirstCampaignWizard, ContinuityChecker. |
-| `dm-tools.spec.ts` | DM Coach, Continuity Checker, Secrets & Clues, shortcuts help. |
+| `dm-tools.spec.ts` | DM Coach, Continuity Checker, Leads & Lore, shortcuts help. |
 | `session-runner.spec.ts` | Session prep wizard and the live session runner. |
+| `session-journey.spec.ts` | One whole in-person session: go live, prepared fight, party learns a lead, wrap-up, a second group's table. Seeds a campaign with `seedCampaign`. |
 | `tools.spec.ts` | CombatTracker, DiceRoller, SecretsTracker. |
 | `visualizers.spec.ts` | RelationshipGraph, PlotTimeline. |
 | `realm-chat.spec.ts` | The floating RealmChat widget. |
