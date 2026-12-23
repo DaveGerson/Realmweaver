@@ -33,7 +33,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import type { Campaign, SessionLog, Scene, Adventure } from '../types/index';
 import { ToastProvider } from '../hooks/useToast';
 import { ConfirmDialogProvider } from '../hooks/useConfirmDialog';
@@ -188,7 +188,7 @@ function renderPanel(over: { campaign?: Campaign; activeScene?: Scene | null; is
           onCyclePlotStatus={() => {}}
         />
       </ConfirmDialogProvider>
-    </ToastProvider>
+    </ToastProvider>,
   );
 }
 
@@ -330,6 +330,83 @@ describe('the result card offers Use It and Another', () => {
     await screen.findByText('A second, entirely different twist.');
     expect(h.generateGmIntrusion).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(INTRUSION)).toBeNull();
+  });
+});
+
+// --- 4b. Cancel ----------------------------------------------------------------
+
+describe('Cancel gives up on a slow intrusion', () => {
+  const cancelButton = () =>
+    within(screen.getByRole('status', { name: 'GM Intrusion' })).getByRole('button', { name: 'Cancel' });
+
+  it('stops the call, drops a late answer and leaves the tool ready', async () => {
+    const slow = deferred<string>();
+    h.generateGmIntrusion.mockReturnValueOnce(slow.promise);
+    renderPanel();
+    fireEvent.click(intrusionButton());
+    const signal = h.generateGmIntrusion.mock.calls[0][4] as AbortSignal;
+    expect(signal.aborted).toBe(false);
+
+    fireEvent.click(cancelButton());
+    expect(signal.aborted).toBe(true);
+    expect(screen.queryByRole('button', { name: /^cancel/i })).toBeNull();
+    expect((intrusionButton() as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(intrusionButton());
+
+    // The next press runs at once, and the cancelled answer never lands over it.
+    const next = deferred<string>();
+    h.generateGmIntrusion.mockReturnValueOnce(next.promise);
+    fireEvent.click(intrusionButton());
+    expect(h.generateGmIntrusion).toHaveBeenCalledTimes(2);
+    await act(async () => slow.resolve('A twist nobody waited for.'));
+    expect(screen.queryByText('A twist nobody waited for.')).toBeNull();
+    fireEvent.click(intrusionButton());
+    expect(h.generateGmIntrusion).toHaveBeenCalledTimes(2);
+    await act(async () => next.resolve(INTRUSION));
+    expect(screen.getByText(INTRUSION)).toBeTruthy();
+    expect(h.addAutoEvent).not.toHaveBeenCalled();
+  });
+
+  it('brings back the intrusion Another was replacing, still marked as logged', async () => {
+    renderPanel();
+    fireEvent.click(intrusionButton());
+    await screen.findByText(INTRUSION);
+    fireEvent.click(useItButton());
+    await screen.findByText(/logged/i);
+
+    const slow = deferred<string>();
+    h.generateGmIntrusion.mockReturnValueOnce(slow.promise);
+    fireEvent.click(anotherButton());
+    expect(screen.queryByText(INTRUSION)).toBeNull();
+    fireEvent.click(cancelButton());
+
+    expect(screen.getByText(INTRUSION)).toBeTruthy();
+    expect(screen.getByText(/logged/i)).toBeTruthy();
+    await act(async () => slow.reject(new Error('aborted')));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(h.addAutoEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes two presses in one tick as one request', async () => {
+    renderPanel();
+    const button = intrusionButton();
+    await act(async () => {
+      button.click();
+      button.click();
+    });
+    expect(h.generateGmIntrusion).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not bring an old error back', async () => {
+    h.generateGmIntrusion.mockRejectedValueOnce(new Error('504 gateway timeout'));
+    renderPanel();
+    fireEvent.click(intrusionButton());
+    await screen.findByRole('alert');
+
+    h.generateGmIntrusion.mockReturnValueOnce(deferred<string>().promise);
+    fireEvent.click(intrusionButton());
+    fireEvent.click(cancelButton());
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

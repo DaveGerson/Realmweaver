@@ -1,11 +1,13 @@
 import { useEffect } from 'react';
 import type React from 'react';
 import type { Campaign, SessionLog, SessionLogEntry } from '../../types/index';
-import { analyzeSessionNotes, generateEnhancedText } from '../../services/aiService';
+import { analyzeSessionNotes, generateSessionRecap } from '../../services/aiService';
 import { campaignService } from '../../services/campaignService';
 import { useAiRequest } from '../../hooks/useAiRequest';
 import { useToast } from '../../hooks/useToast';
 import { newId } from '../../utils/newId';
+import { formatRecapNotes } from '../../utils/recapNotes';
+import { sessionPlotIds } from '../../utils/sessionPlots';
 
 interface SessionLogDraftsOptions {
   campaign: Campaign;
@@ -47,6 +49,18 @@ function withRecapDraft(before: string, current: string | undefined, draft: stri
   return `${current.trimEnd()}\n\n${draft}`;
 }
 
+/** What End Session sends for the recap, read from this log, with the Scratchpad always in the notes. */
+function recapRequest(campaign: Campaign, form: SessionLog) {
+  const plotIds = sessionPlotIds(form, campaign.plots);
+  return {
+    notes: [form.runningNotes, formatRecapNotes(form.structuredNotes || [])].filter((part) => part?.trim()).join('\n\n') || 'No notes recorded.',
+    plots: campaign.plots
+      .filter((plot) => plotIds.includes(plot.id))
+      .map((plot) => `- ${plot.title}: ${plot.description || 'No description'}`)
+      .join('\n'),
+  };
+}
+
 /**
  * The session log's AI drafts: a GM recap written from the notes, and the Scratchpad turned into log entries. Both are
  * cancelled when another log is shown, so a late draft never lands in the next log.
@@ -81,10 +95,14 @@ export function useSessionLogDrafts(options: SessionLogDraftsOptions) {
   async function draftRecap() {
     const docId = campaign.id;
     const logId = log.id;
-    const { runningNotes, structuredNotes, recap: recapBefore } = formDataRef.current;
-    const notes = `${runningNotes}\n\n${(structuredNotes || []).map((note) => note.content).join('\n')}`;
-    const prompt = `Based on the following rough notes taken during the session, write a cohesive narrative recap of the events:\n\n${notes}`;
-    const outcome = await recap.run((signal) => generateEnhancedText(prompt, campaignContext, isMockMode, signal));
+    const recapBefore = formDataRef.current.recap;
+    const { notes, plots } = recapRequest(campaign, formDataRef.current);
+    // This button saves at once, so it keeps only the GM's recap: the player recap needs the GM's check first.
+    const outcome = await recap.run(async (signal) => {
+      const reply = await generateSessionRecap(notes, plots, campaignContext, isMockMode, signal);
+      if (!reply.recap?.trim()) throw new Error('The reply held no recap.');
+      return reply.recap;
+    });
     if (outcome.status === 'success') keep(docId, logId, (current) => ({ recap: withRecapDraft(recapBefore, current?.recap, outcome.data) }));
     if (outcome.status === 'error') {
       console.error('Recap generation failed', outcome.error);

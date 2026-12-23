@@ -436,6 +436,8 @@ Beneath the voice, the card shows the NPC's most recent **logged lines** — pre
 
 **GM Intrusion**, next to it, is the other live-complication button — and it needs nothing established first. Where Complicate This spends something your world already has lying around, GM Intrusion introduces a brand-new twist on the spot, straight from the Cypher System's own GM Intrusion technique. It works in your very first session, before anything is dormant to spend. Press it, read the card, and either **Use It** — which logs it to the running log — or hit **Another** for a different twist.
 
+Every one of these tools shows **Cancel** while it is thinking, so a slow answer never holds up the table. Cancelling brings back whatever the tool showed before. RealmChat has it too, and puts your words back in the box to change.
+
 Under Complicate This's card, **Browse dormant material** opens every piece of dormant material your campaign is carrying — offstage cast, unrevealed secrets, stalled threads, unused scenes — grouped and laid out for you to read. If you already know exactly which thread you want to pull back into tonight, click **Spend this** next to it instead of pressing Complicate This over and over hoping the random draw lands on it. Spending a piece writes the same kind of complication card, with its own **Use It** to log it.
 
 ### Extras and Quick Tables

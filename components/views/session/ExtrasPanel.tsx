@@ -8,6 +8,9 @@ import { campaignService } from '@/services/campaignService';
 import { generateExtras, type ExtraNpc } from '@/services/aiService';
 import { buildCampaignContext } from '@/services/contextBuilder';
 import { createDefaultNpc } from '@/utils/entityUtils';
+import { useAiRequest } from '@/hooks/useAiRequest';
+import { CancelRequestButton } from '@/components/dialogs/CancelRequestButton';
+import { requestErrorText } from '@/components/dialogs/requestErrorText';
 
 /**
  * §4.8 — Extras & spear-carriers (Sly Flourish step 6, scoped to the truly
@@ -32,43 +35,73 @@ export interface ExtrasPanelProps {
     onNpcCreated?: (npcId: string) => void;
 }
 
+interface GenerateRowProps {
+  generating: boolean;
+  /** Whether a crowd is already on screen. */
+  again: boolean;
+  onGenerate: () => void;
+  onCancel: () => void;
+}
+
+/** The generate button, with Cancel beside it while it runs. */
+function GenerateRow({ generating, again, onGenerate, onCancel }: GenerateRowProps) {
+  const generateRef = useRef<HTMLButtonElement>(null);
+  return (
+    <div className="flex items-center gap-1.5">
+      <Button
+        ref={generateRef}
+        variant="secondary"
+        size="sm"
+        onClick={onGenerate}
+        disabled={generating}
+        className="flex-1 h-10 md:h-9"
+      >
+        {generating ? (
+          <Icons.Loader className="w-4 h-4 animate-spin mr-1.5" aria-hidden="true" />
+        ) : (
+          <Icons.Sparkles className="w-4 h-4 mr-1.5 text-amber-300" aria-hidden="true" />
+        )}
+        {again ? 'Generate more' : 'Generate extras'}
+      </Button>
+      {generating && (
+        <CancelRequestButton onCancel={onCancel} focusAfter={generateRef} className="h-10 md:h-9 flex-shrink-0" />
+      )}
+    </div>
+  );
+}
+
 export const ExtrasPanel: React.FC<ExtrasPanelProps> = ({ campaign, activeScene, adventure, isMockMode, onNpcCreated }) => {
     const [expanded, setExpanded] = useState(false);
-    const [generating, setGenerating] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+  const [emptyError, setEmptyError] = useState<string | null>(null);
+  const { run, cancel, isLoading: generating, error: requestError } =
+    useAiRequest<ExtraNpc[]>();
+  const error = emptyError ?? requestErrorText(requestError, 'Generation failed.');
     const [extras, setExtras] = useState<ExtraNpc[] | null>(null);
     const [promoted, setPromoted] = useState<Set<number>>(new Set());
     const [copied, setCopied] = useState(false);
-    const inFlightRef = useRef(false);
 
-    const handleGenerate = () => {
-        if (inFlightRef.current) return;
-        inFlightRef.current = true;
-        setGenerating(true);
-        setError(null);
-        setCopied(false);
+  const handleGenerate = async () => {
+    if (generating) return;
+    setEmptyError(null);
+    setCopied(false);
 
-        const campaignContext = buildCampaignContext({ variant: 'generation', campaign });
-
-        generateExtras(EXTRAS_COUNT, campaignContext, false, isMockMode)
-            .then((result) => {
-                if (result.length === 0) {
-                    setExtras(null);
-                    setError('Nothing came back — try again.');
-                } else {
-                    setExtras(result);
-                    setPromoted(new Set());
-                }
-            })
-            .catch((err) => {
-                setExtras(null);
-                setError(err instanceof Error ? err.message : 'Generation failed.');
-            })
-            .finally(() => {
-                inFlightRef.current = false;
-                setGenerating(false);
-            });
-    };
+    const campaignContext = buildCampaignContext({ variant: 'generation', campaign });
+    const outcome = await run((signal) =>
+      generateExtras(EXTRAS_COUNT, campaignContext, false, isMockMode, signal),
+    );
+    if (outcome.status === 'cancelled') return;
+    if (outcome.status === 'error') {
+      setExtras(null);
+      return;
+    }
+    if (outcome.data.length === 0) {
+      setExtras(null);
+      setEmptyError('Nothing came back — try again.');
+    } else {
+      setExtras(outcome.data);
+      setPromoted(new Set());
+    }
+  };
 
     const handleCopyAll = () => {
         if (!extras || !navigator.clipboard?.writeText) return;
@@ -120,20 +153,7 @@ export const ExtrasPanel: React.FC<ExtrasPanelProps> = ({ campaign, activeScene,
 
             {expanded && (
                 <div className="space-y-2">
-                    <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={handleGenerate}
-                        disabled={generating}
-                        className="w-full h-10 md:h-9"
-                    >
-                        {generating ? (
-                            <Icons.Loader className="w-4 h-4 animate-spin mr-1.5" aria-hidden="true" />
-                        ) : (
-                            <Icons.Sparkles className="w-4 h-4 mr-1.5 text-amber-300" aria-hidden="true" />
-                        )}
-                        {extras ? 'Generate more' : 'Generate extras'}
-                    </Button>
+          <GenerateRow generating={generating} again={extras !== null} onGenerate={handleGenerate} onCancel={cancel} />
 
                     {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
 

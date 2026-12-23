@@ -51,7 +51,7 @@ export const sessionAnalysisSchema = {
 export const sessionRecapSchema = {
   type: 'object',
   properties: {
-    recap: { type: 'string', description: "A narrative recap of the session suitable for reading at the start of the next session (3-5 paragraphs). Written in past tense, third person. Engaging and dramatic." },
+    recap: { type: 'string', description: 'The session recap, written as the instructions ask.' },
     looseEnds: {
       type: 'array',
       items: { type: 'string' },
@@ -70,6 +70,10 @@ export interface SessionRecapResult {
 
 // --- Freeform Text Config ---
 
+/** Shared by the Narrator tool, the cold open and both strong starts: players hear these word for word. */
+export const READ_ALOUD_RULE =
+  'The players hear this word for word. Describe what their characters can notice and what everyone else does. What the player characters feel, think, say, choose and do belongs to their players: include it only where the request or the record of play gives it.';
+
 interface FreeformTextConfig {
   id: string;
   persona: string;
@@ -83,7 +87,7 @@ const narrationConfig: FreeformTextConfig = {
   id: 'narration',
   persona: 'a master Dungeon Master, in the style of Brennan Lee Mulligan or Matt Mercer',
   taskDescription: 'Your task is to generate evocative, sensory-rich narrative descriptions for a tabletop RPG. Do not break character.',
-  outputConstraints: 'Based on the context and the following request, provide a short, compelling narrative description (2-4 sentences) that the DM can read aloud to the players.',
+  outputConstraints: 'Based on the context and the following request, provide a short, compelling narrative description (2-4 sentences) that the DM can read aloud to the players. ' + READ_ALOUD_RULE,
   userPromptTemplate: 'Request: "{{prompt}}"',
   defaultTier: 'standard',
 };
@@ -154,13 +158,13 @@ export const generateSessionRecap = async (
     const instructions = `You are an expert Game Master's assistant. Your task is to generate a structured session recap from the DM's running notes.
 
 You will produce three things:
-1. **recap**: A narrative recap of the session (3-5 paragraphs). Written in past tense, third person. Engaging and dramatic, suitable for reading aloud at the start of the next session. Cover all major events, decisions, and encounters.
+1. **recap**: A recap of the session (3-5 paragraphs, fewer when the notes are few). Written in past tense, third person, in plain words the DM can read aloud at the start of the next session. Say what the party did, in the order it happened, what changed because of it, and any goal the notes say they still have. Cover all major events, decisions, and encounters in the notes. Take every event from the notes, and use the campaign context only to get names and relationships right. Do not add events, dialogue, feelings, or motives the notes do not record.
 2. **looseEnds**: A list of unresolved plot threads, unanswered questions, cliffhangers, or dangling hooks that the DM should follow up on in future sessions. Be specific.
-3. **playerFacingRecap**: A shorter, engaging version of the recap to share with the players.
+3. **playerFacingRecap**: A shorter version of the recap to share with the players, under the same rules.
 
 The players hear the recap and read the playerFacingRecap, so leave anything the party has not yet discovered out of both, including whatever the campaign context lists as unrevealed. The looseEnds are the DM's private notes and may name it.
 
-Active plot threads for context:
+Active plot threads, for looseEnds only. They are the GM's plans: nothing from them goes in either recap unless the notes show the party learned it.
 ${plotSummaries}`;
 
     const prompt = `Here are the session notes to recap:\n\n${sessionNotes}`;
@@ -395,7 +399,7 @@ export const generateColdOpen = async (request: ColdOpenRequest, signal?: AbortS
   const styleText = (campaign.styleProfile ?? '').trim();
 
   const sections = [
-    'You are a master Dungeon Master\'s assistant. Draft a "Previously on…" cold open: read-aloud performance material of roughly 150 words that the DM can read aloud verbatim to open tonight\'s session, the way a returning show recaps itself. Write continuous prose — no bullet points, no headings, no meta-commentary about the task.',
+    'You are a master Dungeon Master\'s assistant. Draft a "Previously on…" cold open: read-aloud performance material of roughly 150 words that the DM can read aloud verbatim to open tonight\'s session, the way a returning show recaps itself. Write continuous prose — no bullet points, no headings, no meta-commentary about the task. ' + READ_ALOUD_RULE,
     recapText ? `Last session's recap:\n${recapText}` : '',
     looseEndsText
       ? `Loose ends still hanging from last session (the DM's private notes, which may name things the party has not yet discovered; use them for tension, but keep anything undiscovered out of the text):\n${looseEndsText}`
@@ -543,7 +547,7 @@ function styleGuideSection(campaign: Campaign): string {
 
 function buildActionStrongStartPrompt(campaign: Campaign): string {
   const sections = [
-    'You are a master Dungeon Master\'s assistant. Draft an in-medias-res strong start: read-aloud performance material of roughly 50-80 words that the DM can read aloud verbatim to open tonight\'s session by dropping the party straight into a moment of tension or motion — no recap, no setup, just action already underway. Write continuous prose — no bullet points, no headings, no meta-commentary about the task.',
+    'You are a master Dungeon Master\'s assistant. Draft an in-medias-res strong start: read-aloud performance material of roughly 50-80 words that the DM can read aloud verbatim to open tonight\'s session by dropping the party straight into a moment of tension or motion — no recap, no setup, just action already underway. Write continuous prose — no bullet points, no headings, no meta-commentary about the task. ' + READ_ALOUD_RULE + ' You may open with the party already in danger or on the move, but stop before they respond.',
     styleGuideSection(campaign),
   ].filter(Boolean);
   return sections.join('\n\n');
@@ -551,7 +555,7 @@ function buildActionStrongStartPrompt(campaign: Campaign): string {
 
 function buildReincorporateStrongStartPrompt(campaign: Campaign, dormantPiece: DormantPiece): string {
   const sections = [
-    `You are a master Dungeon Master's assistant. Draft a strong start built around this piece of the campaign's own history: ${dormantPiece.label} — ${dormantPiece.reason}. Write read-aloud performance material of roughly 50-80 words that the DM can read aloud verbatim, bringing it back into the light as the hook for tonight. Write continuous prose — no bullet points, no headings, no meta-commentary about the task.`,
+    `You are a master Dungeon Master's assistant. Draft a strong start built around this piece of the campaign's own history: ${dormantPiece.label} — ${dormantPiece.reason}. Write read-aloud performance material of roughly 50-80 words that the DM can read aloud verbatim, bringing it back into the light as the hook for tonight. Write continuous prose — no bullet points, no headings, no meta-commentary about the task. ${READ_ALOUD_RULE}`,
     styleGuideSection(campaign),
   ].filter(Boolean);
   return sections.join('\n\n');

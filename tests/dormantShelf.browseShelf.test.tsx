@@ -28,7 +28,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import type { Campaign, Scene } from '../types/index';
 
 const h = vi.hoisted(() => ({
@@ -162,7 +162,7 @@ function renderShelf(over: { campaign?: Campaign; activeScene?: Scene | null; is
       activeScene={over.activeScene === undefined ? LIVE_SCENE : over.activeScene}
       activeSceneNpcs={[{ id: 'npc-here', name: 'Doryn' }]}
       isMockMode={over.isMockMode ?? true}
-    />
+    />,
   );
 }
 
@@ -300,6 +300,113 @@ describe('one press is one request', () => {
 
     gate.resolve(COMPLICATION);
     await screen.findByText(COMPLICATION);
+  });
+});
+
+// --- 4b. Cancel ---------------------------------------------------------------
+
+describe('Cancel gives up on a slow piece', () => {
+  const cancelButton = () =>
+    within(screen.getByRole('status', { name: 'Dormant material' })).getByRole('button', { name: 'Cancel' });
+
+  it('stops the call, drops a late answer and lets the GM spend another piece', async () => {
+    const slow = deferred<string>();
+    h.generateCallbackComplication.mockReturnValueOnce(slow.promise);
+    renderShelf();
+    fireEvent.click(toggle());
+    fireEvent.click(spendButtons()[0]);
+    const signal = h.generateCallbackComplication.mock.calls[0][2] as AbortSignal;
+    expect(signal.aborted).toBe(false);
+
+    fireEvent.click(cancelButton());
+    expect(signal.aborted).toBe(true);
+    expect(screen.queryByRole('button', { name: /^cancel/i })).toBeNull();
+    for (const button of spendButtons()) expect((button as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(toggle());
+
+    // The next press runs at once, and the cancelled answer never lands over it.
+    const next = deferred<string>();
+    h.generateCallbackComplication.mockReturnValueOnce(next.promise);
+    fireEvent.click(spendButtons()[1]);
+    expect(h.generateCallbackComplication).toHaveBeenCalledTimes(2);
+    await act(async () => slow.resolve('A complication nobody waited for.'));
+    expect(screen.queryByText('A complication nobody waited for.')).toBeNull();
+    fireEvent.click(spendButtons()[0]);
+    expect(h.generateCallbackComplication).toHaveBeenCalledTimes(2);
+    await act(async () => next.resolve(COMPLICATION));
+    expect(screen.getByText(COMPLICATION)).toBeTruthy();
+    expect(h.addAutoEvent).not.toHaveBeenCalled();
+  });
+
+  it('brings back the complication the new piece was replacing, still marked as logged', async () => {
+    renderShelf();
+    fireEvent.click(toggle());
+    fireEvent.click(spendButtons()[0]);
+    await screen.findByText(COMPLICATION);
+    fireEvent.click(screen.getByRole('button', { name: /use it/i }));
+    await screen.findByText(/logged/i);
+
+    const slow = deferred<string>();
+    h.generateCallbackComplication.mockReturnValueOnce(slow.promise);
+    fireEvent.click(spendButtons()[1]);
+    expect(screen.queryByText(COMPLICATION)).toBeNull();
+    fireEvent.click(cancelButton());
+
+    expect(screen.getByText(COMPLICATION)).toBeTruthy();
+    expect(screen.getByText(/logged/i)).toBeTruthy();
+    await act(async () => slow.reject(new Error('aborted')));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(h.addAutoEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes two presses in one tick as one request', async () => {
+    renderShelf();
+    fireEvent.click(toggle());
+    const [first, second] = spendButtons();
+    await act(async () => {
+      first.click();
+      second.click();
+    });
+    expect(h.generateCallbackComplication).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not bring an old error back', async () => {
+    h.generateCallbackComplication.mockRejectedValueOnce(new Error('504 gateway timeout'));
+    renderShelf();
+    fireEvent.click(toggle());
+    fireEvent.click(spendButtons()[0]);
+    await screen.findByRole('alert');
+
+    h.generateCallbackComplication.mockReturnValueOnce(deferred<string>().promise);
+    fireEvent.click(spendButtons()[0]);
+    fireEvent.click(cancelButton());
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('stays in reach when the GM closes the shelf while waiting', () => {
+    h.generateCallbackComplication.mockReturnValueOnce(deferred<string>().promise);
+    renderShelf();
+    fireEvent.click(toggle());
+    fireEvent.click(spendButtons()[0]);
+    fireEvent.click(toggle());
+
+    fireEvent.click(cancelButton());
+    const signal = h.generateCallbackComplication.mock.calls[0][2] as AbortSignal;
+    expect(signal.aborted).toBe(true);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('stays in reach when the piece leaves the shelf while the GM waits', () => {
+    h.generateCallbackComplication.mockReturnValueOnce(deferred<string>().promise);
+    const props = { activeScene: LIVE_SCENE, activeSceneNpcs: [], isMockMode: true };
+    const { rerender } = render(<DormantShelf campaign={makeCampaign()} {...props} />);
+    fireEvent.click(toggle());
+    fireEvent.click(screen.getByRole('button', { name: 'Spend this: Serah Vane' }));
+
+    rerender(<DormantShelf campaign={makeCampaign()} presentNpcIds={['npc-serah']} {...props} />);
+    expect(screen.queryByRole('button', { name: 'Spend this: Serah Vane' })).toBeNull();
+    fireEvent.click(cancelButton());
+    for (const button of spendButtons()) expect((button as HTMLButtonElement).disabled).toBe(false);
   });
 });
 

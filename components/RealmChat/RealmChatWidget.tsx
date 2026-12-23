@@ -3,6 +3,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Icons } from '../common/Icons';
 import { Button } from '../common/Button';
+import { CancelRequestButton } from '../dialogs/CancelRequestButton';
 import { inputBaseClasses } from '../common/Textarea';
 import type { Campaign, ChatMessage, DraftEntity, ModelTier, RealmChatResponse, NPC, Location, Faction, Item, Adventure, Article } from '../../types/index';
 import { chatWithRealmWeaver } from '../../services/aiService';
@@ -32,6 +33,18 @@ interface RealmChatWidgetProps {
   onUpdateCampaign?: (type: string, id: string, data: any) => void;
   isMockMode: boolean;
   onNavigate?: (entityType: QuickCardEntityType, entityId: string) => void;
+}
+
+interface CancelAnswerProps {
+  answering: boolean;
+  onCancel: () => void;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+}
+
+/** Cancel beside the message box, while an answer is on its way. */
+function CancelAnswer({ answering, onCancel, inputRef }: CancelAnswerProps) {
+  if (!answering) return null;
+  return <CancelRequestButton onCancel={onCancel} focusAfter={inputRef} className="flex-shrink-0" />;
 }
 
 export const RealmChatWidget: React.FC<RealmChatWidgetProps> = ({ campaign, onAddToCampaign, onUpdateCampaign, isMockMode, onNavigate }) => {
@@ -121,6 +134,19 @@ export const RealmChatWidget: React.FC<RealmChatWidgetProps> = ({ campaign, onAd
       setApprovedLog([]);
       setSelectedDraftId(null);
     setDraftNotes({});
+  };
+
+  /**
+   * Stops the answer and gives the GM their words back to change. One request runs at a time, so the last line they
+   * sent is the unanswered one. The rest of the talk and the drafts stay.
+   */
+  const handleCancel = () => {
+    request?.abort();
+    setRequest(null);
+    const unanswered = history.filter(msg => msg.role === 'user').at(-1);
+    if (!unanswered) return;
+    setHistory(prev => prev.filter(msg => msg.id !== unanswered.id));
+    setInput(unanswered.text);
   };
 
   /** Adds the reply to the talk, and its drafts beside the GM's own edits. */
@@ -525,6 +551,7 @@ export const RealmChatWidget: React.FC<RealmChatWidgetProps> = ({ campaign, onAd
                                     className="flex-1 bg-slate-950/70 border border-white/10 rounded-xl px-3 py-2 text-sm shadow-[inset_0_1px_2px_rgb(0_0_0/0.4)] focus:border-indigo-400/60 focus:ring-4 focus:ring-indigo-400/10 outline-none text-slate-200 placeholder:text-slate-500"
                                     disabled={isLoading}
                                 />
+                  <CancelAnswer answering={isLoading} onCancel={handleCancel} inputRef={inputRef} />
                                 <Button onClick={() => handleSend()} disabled={isLoading || !input.trim()} size="sm" aria-label="Send" className="rounded-xl bg-indigo-600 text-white hover:bg-indigo-500 disabled:bg-white/[0.07]">
                                     <Icons.Send className="w-4 h-4" />
                                 </Button>

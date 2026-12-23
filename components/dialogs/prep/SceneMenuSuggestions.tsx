@@ -5,6 +5,9 @@ import { Icons } from '@/components/common/Icons';
 import { Button } from '@/components/common/Button';
 import { generateSceneMenu, type SceneMenuDraft } from '@/services/aiService';
 import { buildCampaignContext } from '@/services/contextBuilder';
+import { useAiRequest, type AiRequestOutcome } from '@/hooks/useAiRequest';
+import { CancelRequestButton } from '../CancelRequestButton';
+import { requestErrorText } from '../requestErrorText';
 
 export interface SceneMenuSuggestionsProps {
   campaign: Campaign;
@@ -17,6 +20,15 @@ export interface SceneMenuSuggestionsProps {
   onAdd: (items: Array<{ title: string; notes?: string }>) => void;
 }
 
+type FinishedOutcome = Exclude<AiRequestOutcome<SceneMenuDraft[]>, { status: 'cancelled' }>;
+
+/** The beats a finished request brought, or why there are none. */
+function finishedMenu(outcome: FinishedOutcome): { drafts: SceneMenuDraft[] | null; error: string | null } {
+  if (outcome.status === 'error') return { drafts: null, error: requestErrorText(outcome.error, 'Generation failed.') };
+  if (outcome.data.length === 0) return { drafts: null, error: 'Nothing came back — try again, or add beats by hand.' };
+  return { drafts: outcome.data, error: null };
+}
+
 /**
  * §4.1 Scene Menu Generator (docs/design/lazy-dm-lens.md §4 R1 / the "scene
  * menu"). Mirrors `SecretsTracker.tsx`'s `GenerateTenPanel` (R2) generate ->
@@ -26,7 +38,8 @@ export interface SceneMenuSuggestionsProps {
  * Beats list, "Discard" drops the whole batch with no trace.
  */
 export const SceneMenuSuggestions: React.FC<SceneMenuSuggestionsProps> = ({ campaign, isMockMode, onAdd }) => {
-  const [generating, setGenerating] = useState(false);
+  const { run, cancel, isLoading: generating } = useAiRequest<SceneMenuDraft[]>();
+  const suggestButtonRef = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<SceneMenuDraft[] | null>(null);
   const [checked, setChecked] = useState<Set<number>>(new Set());
@@ -37,29 +50,24 @@ export const SceneMenuSuggestions: React.FC<SceneMenuSuggestionsProps> = ({ camp
   // response would silently replace a list the DM is already ticking through.
   const inFlightRef = useRef(false);
 
+  const handleCancel = useCallback(() => {
+    cancel();
+    inFlightRef.current = false;
+  }, [cancel]);
+
   const handleGenerate = useCallback(async () => {
     if (inFlightRef.current) return;
+    const campaignContext = buildCampaignContext({ variant: 'generation', campaign });
     inFlightRef.current = true;
-    setGenerating(true);
     setError(null);
-    try {
-      const campaignContext = buildCampaignContext({ variant: 'generation', campaign });
-      const result = await generateSceneMenu(campaignContext, isMockMode);
-      if (result.length === 0) {
-        setDrafts(null);
-        setError('Nothing came back — try again, or add beats by hand.');
-      } else {
-        setDrafts(result);
-        setChecked(new Set(result.map((_, i) => i)));
-      }
-    } catch (err) {
-      setDrafts(null);
-      setError(err instanceof Error ? err.message : 'Generation failed.');
-    } finally {
-      inFlightRef.current = false;
-      setGenerating(false);
-    }
-  }, [campaign, isMockMode]);
+    const outcome = await run((signal) => generateSceneMenu(campaignContext, isMockMode, signal));
+    if (outcome.status === 'cancelled') return;
+    inFlightRef.current = false;
+    const menu = finishedMenu(outcome);
+    setDrafts(menu.drafts);
+    setError(menu.error);
+    if (menu.drafts) setChecked(new Set(menu.drafts.map((_, i) => i)));
+  }, [campaign, isMockMode, run]);
 
   const toggleChecked = useCallback((index: number) => {
     setChecked(prev => {
@@ -89,15 +97,26 @@ export const SceneMenuSuggestions: React.FC<SceneMenuSuggestionsProps> = ({ camp
 
   return (
     <div>
-      <Button
-        variant="secondary"
-        size="sm"
-        onClick={handleGenerate}
-        disabled={generating}
-      >
-        <Icons.Sparkles className={`mr-1.5 h-4 w-4 ${generating ? 'animate-ember text-amber-300' : ''}`} aria-hidden="true" />
-        Suggest a few
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          ref={suggestButtonRef}
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={handleGenerate}
+          disabled={generating}
+        >
+          <Icons.Sparkles className={`mr-1.5 h-4 w-4 ${generating ? 'animate-ember text-amber-300' : ''}`} aria-hidden="true" />
+          Suggest a few
+        </Button>
+        {generating && (
+          <CancelRequestButton
+            onCancel={handleCancel}
+            focusAfter={suggestButtonRef}
+            className="flex-shrink-0"
+          />
+        )}
+      </div>
 
       {error && (
         <p className="mt-2 text-xs text-red-300">{error}</p>

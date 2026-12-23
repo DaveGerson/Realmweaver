@@ -66,7 +66,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import type { Campaign, SessionLog, Scene, Adventure } from '../types/index';
 import { ToastProvider } from '../hooks/useToast';
 import { ConfirmDialogProvider } from '../hooks/useConfirmDialog';
@@ -324,7 +324,7 @@ describe('one button, nothing to type', () => {
             onCyclePlotStatus={() => {}}
           />
         </ConfirmDialogProvider>
-      </ToastProvider>
+      </ToastProvider>,
     );
     expect(complicateButton()).toBeTruthy();
   });
@@ -635,6 +635,86 @@ describe('Another resamples and regenerates', () => {
     fireEvent.click(useItButton());
     await waitFor(() => expect(h.addAutoEvent).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole('button', { name: LEARNED })).toBeTruthy();
+  });
+});
+
+// --- 7b. Cancel ----------------------------------------------------------
+
+describe('Cancel gives up on a slow complication', () => {
+  const cancelButton = () =>
+    within(screen.getByRole('status', { name: 'Complicate This' })).getByRole('button', { name: 'Cancel' });
+
+  it('stops the call, drops a late answer and leaves the tool ready', async () => {
+    const slow = deferred<string>();
+    h.generateCallbackComplication.mockReturnValueOnce(slow.promise);
+    renderPanel();
+    fireEvent.click(complicateButton());
+    const signal = h.generateCallbackComplication.mock.calls[0][2] as AbortSignal;
+    expect(signal.aborted).toBe(false);
+
+    fireEvent.click(cancelButton());
+    expect(signal.aborted).toBe(true);
+    expect(screen.queryByRole('button', { name: /^cancel/i })).toBeNull();
+    expect((complicateButton() as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(complicateButton());
+
+    // The next press runs at once, and the cancelled answer never lands over it.
+    const next = deferred<string>();
+    h.generateCallbackComplication.mockReturnValueOnce(next.promise);
+    fireEvent.click(complicateButton());
+    expect(h.generateCallbackComplication).toHaveBeenCalledTimes(2);
+    await act(async () => slow.resolve('A complication nobody waited for.'));
+    expect(screen.queryByText('A complication nobody waited for.')).toBeNull();
+    fireEvent.click(complicateButton());
+    expect(h.generateCallbackComplication).toHaveBeenCalledTimes(2);
+    await act(async () => next.resolve(COMPLICATION));
+    expect(screen.getByText(COMPLICATION)).toBeTruthy();
+    expect(h.addAutoEvent).not.toHaveBeenCalled();
+  });
+
+  it('brings back the complication Another was replacing, as the GM left it', async () => {
+    renderPanel();
+    fireEvent.click(complicateButton());
+    await screen.findByText(COMPLICATION);
+    fireEvent.click(useItButton());
+    fireEvent.click(await screen.findByRole('button', { name: /party learned this/i }));
+    expect(screen.getByText('Recorded as learned')).toBeTruthy();
+
+    const slow = deferred<string>();
+    h.generateCallbackComplication.mockReturnValueOnce(slow.promise);
+    fireEvent.click(anotherButton());
+    expect(screen.queryByText(COMPLICATION)).toBeNull();
+    fireEvent.click(cancelButton());
+
+    expect(screen.getByText(COMPLICATION)).toBeTruthy();
+    expect(screen.getByText(/logged/i)).toBeTruthy();
+    expect(screen.getByText('Recorded as learned')).toBeTruthy();
+    await act(async () => slow.reject(new Error('aborted')));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(h.addAutoEvent).toHaveBeenCalledTimes(1);
+    expect(h.recordPartyLearned).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes two presses in one tick as one request', async () => {
+    renderPanel();
+    const button = complicateButton();
+    await act(async () => {
+      button.click();
+      button.click();
+    });
+    expect(h.generateCallbackComplication).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not bring an old error back', async () => {
+    h.generateCallbackComplication.mockRejectedValueOnce(new Error('504 gateway timeout'));
+    renderPanel();
+    fireEvent.click(complicateButton());
+    await screen.findByRole('alert');
+
+    h.generateCallbackComplication.mockReturnValueOnce(deferred<string>().promise);
+    fireEvent.click(complicateButton());
+    fireEvent.click(cancelButton());
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

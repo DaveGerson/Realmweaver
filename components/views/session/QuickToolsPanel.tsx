@@ -12,10 +12,12 @@ import { QuickNpcGenerator } from './QuickNpcGenerator';
 import { sampleDormantMaterial } from '@/utils/dormantMaterial';
 import type { DormantPiece } from '@/utils/dormantMaterial';
 import { generateCallbackComplication } from '@/services/aiService';
+import { useAiRequest } from '@/hooks/useAiRequest';
+import { CancelRequestButton } from '@/components/dialogs/CancelRequestButton';
 import { buildCampaignContext } from '@/services/contextBuilder';
 import { ClockPips } from '@/components/common/ClockPips';
 import { normalizePlotClock, isPlotClockExpired } from '@/utils/plotClock';
-import { useGmIntrusion, GmIntrusionButton, GmIntrusionResult } from './GmIntrusionCard';
+import { useGmIntrusion, GmIntrusionButton, GmIntrusionResult, sceneLine, twistErrorMessage } from './GmIntrusionCard';
 import { DormantShelf } from './DormantShelf';
 import { ExtrasPanel } from './ExtrasPanel';
 import { QuickTablesPanel } from './QuickTablesPanel';
@@ -76,11 +78,11 @@ const TOOL_BUTTON = 'w-full justify-start h-10 @min-[60rem]/runner:h-9';
  * looks *forward* from a DM-typed situation): this looks *backward* into the
  * campaign's own dormant inventory and spends it, with nothing typed. See
  * `docs/design/storyteller-first-design.md` P2 and `lazy-dm-lens.md` §5's
- * no-crafted-prompt rule.
+ * no-crafted-prompt rule. The phase is what the last finished run left; it
+ * is kept while another runs, so Cancel brings it back.
  */
 type CallbackPhase =
     | { status: 'idle' }
-    | { status: 'loading' }
     | { status: 'empty'; message: string }
     | { status: 'error'; message: string }
     | {
@@ -98,6 +100,16 @@ type CallbackPhase =
           /** "Party learned this" was tapped for the spent lead: it reads "Recorded as learned". */
           secretRecorded: boolean;
       };
+
+/** What a new run keeps for Cancel to bring back: a result, never an old error or empty note. */
+function keepResult(last: CallbackPhase): CallbackPhase {
+  return last.status === 'result' ? last : { status: 'idle' };
+}
+
+/** The card on screen: the wait while a run is going, else what the last finished run left. */
+function shownCallback(isLoading: boolean, last: CallbackPhase): CallbackPhase | { status: 'loading' } {
+  return isLoading ? { status: 'loading' } : last;
+}
 
 const plotStatusBadge = (status: PlotSessionStatus) => {
     switch (status) {
@@ -158,10 +170,12 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
     const [showSecrets, setShowSecrets] = useState(false);
     const [showQuickNpc, setShowQuickNpc] = useState(false);
     const [callback, setCallback] = useState<CallbackPhase>({ status: 'idle' });
+  const callbackRequest = useAiRequest<string>();
     const toast = useOptionalToast();
     // Synchronous in-flight latch: the state-based guard below reads a render
     // closure, so two presses landing before React commits would both pass it.
     const callbackInFlightRef = useRef(false);
+  const callbackButtonRef = useRef<HTMLButtonElement>(null);
 
     // §4.2 — GM Intrusion. See components/views/session/GmIntrusionCard.tsx
     // for why this is a hook plus two presentational pieces rather than one
@@ -179,64 +193,63 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
     // Zero-prompt by construction: nothing here is DM-typed. The panel samples
     // the campaign's own dormant material and derives the scene summary and
     // campaign context itself.
-    const runCallback = async () => {
-        if (callbackInFlightRef.current || callback.status === 'loading') return;
-        callbackInFlightRef.current = true;
-        setCallback({ status: 'loading' });
+  const runCallback = async () => {
+    if (callbackInFlightRef.current) return;
 
-        const sample = sampleDormantMaterial({
-            campaign,
-            activeSceneId: activeScene?.id ?? null,
-            presentNpcIds,
-        });
+    const sample = sampleDormantMaterial({
+      campaign,
+      activeSceneId: activeScene?.id ?? null,
+      presentNpcIds,
+    });
 
-        if (sample.length === 0) {
-            callbackInFlightRef.current = false;
-            setCallback({
-                status: 'empty',
-                message: "Nothing dormant to spend right now — maybe it's time to write something new.",
-            });
-            return;
-        }
+    if (sample.length === 0) {
+      setCallback({
+        status: 'empty',
+        message: "Nothing dormant to spend right now — maybe it's time to write something new.",
+      });
+      return;
+    }
 
-        // The Stage-aware line wins when the runner supplies one (it covers a
-        // freeform session with no scene); the scene-only line is the fallback.
-        const sceneSummary = stageSummary?.trim()
-            ? stageSummary.trim()
-            : activeScene
-                ? `The current scene is "${activeScene.title}"${activeSceneNpcs.length ? `, with ${activeSceneNpcs.map(n => n.name).join(', ')} present` : ''}.`
-                : undefined;
+    // The Stage-aware line wins when the runner supplies one (it covers a
+    // freeform session with no scene); the scene-only line is the fallback.
+    const sceneSummary = sceneLine(stageSummary, activeScene, activeSceneNpcs);
 
-        const campaignContext = buildCampaignContext({
-            variant: 'coach',
-            campaign,
-            activeSceneId: campaign.activeSceneId,
-            activeSessionId: campaign.activeSessionId,
-        });
+    const campaignContext = buildCampaignContext({
+      variant: 'coach',
+      campaign,
+      activeSceneId: campaign.activeSceneId,
+      activeSessionId: campaign.activeSessionId,
+    });
 
-        try {
-            const complication = await generateCallbackComplication(
-                { material: sample, sceneSummary, campaignContext },
-                isMockMode
-            );
-            setCallback({
-                status: 'result',
-                material: sample,
-                complication,
-                documentId: campaign.id,
-                usedPressed: false,
-                usedMessage: null,
-                secretRecorded: false,
-            });
-        } catch (err) {
-            setCallback({
-                status: 'error',
-                message: err instanceof Error ? err.message : 'Something went wrong generating that complication.',
-            });
-        } finally {
-            callbackInFlightRef.current = false;
-        }
-    };
+    callbackInFlightRef.current = true;
+    setCallback(keepResult);
+    const outcome = await callbackRequest.run(signal =>
+      generateCallbackComplication({ material: sample, sceneSummary, campaignContext }, isMockMode, signal));
+    // Cancel already freed the latch, and a newer run may hold it by now.
+    if (outcome.status === 'cancelled') return;
+    callbackInFlightRef.current = false;
+    if (outcome.status === 'success') {
+      setCallback({
+        status: 'result',
+        material: sample,
+        complication: outcome.data,
+        documentId: campaign.id,
+        usedPressed: false,
+        usedMessage: null,
+        secretRecorded: false,
+      });
+      return;
+    }
+    setCallback({
+      status: 'error',
+      message: twistErrorMessage(outcome.error, 'Something went wrong generating that complication.'),
+    });
+  };
+
+  const cancelCallback = () => {
+    callbackRequest.cancel();
+    callbackInFlightRef.current = false;
+  };
 
     const handleUseIt = () => {
         if (callback.status !== 'result' || callback.usedMessage) return;
@@ -278,6 +291,7 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
         setCallback({ ...callback, secretRecorded: true });
     };
 
+  const shown = shownCallback(callbackRequest.isLoading, callback);
     const spentSecret = callback.status === 'result' ? callback.material.find(p => p.kind === 'secret') : undefined;
 
     return (
@@ -303,10 +317,11 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
                     </Button>
                 )}
                 <Button
+          ref={callbackButtonRef}
                     variant="secondary"
                     size="sm"
                     onClick={runCallback}
-                    disabled={callback.status === 'loading'}
+          disabled={callbackRequest.isLoading}
                     className={TOOL_BUTTON}
                 >
                     <Icons.Zap className="w-4 h-4 mr-2 text-amber-300" aria-hidden="true" />
@@ -384,72 +399,75 @@ export const QuickToolsPanel: React.FC<QuickToolsPanelProps> = ({
             </div>
 
             {/* Callback Machine — zero-prompt reincorporation (P2) */}
-            {callback.status !== 'idle' && (
-                <div className="border-t border-white/[0.06] p-3">
-                    {callback.status === 'loading' && (
-                        <p className="text-xs text-slate-400 flex items-center gap-2">
-                            <Icons.Loader className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                            Sampling the world for something to spend...
-                        </p>
-                    )}
-                    {callback.status === 'empty' && (
-                        <p role="status" className="text-xs text-slate-400 italic">{callback.message}</p>
-                    )}
-                    {callback.status === 'error' && (
-                        <p role="alert" className="text-xs text-red-300 flex items-start gap-2">
-                            <Icons.AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" aria-hidden="true" />
-                            {callback.message}
-                        </p>
-                    )}
-                    {callback.status === 'result' && (
-                        <div className="surface-page rounded-xl p-3.5 space-y-2.5">
-                            <h4 className="text-[11px] font-semibold text-amber-300/90 uppercase tracking-[0.16em] flex items-center gap-1.5">
-                                <Icons.Zap className="w-3.5 h-3.5" aria-hidden="true" />
-                                Complication
-                            </h4>
-                            <p className="font-serif text-[15px] text-slate-100 leading-relaxed">{callback.complication}</p>
-                            <ul className="space-y-1">
-                                {/* A piece the complication already names outright needs no
+      {shown.status !== 'idle' && (
+        <div className="border-t border-white/[0.06] p-3">
+          {shown.status === 'loading' && (
+            <div role="status" aria-label="Complicate This" className="flex items-center justify-between gap-2">
+              <span className="text-xs text-slate-400 flex items-center gap-2">
+                <Icons.Loader className="w-3.5 h-3.5 flex-shrink-0 animate-spin" aria-hidden="true" />
+                Sampling the world for something to spend...
+              </span>
+              <CancelRequestButton onCancel={cancelCallback} focusAfter={callbackButtonRef} />
+            </div>
+          )}
+          {shown.status === 'empty' && (
+            <p role="status" className="text-xs text-slate-400 italic">{shown.message}</p>
+          )}
+          {shown.status === 'error' && (
+            <p role="alert" className="text-xs text-red-300 flex items-start gap-2">
+              <Icons.AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" aria-hidden="true" />
+              {shown.message}
+            </p>
+          )}
+          {shown.status === 'result' && (
+            <div className="surface-page rounded-xl p-3.5 space-y-2.5">
+              <h4 className="text-[11px] font-semibold text-amber-300/90 uppercase tracking-[0.16em] flex items-center gap-1.5">
+                <Icons.Zap className="w-3.5 h-3.5" aria-hidden="true" />
+                Complication
+              </h4>
+              <p className="font-serif text-[15px] text-slate-100 leading-relaxed">{shown.complication}</p>
+              <ul className="space-y-1">
+                {/* A piece the complication already names outright needs no
                                     restating here — this list calls out what got spent that
                                     isn't otherwise visible in the read-aloud text above. */}
-                                {callback.material.filter(piece => !callback.complication.includes(piece.label)).map(piece => (
-                                    <li key={piece.id} className="text-[11px] leading-snug text-slate-400">
-                                        <span className="text-slate-200 font-medium">{piece.label}</span>
-                                        {' — '}{piece.reason}
-                                    </li>
-                                ))}
-                            </ul>
-                            <div className="flex flex-wrap items-center gap-2 pt-1">
-                                {/* Named per tool: GM Intrusion's own Use It / Another can sit right beside these. */}
-                                <Button variant="secondary" size="sm" onClick={handleUseIt} aria-label="Use it — this complication">
-                                    <Icons.Check className="w-3.5 h-3.5 mr-1.5" />
-                                    Use It
-                                </Button>
-                                <Button variant="ghost" size="sm" onClick={runCallback} aria-label="Another complication">
-                                    <Icons.RefreshCw className="w-3.5 h-3.5 mr-1.5" />
-                                    Another
-                                </Button>
-                                {/* The tap records the experience without changing prepared text. */}
-                                {canRecordDiscovery && callback.usedPressed && spentSecret && (
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={handleRecordSecret}
-                                        disabled={callback.secretRecorded}
-                                        title="Records in tonight's session log that the party learned this lead"
-                                    >
-                                        <Icons.Eye className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
-                                        {callback.secretRecorded ? 'Recorded as learned' : 'Party learned this'}
-                                    </Button>
-                                )}
-                            </div>
-                            {callback.usedMessage && (
-                                <p className="text-[11px] text-green-300">{callback.usedMessage}</p>
-                            )}
-                        </div>
-                    )}
-                </div>
-            )}
+                {shown.material.filter(piece => !shown.complication.includes(piece.label)).map(piece => (
+                  <li key={piece.id} className="text-[11px] leading-snug text-slate-400">
+                    <span className="text-slate-200 font-medium">{piece.label}</span>
+                    {' — '}{piece.reason}
+                  </li>
+                ))}
+              </ul>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {/* Named per tool: GM Intrusion's own Use It / Another can sit right beside these. */}
+                <Button variant="secondary" size="sm" onClick={handleUseIt} aria-label="Use it — this complication">
+                  <Icons.Check className="w-3.5 h-3.5 mr-1.5" />
+                  Use It
+                </Button>
+                <Button variant="ghost" size="sm" onClick={runCallback} aria-label="Another complication">
+                  <Icons.RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                  Another
+                </Button>
+                {/* The tap records the experience without changing prepared text. */}
+                {canRecordDiscovery && shown.usedPressed && spentSecret && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleRecordSecret}
+                    disabled={shown.secretRecorded}
+                    title="Records in tonight's session log that the party learned this lead"
+                  >
+                    <Icons.Eye className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                    {shown.secretRecorded ? 'Recorded as learned' : 'Party learned this'}
+                  </Button>
+                )}
+              </div>
+              {shown.usedMessage && (
+                <p className="text-[11px] text-green-300">{shown.usedMessage}</p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
             {/* §4.2 — GM Intrusion result card, sibling of the Callback Machine's above */}
             <GmIntrusionResult api={gmIntrusion} />
