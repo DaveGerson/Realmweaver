@@ -300,17 +300,18 @@ export async function navigateToView(page: Page, label: string): Promise<void> {
   const openedDrawer = await openMobileSidebar(page);
   const btn = page.locator('aside').getByRole('button', { name: new RegExp(label, 'i') }).first();
   await btn.click();
-  if (openedDrawer) {
-    // Selecting a view closes the mobile drawer. Wait for it to finish sliding
-    // off-screen so the NEXT navigateToView sees a settled drawer: probing it
-    // mid-close (x still ≈ 0) read it as "open", skipped the hamburger, and
-    // then waited forever on a button that slid out of view.
-    const sidebar = page.locator('aside');
-    await expect(async () => {
-      const box = await sidebar.boundingBox();
-      expect(box === null || box.x < 0).toBe(true);
-    }).toPass({ timeout: 3000 });
-  }
+  if (openedDrawer) await drawerClosed(page);
+}
+
+/**
+ * Waits for the phone's drawer to slide away after a pick in it. Probed mid-close (x still ≈ 0) it reads as open, so the
+ * next `openMobileSidebar` would skip the hamburger and the test would wait forever on a button that slid out of view.
+ */
+export async function drawerClosed(page: Page): Promise<void> {
+  await expect(async () => {
+    const box = await page.locator('aside').boundingBox();
+    expect(box === null || box.x < 0).toBe(true);
+  }).toPass({ timeout: 3000 });
 }
 
 /** Wait for the main content area to be rendered. */
