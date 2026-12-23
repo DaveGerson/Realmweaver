@@ -1,0 +1,560 @@
+{
+  "id": "play-world",
+  "title": "The Lanterns of Saltmere",
+  "settingType": "custom",
+  "officialSetting": "",
+  "setting": "Saltmere is a fishing town on a grey northern coast, where the Lamp Wardens keep the old lighthouse burning and smugglers work the reed marsh to the south.\n\nThe lighthouse went dark for one night a month ago, and a fishing boat broke on the rocks below it.",
+  "styleProfile": "",
+  "dmStyle": "standard",
+  "pinnedEntities": [],
+  "npcs": [
+    {
+      "id": "npc-ilsa",
+      "name": "Ilsa Marren",
+      "description": "The harbourmistress: tall, grey-cloaked, with a hooded lantern always in her hand.",
+      "traits": "Answers a question with a question.",
+      "backstory": "Took the Wardens' oath at sixteen and rose to lead them.",
+      "motivations": "Keep Saltmere's trade alive, whatever it costs the town's honour.",
+      "secrets": "She let the lamp fail so the Tide Runners could land a cargo she was paid for.",
+      "stats": "Veteran; AC 17, HP 58.",
+      "exampleQuote": "\"The lamp does not go out, stranger. Not while I hold the key.\"",
+      "voiceNotes": "Low and even; never raises her voice.",
+      "factionId": "fac-wardens",
+      "knowsPlayerHistory": [],
+      "relationships": [
+        {
+          "id": "rel-ilsa-vesk",
+          "targetId": "npc-vesk",
+          "relationType": "Secret partner",
+          "description": "Takes Vesk's coin to look the other way on dark nights."
+        }
+      ],
+      "history": []
+    },
+    {
+      "id": "npc-bram",
+      "name": "Bram Holt",
+      "description": "The lamp-keeper: soot to the elbows and a cough he blames on the oil.",
+      "traits": "Counts everything twice.",
+      "backstory": "Kept the lamp for thirty years without missing a night, until the last one.",
+      "motivations": "Clear his name of the wreck.",
+      "secrets": "He found seawater in the oil barrels and told no one.",
+      "stats": "Commoner; AC 10, HP 4.",
+      "exampleQuote": "\"Thirty years, and never a dark night. Never.\"",
+      "voiceNotes": "Wheezes between sentences.",
+      "factionId": "fac-wardens",
+      "knowsPlayerHistory": [],
+      "relationships": [],
+      "history": []
+    },
+    {
+      "id": "npc-vesk",
+      "name": "Vesk",
+      "description": "A lean smuggler with a salt-white scar across both lips.",
+      "traits": "Grins at threats.",
+      "backstory": "Ran the marsh channels since he was a boy.",
+      "motivations": "Land one more cargo, then leave the coast for good.",
+      "secrets": "The wreck drowned his own brother.",
+      "stats": "Bandit captain; AC 15, HP 52.",
+      "exampleQuote": "\"Everyone in Saltmere buys from me. Some of them just pay more.\"",
+      "voiceNotes": "Drawls; calls everyone 'friend'.",
+      "factionId": "fac-tide",
+      "knowsPlayerHistory": [],
+      "relationships": [],
+      "history": []
+    },
+    {
+      "id": "npc-oona",
+      "name": "Oona Fell",
+      "description": "A fence with ink-stained fingers and a ledger she never lets out of reach.",
+      "traits": "Haggles over everything.",
+      "backstory": "Once a clerk for the harbour office.",
+      "motivations": "Keep the ledger safe.",
+      "secrets": "The ledger names Ilsa as the buyer of the dark night.",
+      "stats": "Spy; AC 12, HP 27.",
+      "exampleQuote": "\"Prices went up. Everything's gone up since the wreck.\"",
+      "voiceNotes": "Fast and clipped.",
+      "factionId": "fac-tide",
+      "knowsPlayerHistory": [],
+      "relationships": [],
+      "history": []
+    },
+    {
+      "id": "npc-pell",
+      "name": "Old Pell",
+      "description": "A ferryman older than the pier he sits on, mending a net.",
+      "traits": "Hums sea shanties under his breath.",
+      "backstory": "Saw the wreck from his boat.",
+      "motivations": "Be left alone.",
+      "secrets": "He saw a lantern signal from the marsh that night.",
+      "stats": "Commoner; AC 10, HP 4.",
+      "exampleQuote": "\"Saw it all. Didn't see nothing. Depends who's asking.\"",
+      "knowsPlayerHistory": [],
+      "relationships": [],
+      "history": []
+    }
+  ],
+  "locations": [
+    {
+      "id": "loc-saltmere",
+      "name": "Saltmere",
+      "description": "A fishing town of slate roofs and tarred nets, huddled under a black headland.",
+      "secrets": "Half the town's lamps burn smuggled oil.",
+      "loot": [],
+      "parentLocationId": "",
+      "subLocationIds": ["loc-quay", "loc-lighthouse"],
+      "connections": [
+        {
+          "id": "conn-town-marsh",
+          "targetLocationId": "loc-marsh",
+          "description": "A causeway through the reeds, under water at high tide."
+        }
+      ],
+      "pointsOfInterest": [],
+      "controllingFactionId": "fac-wardens",
+      "history": [],
+      "aspects": ["Gulls on every roof.", "Everything smells of tar."]
+    },
+    {
+      "id": "loc-quay",
+      "name": "The Gull Quay",
+      "description": "A long stone pier slick with weed, where the fishing boats tie up.",
+      "secrets": "A loose stone at the pier's end hides a smugglers' cache.",
+      "loot": [
+        {
+          "id": "loot-cache",
+          "description": "A cache of three oilskins of brandy.",
+          "pointOfInterestId": "poi-pier-end"
+        }
+      ],
+      "parentLocationId": "loc-saltmere",
+      "subLocationIds": [],
+      "connections": [],
+      "pointsOfInterest": [
+        {
+          "id": "poi-pier-end",
+          "name": "The pier's end",
+          "passivePerceptionDC": 14,
+          "description": "A rusted ring and a stone that sits a little proud of the rest.",
+          "investigationChecks": [
+            {
+              "id": "check-stone",
+              "description": "Investigation to lift the stone.",
+              "outcome": "The cache, and a Tide Runners' mark scratched beneath it."
+            }
+          ],
+          "interactions": []
+        }
+      ],
+      "controllingFactionId": "",
+      "history": []
+    },
+    {
+      "id": "loc-lighthouse",
+      "name": "The Old Lighthouse",
+      "description": "A white tower on the headland, its great lamp behind salt-crusted glass.",
+      "secrets": "The oil store was opened with a key, not forced.",
+      "loot": [],
+      "parentLocationId": "loc-saltmere",
+      "subLocationIds": ["loc-cellar"],
+      "connections": [],
+      "pointsOfInterest": [
+        {
+          "id": "poi-lamp-room",
+          "name": "The lamp room",
+          "passivePerceptionDC": 12,
+          "description": "Brass gears, a cold wick and a smell of brine.",
+          "investigationChecks": [],
+          "interactions": [
+            {
+              "id": "act-wick",
+              "description": "Lighting the wick.",
+              "outcome": "It sputters and hisses: the oil is watered."
+            }
+          ]
+        }
+      ],
+      "controllingFactionId": "fac-wardens",
+      "history": []
+    },
+    {
+      "id": "loc-cellar",
+      "name": "The Lighthouse Cellar",
+      "description": "A damp vault of oil barrels under the tower, lit by one guttering candle.",
+      "secrets": "A tunnel runs from the cellar down to the marsh.",
+      "loot": [],
+      "parentLocationId": "loc-lighthouse",
+      "subLocationIds": [],
+      "connections": [],
+      "pointsOfInterest": [],
+      "controllingFactionId": "",
+      "history": []
+    },
+    {
+      "id": "loc-marsh",
+      "name": "The Reed Marsh",
+      "description": "Miles of whispering reeds and black channels south of town.",
+      "secrets": "The Tide Runners' boats hide under reed mats.",
+      "loot": [],
+      "parentLocationId": "",
+      "subLocationIds": [],
+      "connections": [],
+      "pointsOfInterest": [],
+      "controllingFactionId": "fac-tide",
+      "history": []
+    }
+  ],
+  "factions": [
+    {
+      "id": "fac-wardens",
+      "name": "The Lamp Wardens",
+      "description": "The sworn keepers of Saltmere's lighthouse and harbour.",
+      "goals": "Keep the harbour open and the town's trade flowing.",
+      "leaderId": "npc-ilsa",
+      "memberIds": ["npc-ilsa", "npc-bram"],
+      "alignment": "Lawful neutral, mostly.",
+      "resources": "The lighthouse, the harbour dues and a dozen sworn wardens.",
+      "influence": "Nothing docks in Saltmere without the Wardens' leave.",
+      "headquartersLocationId": "loc-lighthouse"
+    },
+    {
+      "id": "fac-tide",
+      "name": "The Tide Runners",
+      "description": "Smugglers who run brandy and silk through the reed marsh.",
+      "goals": "Bring one great cargo ashore before the excise cutter arrives.",
+      "leaderId": "npc-vesk",
+      "memberIds": ["npc-vesk", "npc-oona"],
+      "alignment": "Chaotic neutral.",
+      "resources": "Six flat-bottomed boats and a tunnel nobody knows about.",
+      "influence": "Half the town drinks their brandy.",
+      "headquartersLocationId": "loc-marsh"
+    }
+  ],
+  "items": [
+    {
+      "id": "item-lens",
+      "name": "The Storm Lens",
+      "description": "A palm-sized disc of green glass cut from the lighthouse's first lamp.",
+      "rarity": "uncommon",
+      "properties": "Through it, a hidden light shows as a green spark.",
+      "itemType": "wondrous",
+      "attunement": false,
+      "weight": "1/2 lb",
+      "value": "150 gp"
+    },
+    {
+      "id": "item-ledger",
+      "name": "Oona's Ledger",
+      "description": "A thick ledger bound in sharkskin, its pages in a cramped hand.",
+      "rarity": "common",
+      "properties": "",
+      "itemType": "other",
+      "attunement": false,
+      "weight": "2 lb",
+      "value": ""
+    }
+  ],
+  "articles": [
+    {
+      "id": "art-dark-night",
+      "title": "The Dark Night",
+      "category": "history",
+      "content": "On the night the lamp failed, the fishing boat Merrow struck the Teeth and sank with four hands.",
+      "parentArticleId": "",
+      "subArticleIds": ["art-oath"],
+      "relatedEntityIds": ["loc-lighthouse"]
+    },
+    {
+      "id": "art-oath",
+      "title": "The Wardens' Oath",
+      "category": "lore",
+      "content": "Every warden swears the lamp will never go dark while they live.",
+      "parentArticleId": "art-dark-night",
+      "subArticleIds": [],
+      "relatedEntityIds": ["fac-wardens"]
+    }
+  ],
+  "adventures": [
+    {
+      "id": "adv-dark-lamp",
+      "title": "The Dark Lamp",
+      "level": 3,
+      "hook": "A boat broke on the rocks the night the lighthouse went dark.",
+      "theme": "Coastal mystery",
+      "scenes": [
+        {
+          "id": "scene-quay",
+          "title": "Questions on the Quay",
+          "type": "social",
+          "status": "planned",
+          "readAloudText": "Rain needles the Gull Quay. At the end of the pier, Ilsa Marren lifts a hooded lantern and studies you.\n\n\"You'll be the ones asking about the wreck,\" she says.",
+          "gmNotes": "Ilsa steers them toward Bram; Old Pell will talk for a coin.",
+          "skillChecks": [
+            {
+              "id": "sc-insight",
+              "skill": "Insight",
+              "dc": 13,
+              "description": "Notice Ilsa's glance toward the marsh."
+            }
+          ],
+          "rewards": "A name: Bram Holt.",
+          "locationId": "loc-quay",
+          "npcIds": ["npc-ilsa", "npc-pell"]
+        },
+        {
+          "id": "scene-tower",
+          "title": "The Cold Lamp",
+          "type": "exploration",
+          "status": "planned",
+          "readAloudText": "The tower stair winds up into the smell of brine and old smoke.",
+          "gmNotes": "Bram is frightened; the lamp room shows the oil is watered.",
+          "skillChecks": [],
+          "rewards": "The watered-oil clue.",
+          "locationId": "loc-lighthouse",
+          "npcIds": ["npc-bram"]
+        },
+        {
+          "id": "scene-cellar",
+          "title": "Smugglers Below",
+          "type": "combat",
+          "status": "planned",
+          "readAloudText": "Candlelight shivers on wet barrels. Someone is already down here.",
+          "gmNotes": "Vesk and Oona are moving barrels into the tunnel; Oona flees with the ledger.",
+          "skillChecks": [
+            {
+              "id": "sc-chase",
+              "skill": "Athletics",
+              "dc": 14,
+              "description": "Catch Oona in the tunnel."
+            }
+          ],
+          "rewards": "Oona's Ledger.",
+          "locationId": "loc-cellar",
+          "npcIds": ["npc-vesk", "npc-oona"]
+        }
+      ]
+    }
+  ],
+  "sessionLogs": [
+    {
+      "id": "session-1",
+      "title": "Session 1: Into Saltmere",
+      "status": "completed",
+      "sessionDate": "2026-09-20",
+      "adventureId": "adv-dark-lamp",
+      "plannedSceneIds": [],
+      "prepNotes": "Introduce the wreck and the dark night.",
+      "plannedNpcIds": [],
+      "plannedLocationIds": [],
+      "relatedPlotIds": ["plot-lamp"],
+      "runningNotes": "The party took rooms at the inn.",
+      "structuredNotes": [
+        {
+          "id": "discovery-oil",
+          "timestamp": "2026-09-20T20:00:00.000Z",
+          "type": "discovery",
+          "content": "Party learned: The oil was watered",
+          "taggedEntityIds": ["secret-oil"]
+        }
+      ],
+      "encounterLog": [
+        {
+          "id": "enc-alley",
+          "sessionId": "session-1",
+          "sceneId": "scene-quay",
+          "round": 2,
+          "turnIndex": 0,
+          "combatants": [
+            {
+              "id": "cmb-thug",
+              "name": "Dockside thug",
+              "type": "npc",
+              "initiative": 9,
+              "hp": 0,
+              "maxHp": 11,
+              "ac": 12,
+              "conditions": [],
+              "notes": "Paid by the Tide Runners."
+            }
+          ]
+        }
+      ],
+      "recap": "The party arrived and heard about the wreck; a thug tried to scare them off.",
+      "notableEvents": "Wren noticed the lighthouse was dark again for a moment.",
+      "looseEnds": "Who paid the thug?",
+      "playerRecap": "You reached Saltmere in the rain and heard how the lighthouse went dark the night the Merrow was lost."
+    },
+    {
+      "id": "session-2",
+      "title": "Session 2: The Lighthouse",
+      "status": "planned",
+      "sessionDate": "2026-10-04",
+      "adventureId": "adv-dark-lamp",
+      "plannedSceneIds": ["scene-quay", "scene-tower"],
+      "prepNotes": "Get them to the lighthouse by the midpoint.",
+      "plannedNpcIds": ["npc-ilsa", "npc-bram"],
+      "plannedLocationIds": ["loc-quay", "loc-lighthouse"],
+      "relatedPlotIds": ["plot-lamp"],
+      "runningNotes": "",
+      "structuredNotes": [],
+      "encounterLog": [],
+      "recap": "",
+      "notableEvents": "",
+      "looseEnds": ""
+    }
+  ],
+  "playerCharacters": [
+    {
+      "id": "pc-wren",
+      "playerName": "Ana",
+      "playerFlags": ["More rooftop chases.", "A rival who is almost a friend."],
+      "characterSocial": {
+        "characterName": "Wren Ashdown",
+        "background": "Criminal",
+        "species": "Halfling",
+        "personality": "Always counting the exits.",
+        "appearance": "Small, quick, a grey scarf over everything.",
+        "backstory": "Grew up running messages for the Saltmere smugglers before she ran from them.",
+        "ideals": "Freedom: nobody owns me.",
+        "bonds": "Owes Old Pell her life.",
+        "flaws": "Can't leave a locked box alone."
+      },
+      "characterStatistics": {
+        "classes": {"charClass": "Rogue", "level": 3, "subclass": "Thief"},
+        "attributes": {
+          "strength": 8,
+          "dexterity": 17,
+          "constitution": 12,
+          "intelligence": 13,
+          "wisdom": 14,
+          "charisma": 10
+        },
+        "skills": {
+          "acrobatics": "expertise",
+          "animal_handling": "none",
+          "arcana": "none",
+          "athletics": "none",
+          "deception": "proficient",
+          "history": "none",
+          "insight": "proficient",
+          "intimidation": "none",
+          "investigation": "proficient",
+          "medicine": "none",
+          "nature": "none",
+          "perception": "expertise",
+          "performance": "none",
+          "persuasion": "none",
+          "religion": "none",
+          "sleight_of_hand": "expertise",
+          "stealth": "expertise",
+          "survival": "none"
+        },
+        "actions": ["Sneak Attack: once per turn, +2d6 damage with a finesse or ranged weapon when I have Advantage."],
+        "specialActions": []
+      }
+    },
+    {
+      "id": "pc-tamsin",
+      "playerName": "Sam",
+      "playerFlags": [],
+      "characterSocial": {
+        "characterName": "Tamsin Vale",
+        "background": "Acolyte",
+        "species": "Dwarf",
+        "personality": "Speaks plainly.",
+        "appearance": "",
+        "backstory": "A priest of the sea-god, sent to bless the new lamp.",
+        "ideals": "",
+        "bonds": "",
+        "flaws": ""
+      },
+      "characterStatistics": {
+        "classes": {"charClass": "Cleric", "level": 2},
+        "attributes": {
+          "strength": 14,
+          "dexterity": 10,
+          "constitution": 15,
+          "intelligence": 10,
+          "wisdom": 16,
+          "charisma": 12
+        },
+        "skills": {
+          "acrobatics": "none",
+          "animal_handling": "none",
+          "arcana": "none",
+          "athletics": "none",
+          "deception": "none",
+          "history": "proficient",
+          "insight": "proficient",
+          "intimidation": "none",
+          "investigation": "none",
+          "medicine": "proficient",
+          "nature": "none",
+          "perception": "none",
+          "performance": "none",
+          "persuasion": "none",
+          "religion": "proficient",
+          "sleight_of_hand": "none",
+          "stealth": "none",
+          "survival": "none"
+        },
+        "actions": [],
+        "specialActions": []
+      }
+    }
+  ],
+  "plots": [
+    {
+      "id": "plot-lamp",
+      "title": "The Dark Lamp",
+      "description": "The Tide Runners mean to land their great cargo on the next dark night.",
+      "status": "active",
+      "relatedEntityIds": ["npc-ilsa", "npc-vesk", "fac-tide", "loc-lighthouse"],
+      "clock": {"segments": 6, "filled": 2},
+      "ifIgnored": "On the next new moon the lamp goes dark again, and another boat is lost."
+    },
+    {
+      "id": "plot-old",
+      "title": "The Excise Cutter",
+      "description": "A revenue cutter was due last spring and never came.",
+      "status": "resolved",
+      "relatedEntityIds": []
+    }
+  ],
+  "notes": [
+    {
+      "id": "note-twist",
+      "title": "Twist idea",
+      "content": "Maybe Bram watered the oil himself, to force the town to buy new.",
+      "tags": ["idea"],
+      "createdAt": "2026-09-19T10:00:00.000Z",
+      "lastModified": "2026-09-19T10:00:00.000Z"
+    }
+  ],
+  "secrets": [
+    {
+      "id": "secret-oil",
+      "title": "The oil was watered",
+      "content": "Someone mixed seawater into the lighthouse oil on the night it went dark.",
+      "category": "clue",
+      "linkedEntityIds": ["loc-lighthouse", "npc-bram"],
+      "createdAt": "2026-09-19T10:00:00.000Z",
+      "notes": "Found when they smell the oil store.",
+      "revealsSecretId": "secret-ilsa"
+    },
+    {
+      "id": "secret-ilsa",
+      "title": "Ilsa sold the dark night",
+      "content": "Ilsa Marren let the lamp fail so the Tide Runners could land their cargo, and took their gold.",
+      "category": "revelation",
+      "linkedEntityIds": ["npc-ilsa", "fac-tide"],
+      "createdAt": "2026-09-19T10:00:00.000Z",
+      "notes": "Reveal when they read Oona's ledger.",
+      "isVital": true,
+      "cluesNeeded": 2
+    }
+  ],
+  "activeSceneId": null,
+  "activeSessionId": null,
+  "activeEncounter": null
+}

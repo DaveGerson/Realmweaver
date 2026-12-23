@@ -25,7 +25,7 @@ import React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, cleanup, screen, fireEvent } from '@testing-library/react';
 import type { Campaign, SessionLog } from '../types/index';
-import type { EditorView } from '../App';
+import type { EditorView } from '../types/index';
 import { CampaignSidebar } from '../components/layout/CampaignSidebar';
 import { ToastProvider } from '../hooks/useToast';
 import { ConfirmDialogProvider } from '../hooks/useConfirmDialog';

@@ -21,10 +21,10 @@ export const PinnedEntities: React.FC<PinnedEntitiesProps> = React.memo(({
   if (pinnedEntities.length === 0) return null;
 
   return (
-    <div className="mb-4">
-      <div className="flex items-center gap-1.5 px-3 pt-3 pb-1">
-        <Icons.Star className="w-3.5 h-3.5 text-amber-500" />
-        <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Pinned</h3>
+    <div className="mt-4">
+      <div className="flex items-center gap-1.5 px-2.5 pb-1.5">
+        <Icons.Star className="w-3 h-3 text-amber-400" />
+        <h3 className="text-[10.5px] font-semibold text-slate-500 uppercase tracking-[0.18em]">Pinned</h3>
       </div>
       <div className="space-y-0.5">
         {pinnedEntities.slice(0, 15).map(pinned => {
@@ -37,7 +37,7 @@ export const PinnedEntities: React.FC<PinnedEntitiesProps> = React.memo(({
             <div key={`${pinned.type}-${pinned.id}`} className="flex items-center group">
               <button
                 onClick={() => onSelectPinned(pinned.type, pinned.id)}
-                className="flex-1 flex items-center gap-2 px-3 py-1.5 text-sm rounded-md text-slate-400 hover:bg-slate-800 hover:text-slate-200 transition-colors min-w-0"
+                className="flex-1 flex items-center gap-2.5 px-2.5 py-1.5 min-h-[40px] md:min-h-0 text-[13px] rounded-lg text-slate-400 hover:bg-white/[0.05] hover:text-slate-100 transition-colors min-w-0"
                 title={name}
               >
                 <Icon className={`w-3.5 h-3.5 flex-shrink-0 ${colorClass}`} />
@@ -45,7 +45,7 @@ export const PinnedEntities: React.FC<PinnedEntitiesProps> = React.memo(({
               </button>
               <button
                 onClick={() => onUnpin(pinned.type, pinned.id)}
-                className="flex-shrink-0 mr-2 p-1 text-slate-600 hover:text-slate-300 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100 transition-all"
+                className="mr-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-md text-slate-500 transition-all hover:bg-white/[0.07] hover:text-slate-200 md:h-6 md:w-6 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:group-focus-within:opacity-100"
                 title="Unpin"
                 aria-label={`Unpin ${name}`}
               >

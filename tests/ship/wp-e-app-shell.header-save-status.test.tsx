@@ -47,7 +47,7 @@ function renderHeader(saveStatus: SaveStatus) {
             onToggleWorldSim={noop}
             onToggleContinuityChecker={noop}
             onSaveCampaign={noop}
-            onSwitchCampaign={noop}
+            onAllCampaigns={noop}
             onCreateNew={noop}
             onImportCampaign={noop}
             onShowExportModal={noop}

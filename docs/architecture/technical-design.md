@@ -509,13 +509,8 @@ entity names only — same name, different module. Do not confuse the two.
 
 ### 6.1 View Routing
 
-`EditorView` type in `App.tsx` defines all valid views:
-
-```typescript
-export type EditorView = 'setting' | 'npcs' | 'locations' | 'factions' | 'items' |
-    'adventures' | 'lorebook' | 'session-logs' | 'player-characters' |
-    'plots' | 'combat' | 'relationships' | 'session-runner' | 'secrets';
-```
+`EditorView` in `types/navigation.ts` lists every view. `utils/appRoutes.ts` gives each one an address
+(`/doc/<campaign>/<view>/<record>`), and `hooks/useUrlNavigation.ts` keeps the address and the selection in step.
 
 `components/layout/ViewRouter.tsx` renders the correct component for each `EditorView`. This was extracted from `App.tsx` to reduce its line count from ~1165 to ~564.
 
@@ -700,7 +695,7 @@ type-checks and silently resolves to `undefined`. There is still no `secret` ent
 7. Add default factory in `entityUtils.ts`
 8. Add entry in `ENTITY_TYPE_CONFIG` in `entityUtils.ts`
 9. Create generator, dashboard (with `EntityCreationPanel` + `useEntitySearch`), and editor components
-10. Add `EditorView` value in `App.tsx`
+10. Add the `EditorView` value in `types/navigation.ts` and its address in `utils/appRoutes.ts`
 11. Add view rendering in `ViewRouter.tsx`
 12. Add sidebar entry in `CampaignSidebar.tsx`
 
@@ -730,15 +725,15 @@ type-checks and silently resolves to `undefined`. There is still no `secret` ent
 Tailwind 4 is compiled by the `@tailwindcss/vite` plugin (registered in `vite.config.ts`) from
 `index.css`, which `index.html` loads as a plain stylesheet. The old
 `<script src="https://cdn.tailwindcss.com">` runtime JIT compiler is gone, along with the Google
-Fonts `<link>` that accompanied it — `index.html` now declares system font stacks and a strict
+Fonts `<link>` that accompanied it — fonts are self-hosted npm packages, and `index.html` declares a strict
 `Content-Security-Policy` meta (`script-src 'self'`), so no remote origin can execute script in a
 page holding campaign data and `gcpApiKey` in localStorage.
 
 - No `tailwind.config.js` — configuration is CSS-first (`@import "tailwindcss"`)
 - No PostCSS pipeline of our own; the Vite plugin owns compilation
 - `tailwind-merge` still resolves conflicting classes at runtime in `Button` and friends
-- Non-Tailwind CSS (scrollbar theming, `animate-quill`, `animate-fade-in`, `.card-parchment`, and a
-  hand-rolled `animate-in` polyfill) lives in a `<style>` block in `index.html`
+- All other CSS (surfaces, gilding, the illustrated page, animations) lives in `index.css`
+- The look's rules are in `docs/design/look-and-feel.md`
 
 **Runtime-composed classes must be safelisted.** The scanner only emits CSS for literal strings it
 finds in source, but several components build accent classes from `ENTITY_TYPE_CONFIG[...].color`
@@ -757,7 +752,7 @@ deliberately broad so a newly added color cannot silently regress to unstyled ou
 | Secondary bg | `bg-slate-700` | Secondary buttons, inputs |
 | Primary text | `text-slate-100` | Body text, labels |
 | Secondary text | `text-slate-300` / `text-slate-400` | Secondary text, placeholders |
-| Accent | `text-amber-400`, `bg-amber-600` | Interactive elements, primary buttons |
+| Accent | `text-amber-300`, `bg-gilded` with `text-slate-950` | Interactive elements, the one primary button |
 | Border | `border-slate-700`, `border-slate-600` | Separators, form inputs |
 | Radius | `rounded-lg` (cards), `rounded-md` (inputs) | Consistent corner rounding |
 

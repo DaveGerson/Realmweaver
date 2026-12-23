@@ -21,10 +21,10 @@ const campaign = makeCampaign({
   sessionLogs: [makeSessionLog({ id: 's1', title: 'Session 1', status: 'completed', recap: 'The party crossed the bridge.' })],
 });
 
-const sentPrompt = (): string => {
+const sentInstructions = (): string => {
   const calls = vi.mocked(core.generateText).mock.calls;
   expect(calls).toHaveLength(1);
-  return String(calls[0][0] ?? '');
+  return String(calls[0][4] ?? '');
 };
 
 beforeEach(() => {
@@ -49,12 +49,12 @@ describe('read-aloud requests leave the player characters to their players', () 
   it.each(readAloud)('%s', async (_name, ask) => {
     await ask();
     expect(dmCoach.READ_ALOUD_RULE).toBeTruthy();
-    expect(sentPrompt()).toContain(dmCoach.READ_ALOUD_RULE);
+    expect(sentInstructions()).toContain(dmCoach.READ_ALOUD_RULE);
   });
 
   it('advice meant only for the GM does not carry the rule', async () => {
     await dmCoach.generateImprovisation('They threatened the mayor.', CONTEXT);
     expect(dmCoach.READ_ALOUD_RULE).toBeTruthy();
-    expect(sentPrompt()).not.toContain(dmCoach.READ_ALOUD_RULE);
+    expect(sentInstructions()).not.toContain(dmCoach.READ_ALOUD_RULE);
   });
 });

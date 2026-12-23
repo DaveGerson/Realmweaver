@@ -9,8 +9,8 @@ Every React component in the app. Hooks live in `hooks/` (see `hooks/CLAUDE.md`)
 | `dashboards/` | One per entity type, in a shared `DashboardFrame`: creation workspace + searchable/keyboard-navigable card grid. |
 | `characterLibrary/` | Every character in every campaign, and copying one into another campaign. |
 | `generators/` | AI creation forms (`*Generator.tsx`) + `EntityChatGenerator` + `PlayerCharacterImporter`. |
-| `editors/` | Detail views. Tabbed, inline AI-assist, per-field store writes. |
-| `layout/` | `Header`, `CampaignSidebar` (+ `sidebar/`), `ContentWrapper`, `ViewRouter`, `StatusBanners`. |
+| `editors/` | Detail views. `NpcEditor` and `LocationEditor` show an illustrated page on a phone or tablet (`record/`, `npc/`, `place/`) and `ClassicNpcEditor` / `ClassicLocationEditor` on a desktop, over one draft. Tabbed, inline AI-assist, per-field store writes. |
+| `layout/` | `Header` (+ `HeaderMenu`), `CampaignSidebar` (+ `sidebar/`), `ContentWrapper`, `ViewRouter`, `StatusBanners`. |
 | `dialogs/` | Multi-step / long-running modals: `DmCoach` (+ `DmCoachCheckIn` — the zero-prompt "Ask the Table" tab body), `EvocationWizard`, `WorldSimulationWizard`, `ContinuityChecker`, `SessionPrepWizard` (+ `prep/`: `SceneMenuSuggestions` "Suggest a few" → check → "Add N" / "Discard", `StrongStartStyles` chip row — "Draft it from last session" / "Drop into action" / "Reincorporate", `LazyChecklist` — collapsed-by-default, never-red mirror of Shea's eight steps on Review & Go Live), `SessionEndWizard`, `ExportModal`, `StartTableDialog` (run a campaign for another group), `AddSavedModuleDialog` (bring an adventure over from another campaign), `SavedCharacterSheetDialog`. |
 | `views/` | Top-level screens: `TonightsTable`, `WelcomeScreen`, `CampaignCreator`, `FirstCampaignWizard`, `CrossCampaignDashboard`, `SessionRunner` (+ `session/`: `SceneListPanel`, `ActiveScenePanel`, `StagePanel`, `QuickToolsPanel` — which hosts the Callback Machine's zero-prompt "Complicate This" flow, GM Intrusion, the dormant shelf, Extras and Quick Tables — `QuickNpcGenerator`, `RunningLog`). |
 | `tools/` | `CombatTracker` (+ `EncounterZonesPanel`, `PlannedFightBar`), `DiceRoller`, `SecretsTracker` ("Leads & Lore"). |
@@ -75,7 +75,7 @@ generator preview modals, `FirstCampaignWizard`, `SessionRunner`). Props: `isOpe
 - **Background inert (roadmap X4):** `utils/modalStack.ts` keeps a module-level stack; while open, every top-level
   sibling of the topmost dialog gets `inert` + `aria-hidden="true"`, restored exactly on close (out-of-order closes and
   nesting handled — each nested dialog is its own `body` child). `data-modal-inert-exempt` opts an element out:
-  `ToastContainer` (z-[90]) and the `StatusBanners` conflict/backup banners (z-[85]) use it. Tests must query dialogs
+  `ToastContainer` (z-[110]) and the `StatusBanners` conflict/backup banners (z-[105]) use it. Tests must query dialogs
   via `screen` / `document`, not the render `container`.
 
 - **Escape contract:** `handleKeyDown` returns early if `e.defaultPrevented`. A child that already consumed the
@@ -213,7 +213,7 @@ active scene, and the scene list is a **menu**:
 
 ## Styling
 
-Slate + amber dark theme. Entity accent colours come from `ENTITY_TYPE_CONFIG` in `utils/entityUtils.ts` — including
+Read `docs/design/look-and-feel.md` first: Classic (slate + gold) on a desktop, Illustrated paper on a phone or tablet. Entity accent colours come from `ENTITY_TYPE_CONFIG` in `utils/entityUtils.ts` — including
 `scene: blue`. Never hardcode a per-entity colour.
 
 **Indigo is reserved for `RealmChat/RealmChatWidget.tsx`.** No `indigo-*` utility class may appear anywhere else in
@@ -233,13 +233,14 @@ template literal like `` `bg-${color}-900/60` `` is invisible to the class scann
 | Import AI from `services/aiService.ts` only | Mock mode is enforced at the facade. |
 | Icons from `common/Icons.tsx` | Never import `lucide-react` directly. |
 | Named exports only | No `export default` anywhere in `components/`. |
+| Never recolour `<Button>` with `bg-*` | The variants carry both looks. |
 | `<Button>` for action buttons | Raw `<button>` only for cards, tabs, chips, toggles, and elements with a semantic role (`role="option"`, `role="tab"`). |
 | `DialogShell` for every modal | Focus trap, Escape contract, scroll lock, backdrop-drag guard. |
 | Child that eats Escape must `preventDefault()` | That is the whole handshake with `DialogShell` / `DmCoach`. |
 | `useConfirmDialog` / `useToast`, never `window.confirm` / `window.alert` | Branded, non-blocking. |
 | `roving columns` must match the rendered grid | Otherwise arrow keys move to the wrong card. |
 | Editors are not remounted per entity | Reset per-entity state on `[entity.id]` and flush pending writes. |
-| New view → `App.tsx` **and** `ViewRouter.tsx` (+ `CampaignSidebar.tsx`) | Three call sites, all required. |
+| New view → `types/navigation.ts`, `ViewRouter.tsx`, `CampaignSidebar.tsx`, `utils/appRoutes.ts` | Four call sites, all required. |
 | Indigo only in `RealmChat/` | Reserved for the AI assistant widget. |
 | No `stone-*` | Use `slate-*`. |
 

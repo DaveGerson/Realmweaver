@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useKeepRecordLayout } from '@/components/common/RecordLayout';
 import type { Location } from '@/types/index';
 import { generateLocationAspects } from '@/services/aiService';
 import { campaignService } from '@/services/campaignService';

@@ -25,10 +25,11 @@ import type { AudioTranscriptionConfig, AudioTranscriptionSession } from './audi
 const mockNpcData: Omit<NPC, 'id' | 'factionId'> = {
   name: "Mocked Bjorn Ironhand",
   description: "A burly dwarf with a braided, fiery-red beard and a permanent scowl.",
-  traits: "Always polishing his axe, refers to everyone as 'lad' or 'lassie'.",
-  exampleQuote: "Bah! The only thing ye can trust is good steel and a strong arm.",
+  traits: "Tests a repair himself before asking anyone to pay.",
+  voiceNotes: "Uses short questions at the counter. With an apprentice he slows down and explains each step.",
+  exampleQuote: "Can you hold that hinge still for me?",
   backstory: "Exiled from his mountain home for a crime he didn't commit.",
-  motivations: "To reclaim his honor and find a new home.",
+  motivations: "Wants the carrier to take a letter home and offers to repair her cart in exchange.",
   secrets: "He secretly carries the key to his clan's lost vault.",
   stats: "Veteran warrior, formidable with a battleaxe.",
   knowsPlayerHistory: [
@@ -309,7 +310,7 @@ export const generateEnhancedText = async (prompt: string, campaignContext?: str
     console.log(`[MOCK MODE] Called generateEnhancedText with prompt: "${prompt}"`);
     logContext(campaignContext);
     await abortableDelay(MOCK_DELAY, signal);
-    return Promise.resolve(`This is mocked enhanced text based on the prompt: "${prompt}". It is creative and evocative.`);
+    return Promise.resolve(`This is mocked enhanced text based on the prompt: "${prompt}". It is concrete and concise.`);
 };
 
 export const generatePoiFromLoot = async (prompt: string, campaignContext?: string, isMockMode: boolean = false, signal?: AbortSignal): Promise<Omit<PointOfInterest, 'id'>> => {
@@ -610,6 +611,7 @@ export const generateStarterAdventure = async (worldDescription: string, npcs: A
     console.log(`[MOCK MODE] Called generateStarterAdventure`);
     logContext(campaignContext);
     await abortableDelay(MOCK_DELAY * 2, signal);
+    const ref = (record: { name: string }) => 'id' in record && typeof record.id === 'string' ? record.id : record.name;
     const npcName0 = npcs[0]?.name || 'The Innkeeper';
     const npcName2 = npcs[2]?.name || 'The Stranger';
     const locName0 = locations[0]?.name || 'The Inn';
@@ -626,8 +628,8 @@ export const generateStarterAdventure = async (worldDescription: string, npcs: A
                 readAloudText: `The back door of ${locName0} opens onto the alley just as pale light catches the shape of a man crumpled against the wall. He's dead — and recently. The torn page in his fist bears a partial list of names in cipher.`,
                 gmNotes: `${npcName0} is visibly shaken. The dead man is a guild courier. The players can make a DC 12 Investigation check to find a second watcher's footprint in the mud.`,
                 rewards: "The partial ledger page, a guild medallion worth 5gp.",
-                npcIds: [],
-                locationId: undefined,
+                npcIds: npcs[0] ? [ref(npcs[0])] : [],
+                locationId: locations[0] ? ref(locations[0]) : undefined,
                 status: "planned",
                 skillChecks: []
             },
@@ -637,8 +639,8 @@ export const generateStarterAdventure = async (worldDescription: string, npcs: A
                 readAloudText: `The name on the ledger points to ${npcName2}, who is currently nursing a drink alone at the far end of the bar. His eyes track you the moment you enter.`,
                 gmNotes: `${npcName2} knows exactly what the ledger is. He'll deny it at first (DC 14 Insight to catch the lie). If the players press carefully, he'll admit the guild is coming for him — and offer to trade information for passage out of town.`,
                 rewards: "The full story: the ledger, who it names, and why the guild wants it back.",
-                npcIds: [],
-                locationId: undefined,
+                npcIds: npcs[2] ? [ref(npcs[2])] : [],
+                locationId: locations[0] ? ref(locations[0]) : undefined,
                 status: "planned",
                 skillChecks: []
             },
@@ -649,7 +651,7 @@ export const generateStarterAdventure = async (worldDescription: string, npcs: A
                 gmNotes: `The guild sent an advance scout to retrieve a copy of the ledger buried here with an old contact. The scout is still inside — dead, with no visible wounds. The vault below holds the original ledger and something that should not be walking.`,
                 rewards: "The original ledger (enough to start a major plot thread), 40gp in old coin, and one uncommon magic item.",
                 npcIds: [],
-                locationId: undefined,
+                locationId: locations[2] ? ref(locations[2]) : undefined,
                 status: "planned",
                 skillChecks: []
             }
@@ -715,7 +717,7 @@ export const generateWorldEvents = async (
                     entityId: firstFaction.id,
                     entityType: 'faction',
                     field: 'influence',
-                    currentValue: firstFaction.influence || 'Unknown influence',
+                    currentValue: firstFaction.influence || '',
                     proposedValue: (firstFaction.influence || 'Unknown influence') + ' Now controls three additional trade posts in the eastern district; rival guilds have gone suspiciously quiet.',
                 },
             ] : [],
@@ -737,7 +739,7 @@ export const generateWorldEvents = async (
                     entityId: firstNpc.id,
                     entityType: 'npc',
                     field: 'motivations',
-                    currentValue: firstNpc.motivations || 'Unknown motivations',
+                    currentValue: firstNpc.motivations || '',
                     proposedValue: (firstNpc.motivations || 'Unknown motivations') + ' Since the threatening letter arrived, has become increasingly paranoid and is quietly seeking protection or allies.',
                 },
             ] : [],
@@ -759,7 +761,7 @@ export const generateWorldEvents = async (
                     entityId: firstLocation.id,
                     entityType: 'location',
                     field: 'description',
-                    currentValue: firstLocation.description || 'No description',
+                    currentValue: firstLocation.description || '',
                     proposedValue: (firstLocation.description || 'No description') + ' Recently, strange lights and voices have been reported here at night, and locals are avoiding the area.',
                 },
             ] : [],

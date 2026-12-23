@@ -70,7 +70,8 @@ describe('wp-e-app-shell — import warnings must survive the 3-toast cap', () =
     it('surfaces every warning in a single toast instead of one-per-warning', async () => {
         const { container } = renderApp();
 
-        fireEvent.click(screen.getByRole('button', { name: /import an existing campaign/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'More ways to build' }));
+        fireEvent.click(screen.getByRole('button', { name: /import campaign/i }));
         const input = container.querySelector('input[type="file"]') as HTMLInputElement;
         expect(input).toBeTruthy();
 

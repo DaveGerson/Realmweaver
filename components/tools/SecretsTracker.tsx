@@ -638,9 +638,9 @@ const SecretCard: React.FC<SecretCardProps> = ({
   return (
     <article
       className={twMerge(
-        'surface-card rounded-xl transition-opacity',
+        'surface-card rounded-xl',
         isPage ? 'px-4 py-3.5' : 'px-3 py-3',
-        learned && 'opacity-60'
+        learned && 'border-dashed bg-transparent shadow-none'
       )}
     >
       {/* Header row: category + inbound clues on the left, actions on the right.

@@ -29,7 +29,7 @@
 
 ### First Launch and the First Campaign Wizard
 
-When you open RealmWeaver for the first time, you land on the **Welcome Screen**. Click **"Create a Campaign"** to begin, or click **"Import an existing campaign"** to load a previously exported RealmWeaver JSON file and pick up right where you left off. After you name your world and write a brief setting description, the **First Campaign Wizard** launches automatically. This five-step guided setup walks you through:
+When you open RealmWeaver for the first time, you land on the **title page**. Click **"Build and run a campaign"** to begin. **"More ways to build"** holds the rest: start from a template, import a campaign you exported earlier, or **"Quick prep and play"**, which takes you straight to Tonight's Table. When you come back later, the title page offers the campaign you had open. After you name your world and write a brief setting description, the **First Campaign Wizard** launches automatically. This five-step guided setup walks you through:
 
 1. **World Description** — refine your campaign's setting (at least a sentence or two works; more detail produces better AI output)
 2. **Starting NPCs** — the AI generates a set of characters based on your setting; edit names, traits, and secrets before saving
@@ -51,13 +51,19 @@ RealmWeaver has three persistent areas:
 
 - **Sidebar (left)** — your campaign's table of contents, organized by entity type. All entity sections start expanded so your content is immediately visible. Hover any category and click the **+** icon to create a new entity. After completing the First Campaign Wizard, all sections automatically expand to reveal the content that was just created.
 - **Main workspace (center)** — shows dashboards, editors, generators, and tools depending on what is selected.
-- **Header (top)** — the campaign menu (switch campaigns, create, import, export), global search, the save indicator, and quick access to the Continuity Checker, Evocation Wizard, World Simulation, Session Weaver (session prep), DM Coach, the keyboard shortcuts list, and the Mock Mode toggle.
+- **Header (top)** — the campaign menu (switch campaigns, create, import, export), global search, the save indicator, and quick access to the Continuity Checker, Evocation Wizard, World Simulation, Session Weaver (session prep), DM Coach, the keyboard shortcuts list, Display settings, and the Mock Mode toggle. On a phone the tools fold into two menus: the campaign's name, and **⋯**.
+
+**Phones and tablets look different.** On a small or touch screen the app turns into an illustrated book on warm paper. A person or a place reads as a page: tap a line and press **Change** (or double-click it) to edit it where it stands. What you type is kept when you leave the line, and **Put it back** undoes it. Secrets stay covered until you open them, so you can hold the tablet at the table.
+
+**Display settings** (the sliders icon) changes the page's light or dark, and the text size on this device.
+
+**Every screen has its own address**, so Back, Forward, reload and bookmarks work.
 
 ### Button Visual Hierarchy
 
 Buttons throughout RealmWeaver follow a consistent design system so you always know what a click will do:
 
-- **Amber (primary)** — the main action on any panel or dialog (e.g., Generate, Add to Campaign, Save)
+- **Gold (primary)** — the main action on any panel or dialog (e.g., Generate, Add to Campaign, Save)
 - **Gray (secondary)** — alternative or neutral actions alongside a primary button (e.g., Skip, Cancel, Back)
 - **Ghost (subtle)** — low-emphasis actions that should not compete visually (e.g., inline edit toggles, expand/collapse controls)
 - **Red (destructive)** — actions that delete or permanently remove data; these always require confirmation
@@ -68,15 +74,15 @@ Buttons throughout RealmWeaver follow a consistent design system so you always k
 
 ### Creating and Switching Campaigns
 
-Click the campaign title in the header to return to the **Campaign Selector**. From there you can switch between campaigns, create a new one, or access the **Cross-Campaign Dashboard** for a bird's-eye view of all your campaigns at once.
+Click the campaign title in the header. The menu switches straight to a recent campaign, creates or imports one, or opens **All Campaigns**, a view of everything you have.
 
-### Cross-Campaign Dashboard
+### All Campaigns
 
-The Cross-Campaign Dashboard shows all your campaigns as cards, each displaying entity counts, active plot count, last session date, and DM Style badge. Use the **search bar** at the top to filter campaigns by title or setting name — useful when you have many campaigns and want to jump to one quickly. From this view you can:
+All Campaigns shows your campaigns, the last one you opened first, each displaying entity counts, active plot count, last session date, and DM Style badge. Use the **search bar** at the top to filter campaigns by title or setting name — useful when you have many campaigns and want to jump to one quickly. **More actions** on a campaign holds duplicate, a second table and delete. From this view you can:
 
 - Switch to any campaign with one click
 - Duplicate a campaign (useful for branching what-if scenarios)
-- Start a **New table**: run the same campaign for a second group. It copies your world, adventures, plots, leads and planned sessions, and leaves behind what the first group did: played sessions, player characters, deaths, discoveries and plot countdowns. After that the two tables never affect each other
+- **Start another table**: run the same campaign for a second group. It copies your world, adventures, plots, leads and planned sessions, and leaves behind what the first group did: played sessions, player characters, deaths, discoveries and plot countdowns. After that the two tables never affect each other
 - Delete a campaign you no longer need
 
 ### Campaign Setting Editor
@@ -546,7 +552,7 @@ Available from the **Quick Tools** panel in the Session Runner, and from the sid
 
 Each entry can be linked to specific entities — the NPC who holds the secret, the location where the clue can be found, the faction the revelation implicates. Use the category filter tabs to focus on one type at a time, and record that the party learned an entry when the moment comes. The entry goes in the live session's log, or in a log called "Outside a session" when no session is running. Press **Party learned this**, or **Only one character learned this**; **Take back** undoes either one. A lead's own people and places list it on their pages too.
 
-**Wire your mysteries together.** A clue can name the revelation it *supports*, and a revelation can be marked **vital** with a "clues needed" count (three by default — the classic three-clue rule: give a vital answer three independent paths, so one missed clue never dead-ends the mystery). Every revelation card shows its count at a glance, like "1 of 3 clues," and the **Continuity Checker** watches the whole web for you: a vital revelation running thin on clues, a revelation no clue leads to at all, a secret nothing in the world can surface, or a revealed answer none of whose clues ever came out.
+**Wire your mysteries together.** A clue can name the revelation it *supports*, and a revelation can be marked **vital** with a "clues needed" count (three by default — the classic three-clue rule: give a vital answer three independent paths, so one missed clue never dead-ends the mystery). Every revelation card shows its count at a glance, like "1 of 3 clues," and the **Continuity Checker** leaves you a note when a vital revelation could use another clue, when no clue points at an answer yet, or when a lead isn't linked to anything. These are only notes: you can bring any lead into play however you like.
 
 **Generate ten, keep what you like.** One button asks the AI for about ten fresh secrets and clues drawn from your world. They arrive as checkable cards — keep the ones you like, discard the rest for free. Kept entries arrive unrevealed, ready to wire in. Over-preparing is supposed to be cheap; now it is.
 

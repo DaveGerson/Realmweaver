@@ -529,8 +529,10 @@ function checkDuplicateNames(campaign: Campaign, makeId: MakeId): ContinuityIssu
 // ─── Rule 9: Mystery Edges (E1/E2) ────────────────────────────────────────────
 
 /**
- * Four lints over the `Secret.revealsSecretId` mystery-edge ontology (E1) and
- * its Three-Clue Rule amendment (E2, Option 3's per-revelation `cluesNeeded`).
+ * Four gentle notes over the `Secret.revealsSecretId` mystery-edge ontology and
+ * its Three-Clue Rule (`cluesNeeded` per answer). All four are `info`: advice for
+ * the GM, who may bring any lead into play in any way, so none counts toward the
+ * header's red number and none claims a lead can never reach the party.
  *
  * Shared definitions, identical to `utils/backlinkUtils.ts`'s inbound-clue
  * sweep and `SecretsTracker`'s inbound-clue badge:
@@ -548,8 +550,8 @@ function checkDuplicateNames(campaign: Campaign, makeId: MakeId): ContinuityIssu
  * (`category`, `linkedEntityIds`): an old save's unrevealed
  * revelation with no inbound clue, or an unrevealed secret with no
  * `linkedEntityIds`, reports one of these on first open even though the GM
- * never touched a new field. That is deliberate — both are real gaps in the
- * world as authored, not artifacts of adopting the new schema.
+ * never touched a new field. A lead kept with no link is a normal way to prep; the
+ * note only says where things stand.
  */
 function checkMysteryEdges(campaign: Campaign, makeId: MakeId): ContinuityIssue[] {
   const issues: ContinuityIssue[] = [];
@@ -575,33 +577,33 @@ function checkMysteryEdges(campaign: Campaign, makeId: MakeId): ContinuityIssue[
 
     if (isRevelation && unrevealed) {
       if (inbound === 0) {
-        // unreachable-revelation (error) — nothing in the campaign can lead
-        // the party here, vital or not.
+        // unreachable-revelation (info): no clue points at this answer yet, vital
+        // or not. The GM can still bring it in another way.
         issues.push({
           id: makeId('unreachable-revelation'),
-          severity: 'error',
+          severity: 'info',
           ruleId: 'unreachable-revelation',
-          title: 'Revelation has no clues pointing at it',
-          description: `"${secret.title}" is an unrevealed revelation with no clues pointing at it. Nothing in the campaign can lead the party to it.`,
+          title: 'An answer no clue points at yet',
+          description: `"${secret.title}": No clue points at this answer yet.`,
           entityIds: [secret.id],
           entityTypes: ['secret'],
-          suggestedFix: 'Open Leads & Lore and set "Supports revelation" to this entry on at least one clue.',
+          suggestedFix: 'If you want a way in, open Leads & Lore and set "Supports revelation" to this answer on a clue.',
         });
       } else if (secret.isVital) {
-        // three-clue (warning) — zero inbound is deliberately excluded above
-        // so this rule and the unreachable error never double-report the
-        // same revelation.
+        // three-clue (info) — zero inbound is deliberately excluded above
+        // so this note and the unreachable one never both speak of the
+        // same answer.
         const threshold = secret.cluesNeeded ?? 3;
         if (inbound < threshold) {
           issues.push({
             id: makeId('three-clue'),
-            severity: 'warning',
+            severity: 'info',
             ruleId: 'three-clue',
-            title: 'Vital revelation is short on clues',
-            description: `"${secret.title}" is marked vital but only has ${inbound} of the ${threshold} clue(s) it needs pointing at it.`,
+            title: 'A vital answer could use another clue',
+            description: `"${secret.title}": You planned ${threshold} clues for this vital answer; it has ${inbound}.`,
             entityIds: [secret.id],
             entityTypes: ['secret'],
-            suggestedFix: 'Add another clue and set its "Supports revelation" to this entry, or lower the clues-needed threshold.',
+            suggestedFix: 'If you want more ways in, point another clue at it with "Supports revelation", or lower the number of clues.',
           });
         }
       }
@@ -618,31 +620,31 @@ function checkMysteryEdges(campaign: Campaign, makeId: MakeId): ContinuityIssue[
           id: makeId('revelation-without-revealed-clues'),
           severity: 'info',
           ruleId: 'revelation-without-revealed-clues',
-          title: 'Revealed revelation has only hidden clues',
-          description: `"${secret.title}" has been revealed, but none of the clues pointing at it have been revealed. The party may have learned it another way — worth confirming.`,
+          title: 'A learned answer whose clues are not recorded',
+          description: `"${secret.title}" is learned; none of its clues is recorded as learned. The party may have worked it out another way.`,
           entityIds: [secret.id],
           entityTypes: ['secret'],
-          suggestedFix: 'Reveal one of the supporting clues, or leave it as-is if the party found this out some other way.',
+          suggestedFix: 'Nothing to do; if the party did learn one of its clues, record it with "Party learned this".',
         });
       }
     }
 
     if (unrevealed) {
-      // undeliverable-secret (warning) — any category. May co-fire with
-      // unreachable-revelation on the same brand-new revelation: different
-      // findings (no anchor in the world vs. no clue structure), both
-      // actionable.
+      // undeliverable-secret (info) — any category. May co-fire with
+      // unreachable-revelation on the same brand-new answer: different notes
+      // (no link in the world vs. no clue structure). A lead with no link drops
+      // into any scene.
       const linked = secret.linkedEntityIds ?? [];
       if (linked.length === 0 && inbound === 0) {
         issues.push({
           id: makeId('undeliverable-secret'),
-          severity: 'warning',
+          severity: 'info',
           ruleId: 'undeliverable-secret',
-          title: 'Secret has no way to reach the players',
-          description: `"${secret.title}" is unrevealed, is not linked to any entity, and has no clue pointing at it. No NPC, location, item, or clue in the world can ever surface it.`,
+          title: 'A lead with no links yet',
+          description: `"${secret.title}": Nothing links to this lead yet; it can still come up in any scene.`,
           entityIds: [secret.id],
           entityTypes: ['secret'],
-          suggestedFix: 'Link this entry to an NPC, location, item, or plot, or point a clue at it.',
+          suggestedFix: 'Link it to an NPC, location, item or plot if you want it tied to somewhere in particular.',
         });
       }
     }

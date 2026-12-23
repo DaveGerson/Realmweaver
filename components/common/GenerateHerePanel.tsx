@@ -1,5 +1,6 @@
 
 import React, { useId, useState } from 'react';
+import { useKeepRecordLayout } from '@/components/common/RecordLayout';
 import { Icons } from '@/components/common/Icons';
 import { Button } from '@/components/common/Button';
 import { textareaBaseClasses } from '@/components/common/Textarea';
@@ -135,6 +136,7 @@ export const GenerateHerePanel: React.FC<GenerateHerePanelProps> = ({
   disabledReason,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  useKeepRecordLayout(isOpen);
   const [prompt, setPrompt] = useState(defaultPrompt);
 
   const handleOpen = () => {

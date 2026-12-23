@@ -14,13 +14,15 @@ left out. Checked against the AI DM app's `main` at commit `00de8a9f` on 2026-12
 | **Wrap up** | Recap, plot changes, loose ends, who appeared, a player recap, all saved in one step |
 | **Between sessions** | Story digest and questions over your notes, world simulation, continuity checks, a second table for another group |
 
+The two apps also share one look: see [look-and-feel.md](../design/look-and-feel.md).
+
 ## What is left out, and why
 
 | Left out | Why |
 |---|---|
 | The AI narrator, its play table and its agents ("played by", key figures) | This is the AI DM |
 | The game engine, host service and Neo4j store | They exist to run AI games. Realmweaver saves in the browser |
-| Voices, scene pictures, moods and weather effects | They dress the AI DM's narration |
+| Voices, painted scenes, and scene moods and weather | They dress the AI DM's narration. A person's or place's own page still keeps its mood, weather and drawing |
 | Write-back from an AI game, game copies, and shared worlds | They connect AI games to a campaign. A copied campaign or a second table covers a human GM's need |
 | The GM screen's audits of the AI, spoiler checks, and table and DM-flavour settings | They steer or check the AI DM |
 | "Play with the AI DM", play-test, and "share with the DM" switches | They start or feed an AI game |
@@ -29,7 +31,6 @@ left out. Checked against the AI DM app's `main` at commit `00de8a9f` on 2026-12
 | Installing it as an app | It needs the host to serve the page. Realmweaver runs in the browser tab |
 | Research that runs on the host | It needs the host service. Lore lookup, the notes digest and questions cover it from the campaign itself |
 | The archive for deleted campaigns | It lives on the host. Here, deleting asks first, and JSON export is the way to keep a copy |
-| The illustrated page layouts and light theme | A different look, not a different capability |
 
 Files move both ways. A field only the AI DM app uses is carried through JSON import and export untouched.
 

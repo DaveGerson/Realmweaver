@@ -1,3 +1,4 @@
+import type { PageAtmosphere } from './PageAtmosphere';
 
 // types/NPC.ts
 import type { HistoryEntry } from './common';
@@ -14,7 +15,7 @@ export interface EntityRelationship {
 /** An NPC's current life state in this campaign. Undead is a life state; the creature type stays in the stat block. */
 export type NPCLifeStatus = 'alive' | 'dead' | 'undead' | 'missing';
 
-export interface NPC {
+export interface NPC extends PageAtmosphere {
   id: string;
   name: string;
   /** Other names this record goes by. Matched in prose like `name`. Non-id-bearing; `undefined` when empty. */

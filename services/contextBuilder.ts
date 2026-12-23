@@ -587,7 +587,8 @@ export function buildCampaignContext(options: ContextOptions): string {
   const allSecrets = campaign.secrets ?? [];
 
   if (allSecrets.length > 0) {
-    const { learned } = readPartyKnowledge(campaign);
+    const { learned, provenance, heldBy } = readPartyKnowledge(campaign);
+    const nameOf = new Map((campaign.playerCharacters ?? []).map(pc => [pc.id, pc.characterSocial?.characterName || 'an unnamed character']));
     // The "scene relevance set": the active scene's own id, its NPCs and its
     // location, plus the current focus entity and any non-null id the editor
     // selection (DM Coach) is pointing at. Empty when none of those are set.
@@ -615,7 +616,10 @@ export function buildCampaignContext(options: ContextOptions): string {
     if (hasBudget()) {
       const unrevealedInScope = allSecrets.filter(s => !learned.has(s.id) && isSceneRelevant(s));
       if (unrevealedInScope.length > 0) {
-        tryAddList(UNREVEALED_SECRETS_HEADER, unrevealedInScope.map(secretEntry), Math.floor(maxChars / 4));
+        tryAddList(UNREVEALED_SECRETS_HEADER, unrevealedInScope.map(s => {
+          const holders = (heldBy[s.id] ?? []).map(({ characterId, where }) => `${nameOf.get(characterId)} ${where}`);
+          return `${secretEntry(s)}${holders.length > 0 ? ` (learned by ${holders.join('; by ')} alone)` : ''}`;
+        }), Math.floor(maxChars / 4));
       }
     }
 
@@ -628,7 +632,7 @@ export function buildCampaignContext(options: ContextOptions): string {
       if (revealed.length > 0) {
         const inScene = revealed.filter(isSceneRelevant);
         const elsewhere = revealed.filter(s => !isSceneRelevant(s));
-        tryAddList(PARTY_KNOWLEDGE_HEADER, [...inScene, ...elsewhere].map(secretEntry), Math.floor(maxChars / 4));
+        tryAddList(PARTY_KNOWLEDGE_HEADER, [...inScene, ...elsewhere].map(s => `${secretEntry(s)} (${provenance[s.id]})`), Math.floor(maxChars / 4));
       }
     }
   }

@@ -1,0 +1,46 @@
+import type React from 'react';
+
+/**
+ * Points the shared slate, amber and accent colours at the illustrated page (`--rw-*`), for a menu or a part that is
+ * written in the desktop palette and shown on a page. One place, so no component carries two sets of classes.
+ */
+export const PAGE_BRIDGE_STYLE: React.CSSProperties = {
+  '--color-white': 'var(--rw-ink)',
+  '--color-slate-50': 'var(--rw-ink)',
+  '--color-slate-100': 'var(--rw-ink)',
+  '--color-slate-200': 'color-mix(in oklab, var(--rw-ink) 88%, var(--rw-paper))',
+  '--color-slate-300': 'color-mix(in oklab, var(--rw-ink) 74%, var(--rw-paper))',
+  '--color-slate-400': 'var(--rw-soft)',
+  '--color-slate-500': 'var(--rw-soft)',
+  '--color-slate-600': 'color-mix(in oklab, var(--rw-ink) 44%, var(--rw-paper))',
+  '--color-slate-700': 'color-mix(in oklab, var(--rw-ink) 28%, var(--rw-paper))',
+  '--color-slate-800': 'color-mix(in oklab, var(--rw-paper) 91%, var(--rw-ink))',
+  '--color-slate-900': 'var(--rw-plate)',
+  '--color-slate-950': 'var(--rw-paper)',
+  '--color-amber-50': 'var(--rw-ink)',
+  '--color-amber-100': 'color-mix(in oklab, var(--rw-rubric) 78%, var(--rw-ink))',
+  '--color-amber-200': 'color-mix(in oklab, var(--rw-rubric) 78%, var(--rw-ink))',
+  '--color-amber-300': 'color-mix(in oklab, var(--rw-rubric) 78%, var(--rw-ink))',
+  '--color-amber-400': 'var(--rw-rubric)',
+  '--color-amber-500': 'var(--rw-rubric)',
+  '--color-rose-50': 'color-mix(in oklab, #be123c 80%, var(--rw-ink))',
+  '--color-rose-100': 'color-mix(in oklab, #be123c 80%, var(--rw-ink))',
+  '--color-rose-200': 'color-mix(in oklab, #be123c 76%, var(--rw-ink))',
+  '--color-rose-300': 'color-mix(in oklab, #be123c 72%, var(--rw-ink))',
+  '--color-red-50': 'color-mix(in oklab, #b91c1c 80%, var(--rw-ink))',
+  '--color-red-100': 'color-mix(in oklab, #b91c1c 80%, var(--rw-ink))',
+  '--color-red-200': 'color-mix(in oklab, #b91c1c 76%, var(--rw-ink))',
+  '--color-red-300': 'color-mix(in oklab, #b91c1c 72%, var(--rw-ink))',
+  '--color-emerald-50': 'color-mix(in oklab, #047857 56%, var(--rw-ink))',
+  '--color-emerald-100': 'color-mix(in oklab, #047857 56%, var(--rw-ink))',
+  '--color-emerald-200': 'color-mix(in oklab, #047857 54%, var(--rw-ink))',
+  '--color-emerald-300': 'color-mix(in oklab, #047857 52%, var(--rw-ink))',
+  '--color-sky-50': 'color-mix(in oklab, #0369a1 80%, var(--rw-ink))',
+  '--color-sky-100': 'color-mix(in oklab, #0369a1 80%, var(--rw-ink))',
+  '--color-sky-200': 'color-mix(in oklab, #0369a1 76%, var(--rw-ink))',
+  '--color-sky-300': 'color-mix(in oklab, #0369a1 72%, var(--rw-ink))',
+  '--color-violet-100': 'color-mix(in oklab, #6d28d9 45%, var(--rw-ink))',
+  '--color-teal-100': 'color-mix(in oklab, #0f766e 45%, var(--rw-ink))',
+  '--color-teal-200': 'color-mix(in oklab, #0f766e 76%, var(--rw-ink))',
+  '--color-violet-200': 'color-mix(in oklab, #6d28d9 76%, var(--rw-ink))',
+} as React.CSSProperties;

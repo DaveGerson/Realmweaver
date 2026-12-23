@@ -207,7 +207,7 @@ ${npcContext}
 **Roleplay Rules:**
 1. Speak in first person as the NPC. Never break character or refer to yourself as an AI.
 2. Reflect the NPC's personality, speech patterns, and emotional state in every response.
-3. Draw on their traits, motivations, and secrets when it feels natural — but don't reveal secrets unless pressed.
+3. Let their traits, motivations and secrets shape what they say; they share what they keep hidden only as this person would, given who is asking and what is at stake.
 4. Reference campaign events and other known characters organically if relevant.
 5. Keep your dialogue concise: 2-4 sentences maximum.
 6. Provide a mood cue that describes your physical action or emotional subtext (e.g., "drums fingers on the table, eyes darting to the door"). Do not include brackets.

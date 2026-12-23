@@ -159,7 +159,10 @@ test('switch between campaigns shows correct data', async ({ page }) => {
   // Open header dropdown and create a second campaign
   await openCampaignSelector(page);
   // Now on the campaign selector — click "Create New Campaign" in the selector
-  await page.getByRole('button', { name: /create new campaign/i }).click();
+  // On a phone the page's links are behind Menu.
+  const menu = page.getByRole('button', { name: 'Menu', exact: true });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole('button', { name: 'New campaign', exact: true }).click();
 
   await createCampaign(page, {
     title: 'Campaign Beta',
@@ -175,16 +178,12 @@ test('switch between campaigns shows correct data', async ({ page }) => {
 
   // Both campaigns appear in the selector list (CrossCampaignDashboard heading)
   await expect(page.getByRole('heading', { name: /all campaigns|your campaigns/i })).toBeVisible();
-  await expect(page.getByText('Campaign Alpha')).toBeVisible();
-  await expect(page.getByText('Campaign Beta')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Campaign Alpha' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Campaign Beta' })).toBeVisible();
 
   await page.screenshot({ path: 'e2e/screenshots/campaign-selector-both.png' });
 
-  // Click the "Continue" button on Campaign Alpha's card to load it.
-  // CrossCampaignDashboard uses a "Continue" button per card (the title h2 is not clickable).
-  // Locate the card by finding the heading, then navigating up to the card container to click Continue.
-  const alphaCard = page.locator('.group').filter({ hasText: 'Campaign Alpha' });
-  await alphaCard.getByRole('button', { name: /continue/i }).click();
+  await page.getByRole('button', { name: 'Open campaign “Campaign Alpha”' }).click();
   await expect(
     page.locator('aside').getByRole('heading', { name: 'Campaign Alpha' })
   ).toBeVisible({ timeout: 5000 });
@@ -208,14 +207,12 @@ test('delete campaign removes it from selector', async ({ page }) => {
 
   // Navigate to selector
   await openCampaignSelector(page);
-  await expect(page.getByText('Doomed Campaign')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Doomed Campaign' })).toBeVisible();
 
   // CrossCampaignDashboard uses useConfirmDialog with confirmLabel 'Delete Campaign'.
-  // Click the delete button once, then confirm in the dialog overlay.
-  const doomedCard = page.locator('.group').filter({ hasText: 'Doomed Campaign' });
-  const deleteBtn = doomedCard.getByRole('button', { name: /^delete doomed campaign$/i });
-  await expect(deleteBtn).toBeVisible({ timeout: 3000 });
-  await deleteBtn.click();
+  // Delete is in the campaign's "More actions" menu; then confirm in the dialog overlay.
+  await page.getByRole('button', { name: /more actions for “?doomed campaign/i }).click();
+  await page.getByRole('button', { name: 'Delete Doomed Campaign' }).click();
 
   // ConfirmDialog overlay appears with "Delete Campaign" confirm button
   const confirmBtn = page.locator('[role="dialog"]').getByRole('button', { name: /delete campaign/i });
@@ -225,12 +222,12 @@ test('delete campaign removes it from selector', async ({ page }) => {
   await page.screenshot({ path: 'e2e/screenshots/campaign-deleted.png' });
 
   // Campaign no longer in the list
-  await expect(page.getByText('Doomed Campaign')).not.toBeVisible({ timeout: 5000 });
+  await expect(page.getByRole('heading', { name: 'Doomed Campaign' })).not.toBeVisible({ timeout: 5000 });
 
   // With no campaigns left, the dashboard shows the empty state message or the app
   // returns to the welcome screen.
   const emptyState = page.getByText(/no campaigns yet|haven't created any campaigns/i);
-  const welcomeHeading = page.getByText(/welcome to realmweaver/i);
+  const welcomeHeading = page.getByRole('heading', { level: 1, name: 'RealmWeaver' });
   await expect(emptyState.or(welcomeHeading)).toBeVisible({ timeout: 5000 });
 });
 
@@ -242,7 +239,7 @@ test('campaign creator requires a title before submitting', async ({ page }) => 
   await gotoFresh(page);
 
   // Navigate to the creator — Phase F shows template selector first
-  await page.getByRole('button', { name: /create a campaign/i }).click();
+  await page.getByRole('button', { name: /build and run a campaign/i }).click();
   await expect(page.getByRole('heading', { name: /start with a template/i })).toBeVisible({ timeout: 5000 });
 
   // Skip templates to reach the campaign form

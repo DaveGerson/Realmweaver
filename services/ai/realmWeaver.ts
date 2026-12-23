@@ -9,8 +9,8 @@ export const npcSchema = {
   properties: {
     name: { type: 'string', description: "The NPC's full name, title, or alias." },
     description: { type: 'string', description: "A detailed physical description of the NPC, including their typical attire." },
-    traits: { type: 'string', description: "A list of 2-3 distinct, actionable personality traits or physical mannerisms. These should be things a game master can physically act out or say. e.g., 'Constantly fiddles with a strange coin; avoids eye contact when lying; speaks with a pronounced lisp.'" },
-    exampleQuote: { type: 'string', description: "A single, characteristic line of dialogue that captures the NPC's personality." },
+    traits: { type: 'string', description: "2-3 concrete, grounded behavioral or speech habits a GM can play at the table (directness, sentence pace, what practical detail they notice or topic they dodge, and at most one ordinary physical habit; e.g., 'Answers in clipped ledger-like phrases; checks everyone's boots before meeting their eyes; taps a thumb on the table edge when pressed.'). Never use cartoonish accents or phonetic eye-dialect, theatrical gimmicks, or vague vibe labels ('gruff', 'wry', 'cynical', 'sharp-tongued', 'roguish')." },
+    exampleQuote: { type: 'string', description: "A single ordinary, plain spoken line the NPC would say in the middle of a practical job or conversation, using everyday words and natural contractions (e.g., 'Set the crates by the dry wall — the roof leaks over the stairs.'). Never write a motto, proverb, catchphrase, stacked metaphor, or tough-guy boast." },
     backstory: { type: 'string', description: "A concise but compelling backstory for the NPC." },
     motivations: { type: 'string', description: "The NPC's primary goals, desires, and motivations." },
     secrets: { type: 'string', description: "A key secret the NPC is hiding or something important they know." },
@@ -30,7 +30,7 @@ export const locationSchema = {
         // below normalises whatever comes back (including nothing at all).
         aspects: {
             type: 'array',
-            description: "2-3 short, evocative SENSORY one-liners (sight, sound, smell, texture) a GM can read aloud or paraphrase on the fly — lighter and punchier than the full description. e.g. 'Damp stone smells of tallow smoke', 'A draft hums one low note through the cracks.'",
+      description: '2-3 short, plainspoken SENSORY one-liners (sight, sound, smell, texture) a GM can read aloud or paraphrase on the fly — lighter and punchier than the full description.',
             items: { type: 'string' },
         },
     },
@@ -73,7 +73,7 @@ const itemMechanicsSchema = {
             },
         },
         chargesMax: { type: 'integer', description: "Maximum number of charges." },
-        recharge: { type: 'string', enum: ['dawn', 'dusk', 'short_rest', 'long_rest', 'none'], description: "When charges recharge." },
+        recharge: { type: 'string', enum: ['dawn', 'dusk', 'midnight', 'short_rest', 'long_rest', 'day', 'none'], description: "When charges recharge." },
         rechargeAmount: { type: 'string', description: "Dice or count regained per recharge, e.g. '1d6+1' or 'all'." },
         spellDc: { type: 'integer', description: "Fixed spell save DC used by spells or abilities from this item." },
         spellAttack: { type: 'integer', description: "Fixed spell attack bonus used by this item." },
@@ -94,7 +94,7 @@ const itemMechanicsSchema = {
                 required: ['name', 'text'],
             },
         },
-        actionType: { type: 'string', enum: ['action', 'bonus_action', 'reaction', 'passive'] },
+        actionType: { type: 'string', enum: ['action', 'bonus_action', 'reaction', 'passive', 'special'] },
         summary: { type: 'string', description: "Short one-line summary of the item's key mechanics." },
     },
 };
@@ -131,23 +131,23 @@ export const skillCheckSchema = {
 export const sceneLinkInstructions = 'For each scene, connect the preparation to the campaign. Use the supplied local IDs, or exact full names for records without IDs (including records you create together). Put only NPCs actually present in npcIds and the single place of the action in locationId. Use mentionedEntityIds for relevant offstage people, other places, factions, items and story threads. Leave unknown links empty. Never invent IDs or print them in prose.';
 
 export const sceneSchema = {
-    type: 'object',
-    properties: {
-        title: { type: 'string', description: "A short, descriptive title for the scene (e.g., 'Graveyard Ambush')." },
-        type: { type: 'string', enum: ['combat', 'social', 'exploration', 'puzzle'], description: "The primary type of challenge or interaction in the scene." },
-        readAloudText: { type: 'string', description: "Detailed, evocative 'box text' to be read aloud to the players to set the scene." },
-        gmNotes: { type: 'string', description: "GM-only notes describing the scene's goals, character motivations, potential outcomes, and hidden details." },
-        skillChecks: {
-            type: 'array',
-            description: "A list of 1-3 specific skill checks players might make in this scene.",
-            items: skillCheckSchema,
-        },
-        npcIds: { type: 'array', items: { type: 'string' }, description: 'IDs of NPCs present in this scene, or exact names if created together. Use [] for none.' },
-        locationId: { type: 'string', description: 'ID of the place where this scene happens, or its exact name if created together. Omit if unknown.' },
-        mentionedEntityIds: { type: 'array', items: { type: 'string' }, description: 'IDs or exact names of other relevant records referenced by this scene, including offstage people and plot threads. Use [] for none.' },
-        rewards: { type: 'string', description: "A description of any treasure, items, gold, or experience points awarded in this scene." },
+  type: 'object',
+  properties: {
+    title: { type: 'string', description: "A short, descriptive title for the scene (e.g., 'Graveyard Ambush')." },
+    type: { type: 'string', enum: ['combat', 'social', 'exploration', 'puzzle'], description: 'The primary type of challenge or interaction in the scene.' },
+    readAloudText: { type: 'string', description: "Concrete, grounded 'box text' to be read aloud to the players to set the scene." },
+    gmNotes: { type: 'string', description: "GM-only notes describing the scene's goals, character motivations, potential outcomes, and hidden details." },
+    skillChecks: {
+      type: 'array',
+      description: 'A list of 1-3 specific skill checks players might make in this scene.',
+      items: skillCheckSchema,
     },
-    required: ['title', 'type', 'readAloudText', 'gmNotes', 'skillChecks', 'rewards', 'npcIds', 'mentionedEntityIds'],
+    npcIds: { type: 'array', items: { type: 'string' }, description: 'IDs of NPCs present in this scene, or exact names if created together. Use [] for none.' },
+    locationId: { type: 'string', description: 'ID of the place where this scene happens, or its exact name if created together. Omit if unknown.' },
+    mentionedEntityIds: { type: 'array', items: { type: 'string' }, description: 'IDs or exact names of other relevant records referenced by this scene, including offstage people and plot threads. Use [] for none.' },
+    rewards: { type: 'string', description: 'A description of any treasure, items, gold, or experience points awarded in this scene.' },
+  },
+  required: ['title', 'type', 'readAloudText', 'gmNotes', 'skillChecks', 'rewards', 'npcIds', 'mentionedEntityIds'],
 };
 
 export const adventureWithScenesSchema = {
@@ -258,12 +258,12 @@ const npcConfig: EntityGenerationConfig = {
   personaVariant: 'assistant',
   schema: npcSchema,
   fieldInstructions: `- **name:** The NPC's full name, title, or alias.
-- **description:** A brief but evocative physical description. Focus on details that are immediately noticeable.
-- **traits:** Actionable roleplaying notes. How does the GM portray them? What are their mannerisms or speech patterns?
-- **exampleQuote:** A single line of dialogue that perfectly captures their personality.
+- **description:** A brief, concrete physical description. Focus on details that are immediately noticeable.
+- **traits:** 2-3 concrete, grounded behavioral or speech habits a GM can play (directness, sentence pace, what they notice or dodge, and at most one ordinary physical habit). Never use cartoonish accents or phonetic eye-dialect, theatrical gimmicks, or vague vibe labels ("gruff", "wry", "cynical", "sharp-tongued", "roguish").
+- **exampleQuote:** A single ordinary, plain spoken line the NPC would say in the middle of a practical job or conversation (everyday words, natural contractions — never a motto, proverb, catchphrase, stacked metaphor, or tough-guy boast).
 - **backstory:** A concise summary of their history and their role in the story.
 - **motivations:** What does this character want, and what are they actively doing to achieve it?
-- **secrets:** A crucial piece of hidden information, a plot twist, or a vulnerability. This is for the GM's eyes only.
+- **secrets:** What the NPC hides or knows; the party may learn it in play.
 - **stats:** A TTRPG-agnostic suggestion for their capabilities (e.g., "Use 'Guard' stats, but add a poison dagger attack.").`,
   postProcess: (data) => ({ ...data, knowsPlayerHistory: [], relationships: [], history: [] }),
 };
@@ -274,9 +274,9 @@ const locationConfig: EntityGenerationConfig = {
   personaVariant: 'assistant',
   schema: locationSchema,
   fieldInstructions: `- **name:** The name of the location.
-- **description:** A "read-aloud" description focusing on sensory details (sight, sound, smell) to set the scene for players. Keep it evocative but concise.
-- **secrets:** Hidden details, lore, or clues that players can discover through investigation. Frame these as "investigation" opportunities (e.g., "A DC 15 Investigation check on the bookshelf reveals a false book that acts as a lever.").
-- **aspects:** 2-3 short, evocative sensory one-liners (sight, sound, smell, texture) a GM can read aloud or paraphrase without consulting the full description — lighter and punchier, distinct from it rather than a restatement.`,
+- **description:** A "read-aloud" description focusing on concrete sensory details (sight, sound, smell) to set the scene for players. Keep it plainspoken and concise.
+- **secrets:** Hidden details, lore or clues the party may come across in play.
+- **aspects:** 2-3 short, plainspoken sensory one-liners (sight, sound, smell, texture) a GM can read aloud or paraphrase without consulting the full description — lighter and punchier, distinct from it rather than a restatement.`,
   // A missing/malformed `aspects` from the model must never crash the
   // generation flow — normalizeAspects tolerates absence, returning
   // `undefined` rather than throwing (Lazy DM step 5).
@@ -342,7 +342,7 @@ const sceneConfig: EntityGenerationConfig = {
   schema: sceneSchema,
   fieldInstructions: `- **title:** A clear, descriptive title for the scene.
 - **type:** The primary type of encounter.
-- **readAloudText:** High-quality, evocative text to be read aloud to players to set the scene.
+- **readAloudText:** Grounded, plainspoken text to be read aloud to players to set the scene.
 - **gmNotes:** A comprehensive overview for the GM. This MUST include the scene's primary goal, setup details, potential complications, and information on any monsters or antagonists present (including their tactics).
 - **skillChecks:** Explicitly defined skill checks with a skill, a DC, and a clear description of what success and failure mean.
 - **rewards:** Any treasure, items, information, or other rewards players might gain.
@@ -375,10 +375,6 @@ const adventureConfig: EntityGenerationConfig = {
         } else {
           scene.skillChecks = [];
         }
-        // FIX: sceneSchema never returns npcIds/status (finding #7) — the
-        // real-provider path only supplies title/type/readAloudText/gmNotes/
-        // skillChecks/rewards, so default both here before the data reaches
-        // campaignService.createFullAdventure.
         scene.npcIds = scene.npcIds ?? [];
         scene.status = scene.status ?? 'planned';
       });
@@ -475,14 +471,14 @@ const locationAspectsSchema = {
   properties: {
     aspects: {
       type: 'array',
-      description: "2-3 short, evocative SENSORY one-liners (sight, sound, smell, texture) for this location, ready to read aloud or paraphrase at the table without consulting a full paragraph.",
+      description: '2-3 short, plainspoken SENSORY one-liners (sight, sound, smell, texture) for this location, ready to read aloud or paraphrase at the table without consulting a full paragraph.',
       items: { type: 'string' },
     },
   },
   required: ['aspects'],
 };
 
-const LOCATION_ASPECTS_INSTRUCTIONS = `You are The Prep Architect, an expert TTRPG worldbuilder helping a GM sketch a location fast. Given the location's name and description below, propose 2-3 short, evocative SENSORY one-liners (sight, sound, smell, texture) the GM can read aloud or paraphrase at the table — lighter and punchier than a full paragraph. Each aspect should be distinct from the others and from the description already given, not a restatement of it.
+const LOCATION_ASPECTS_INSTRUCTIONS = `You are The Prep Architect, an expert TTRPG worldbuilder helping a GM sketch a location fast. Given the location's name and description below, propose 2-3 short, plainspoken SENSORY one-liners (sight, sound, smell, texture) the GM can read aloud or paraphrase at the table — lighter and punchier than a full paragraph. Each aspect should be distinct from the others and from the description already given, not a restatement of it.
 
 - **aspects:** 2-3 short sensory one-liners, ready to read aloud or paraphrase.`;
 
@@ -496,7 +492,7 @@ const LOCATION_ASPECTS_INSTRUCTIONS = `You are The Prep Architect, an expert TTR
  * malformed model output: the result is always an array, possibly empty.
  */
 export const generateLocationAspects = async (
-  location: { name: string; description: string },
+  location: { id?: string; name: string; description: string },
   campaignContext?: string,
   signal?: AbortSignal,
 ): Promise<string[]> => {
@@ -528,14 +524,14 @@ const MAX_SECRET_DRAFTS = 12;
 const secretDraftSchema = {
   type: 'object',
   properties: {
-    title: { type: 'string', description: 'A short, evocative label for this entry.' },
-    content: { type: 'string', description: 'The actual secret, clue, revelation, or rumor text — what a GM would write down and use at the table.' },
+    title: { type: 'string', description: 'A short, concrete label for this entry.' },
+    content: { type: 'string', description: 'The fact, clue, answer or rumour itself — what a GM would write down and use at the table.' },
     category: {
       type: 'string',
       enum: SECRET_DRAFT_CATEGORIES,
-      description: "One of 'secret' (a plain hidden truth), 'clue' (points toward a revelation), 'revelation' (the truth a mystery builds to), or 'rumor' (something overheard, true or not).",
+      description: "One of 'secret' (a prepared fact), 'clue' (points toward an answer), 'revelation' (the answer a mystery builds to), or 'rumor' (something the party might overhear, true or not).",
     },
-    notes: { type: 'string', description: "Optional GM-only notes on how or where to use this entry. Omit if there's nothing to add." },
+    notes: { type: 'string', description: "Optional GM notes on how or where this might come up in play. Omit if there's nothing to add." },
   },
   required: ['title', 'content', 'category'],
 };
@@ -545,19 +541,19 @@ const secretBatchSchema = {
   properties: {
     secrets: {
       type: 'array',
-      description: 'Roughly ten distinct secrets, clues, revelations, and rumors for this campaign.',
+      description: 'About ten distinct facts, clues, answers and rumours the party might come across in play.',
       items: secretDraftSchema,
     },
   },
   required: ['secrets'],
 };
 
-const SECRET_BATCH_INSTRUCTIONS = `You are The Prep Architect, an expert TTRPG worldbuilder helping a GM over-prepare cheaply for tonight's table. Propose about ten (10) secrets, clues, revelations, and rumors for this campaign — a mix of plain secrets, clues that point toward a bigger revelation, full revelations, and rumors the party might overhear. Each entry should be distinct, plausible, and ready to drop into play without further editing. The GM will keep the ones they like and discard the rest, so favor variety and specificity over polish.
+const SECRET_BATCH_INSTRUCTIONS = `You are The Prep Architect, an expert TTRPG worldbuilder helping a GM over-prepare cheaply for tonight's table. Propose about ten (10) prepared facts, clues toward an answer, the answers themselves, and rumours the party might come across in play — a mix of plain facts, clues that point toward a bigger answer, full answers, and rumours the party might overhear. Each entry should be distinct, plausible, and ready to drop into play without further editing. The GM will keep the ones they like and discard the rest, so favor variety and specificity over polish.
 
-- **title:** A short, evocative label for this entry.
-- **content:** The actual secret, clue, revelation, or rumor text.
+- **title:** A short, concrete label for this entry.
+- **content:** The fact, clue, answer or rumour itself.
 - **category:** One of secret, clue, revelation, or rumor.
-- **notes:** Optional GM-only notes on how or where to use this entry.`;
+- **notes:** Optional GM notes on how or where this might come up in play.`;
 
 /**
  * Model output is made structurally safe HERE, not downstream: accepts a
@@ -612,7 +608,7 @@ export const generateSecretBatch = async (prompt: string, campaignContext?: stri
   return normalizeSecretDrafts(raw);
 };
 
-// --- Custom magic items: fill mechanics from rules text ---------
+// --- Custom magic items — Fill mechanics from rules text ---------
 
 export interface FillItemMechanicsInput {
   id?: string;

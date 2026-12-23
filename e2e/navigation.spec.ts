@@ -19,6 +19,7 @@
 
 import { test, expect } from '@playwright/test';
 import {
+  clickHeaderTool,
   gotoFresh,
   createCampaign,
   enableMockMode,
@@ -108,7 +109,7 @@ test.describe('Navigation', () => {
     // Use the sidebar filter to show the NPC — when a filter is active, all entity
     // groups are expanded regardless of their toggle state.
     const sidebar = page.locator('aside');
-    const filterInput = sidebar.getByPlaceholder(/filter entities/i);
+    const filterInput = sidebar.getByPlaceholder(/filter names/i);
     await expect(filterInput).toBeVisible({ timeout: 3000 });
     await filterInput.fill('Mocked Bjorn');
 
@@ -156,7 +157,7 @@ test.describe('Navigation', () => {
 
     // Use the sidebar filter to reveal the NPC entity button (filter expands all groups)
     const sidebar = page.locator('aside');
-    const filterInput = sidebar.getByPlaceholder(/filter entities/i);
+    const filterInput = sidebar.getByPlaceholder(/filter names/i);
     await expect(filterInput).toBeVisible({ timeout: 3000 });
     await filterInput.fill('Mocked Bjorn');
 
@@ -174,7 +175,7 @@ test.describe('Navigation', () => {
 
     // The sidebar "Recent" heading and the NPC name should now be visible
     await expect(sidebar.getByText(/recent/i).first()).toBeVisible({ timeout: 5000 });
-    await expect(sidebar.getByText('Mocked Bjorn Ironhand')).toBeVisible({ timeout: 5000 });
+    await expect(sidebar.getByText('Mocked Bjorn Ironhand').first()).toBeVisible({ timeout: 5000 });
   });
 
   // -------------------------------------------------------------------------
@@ -182,11 +183,7 @@ test.describe('Navigation', () => {
   // -------------------------------------------------------------------------
 
   test('command palette opens when Search button is clicked', async ({ page }) => {
-    // The Search button in the header opens the command palette
-    // It is labeled "Search (Ctrl+K)" with aria-label containing "Search"
-    const searchBtn = page.locator('header').getByRole('button', { name: /search/i });
-    await expect(searchBtn).toBeVisible({ timeout: 5000 });
-    await searchBtn.click();
+    await clickHeaderTool(page, /search/i);
 
     // The command palette renders as a modal-like overlay with a search input
     // The input has placeholder "Search entities and actions..."

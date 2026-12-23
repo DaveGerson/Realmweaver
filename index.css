@@ -1,16 +1,121 @@
 /**
- * index.css — Tailwind CSS build-time entry point.
+ * index.css — Tailwind CSS build-time entry point and the Realmweaver design system.
  *
- * Replaces the old `<script src="https://cdn.tailwindcss.com">` runtime JIT
- * compiler (see index.html) with a real compiled stylesheet: the
- * `@tailwindcss/vite` plugin (registered in vite.config.ts) scans the project
- * for utility classes and generates a local CSS file instead of shipping a
- * compiler to the browser.
+ * The `@tailwindcss/vite` plugin (registered in vite.config.ts) scans the project
+ * for utility classes and compiles this file into a local stylesheet — there is
+ * no runtime compiler and no remote stylesheet (CSP: style-src/font-src 'self').
+ *
+ * Layout of this file:
+ *   1. @theme      — type families, the two retuned colour ramps, shadows, motion.
+ *   2. Safelist    — runtime-composed entity-accent classes.
+ *   3. @layer base — document defaults: type, headings, focus, selection, scrollbars.
+ *   4. @utility    — the handful of design primitives components compose
+ *                    (surfaces, gilded fills, the app backdrop).
+ *   5. Legacy      — animation polyfills and classes older components still use.
+ *   6. Contrast    — `prefers-contrast: more` lifts the muted text and the hairlines.
+ *
+ * Fonts are self-hosted through @fontsource (imported in index.tsx) so no request
+ * ever leaves the origin.
  */
 @import "tailwindcss";
 
-/*
- * Safelist for runtime-composed entity-accent utilities.
+/* Backend, docs, scripts, and test fixtures are not UI sources. Excluding them
+ * keeps Tailwind's dev watcher from triggering page reloads when they change. */
+@source not "./docs";
+@source not "./tests";
+@source not "./e2e";
+@source not "./scripts";
+@source not "./*.md";
+
+/* ---------------------------------------------------------------------------
+ * 1. Theme tokens
+ * ------------------------------------------------------------------------- */
+@theme {
+  /*
+   * Type. Four families, each with one job:
+   *   sans    Geist             — every piece of UI, labels, the small uppercase eyebrows.
+   *   serif   Literata          — mid-size headings, entity names, and read-aloud prose
+   *                               (DM narration). A text face: sturdy at 14–24px.
+   *   display Cormorant Garamond — page titles and hero moments only (≥ ~24px). High
+   *                               contrast and elegant large; too fine to use small.
+   *   mono    Geist Mono        — dice notation, keyboard hints, code.
+   */
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Literata Variable", "Iowan Old Style", Georgia, serif;
+  --font-display: "Cormorant Garamond Variable", "Literata Variable", Georgia, serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /*
+   * The neutral ramp. Named `slate` because ~36k lines of components already speak
+   * it, but retuned from Tailwind's navy slate to a deep ink with a faint violet
+   * cast (hue 285) — it sits under gold without the "navy + orange" look.
+   * Contrast on the page background (900): 100 → 16:1, 300 → 10.9:1,
+   * 400 → 7.3:1, 500 → 4.2:1.
+   */
+  --color-slate-50: oklch(0.985 0.002 285);
+  --color-slate-100: oklch(0.955 0.005 285);
+  --color-slate-200: oklch(0.905 0.008 285);
+  --color-slate-300: oklch(0.83 0.012 285);
+  --color-slate-400: oklch(0.715 0.016 285);
+  --color-slate-500: oklch(0.575 0.018 285);
+  --color-slate-600: oklch(0.44 0.018 285);
+  --color-slate-700: oklch(0.335 0.017 285);
+  --color-slate-800: oklch(0.248 0.014 285);
+  --color-slate-900: oklch(0.192 0.011 285);
+  --color-slate-950: oklch(0.148 0.009 285);
+
+  /*
+   * The accent ramp. Named `amber` for the same reason; retuned from orange
+   * toward antique gold (hue 84–95 at the light end, bronze at the dark end).
+   * Gold is a light colour: put dark ink on it (`text-slate-950`, 9–13:1),
+   * never white (under 3:1).
+   */
+  --color-amber-50: oklch(0.988 0.02 95);
+  --color-amber-100: oklch(0.962 0.048 93);
+  --color-amber-200: oklch(0.93 0.08 91);
+  --color-amber-300: oklch(0.88 0.112 88);
+  --color-amber-400: oklch(0.83 0.13 84);
+  --color-amber-500: oklch(0.768 0.136 78);
+  --color-amber-600: oklch(0.688 0.13 72);
+  --color-amber-700: oklch(0.59 0.115 66);
+  --color-amber-800: oklch(0.485 0.092 62);
+  --color-amber-900: oklch(0.39 0.07 60);
+  --color-amber-950: oklch(0.29 0.05 58);
+
+  /* Depth. Quiet Linear-style cast shadows; `glow` is the gold halo. */
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.22), 0 8px 24px -18px rgb(0 0 0 / 0.5);
+  --shadow-float: 0 2px 6px rgb(0 0 0 / 0.28), 0 20px 50px -24px rgb(0 0 0 / 0.72);
+  --shadow-glow: 0 0 0 1px oklch(0.83 0.13 84 / 0.35), 0 8px 32px -8px oklch(0.77 0.14 78 / 0.45);
+
+  /* Motion. One curve for things arriving, one for things settling. */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --animate-rise: rise 0.45s var(--ease-out-expo) both;
+  --animate-shimmer: shimmer 1.8s linear infinite;
+  --animate-ember: ember 2.4s ease-in-out infinite;
+  /* A wait (LoadingState): unseen for 300ms so a fast load never flashes, then a short fade. */
+  --animate-loading-reveal: loading-reveal 0.25s ease-out 0.3s both;
+
+  @keyframes loading-reveal {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes shimmer {
+    from { background-position: -200% 0; }
+    to   { background-position: 200% 0; }
+  }
+  @keyframes ember {
+    0%, 100% { opacity: 0.55; transform: scale(1); }
+    50%      { opacity: 1;    transform: scale(1.08); }
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 2. Safelist for runtime-composed entity-accent utilities.
  *
  * Build-time Tailwind only emits CSS for class names it can find as literal
  * strings in source. Several components compose their accent classes from
@@ -34,56 +139,1466 @@
  * intentionally kept broad so a color/shade added to ENTITY_TYPE_CONFIG (or a
  * new template-literal call site using the same palette) doesn't silently
  * regress into unstyled output again.
- */
+ * ------------------------------------------------------------------------- */
 @source inline("{text,bg,border,border-l}-{amber,emerald,violet,sky,orange,cyan,rose,teal,yellow,slate,blue,fuchsia}-{300,400,500,700,900}");
 @source inline("{bg,border}-{amber,emerald,violet,sky,orange,cyan,rose,teal,yellow,slate,blue,fuchsia}-{500,700,900}/{10,20,30,40,50,60}");
 
+/* ---------------------------------------------------------------------------
+ * 3. Document defaults
+ * ------------------------------------------------------------------------- */
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: var(--color-slate-950);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  /*
+   * No pull-to-refresh or rubber-band on the document: a downward drag at the top of the
+   * story must never reload the page mid-turn. Scrolling inside panes (and chaining from a
+   * pane to its page) is unaffected.
+   */
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
+
+  /*
+   * Headings default to the serif; the largest step up to the display face and
+   * the small uppercase "eyebrow" labels (the majority of h3/h4 in this app)
+   * drop to the sans, where letter-spaced caps read crisply.
+   */
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    letter-spacing: -0.006em;
+    text-wrap: balance;
+  }
+  h1 {
+    font-family: var(--font-display);
+    letter-spacing: -0.012em;
+  }
+  /*
+   * Cormorant's default old-style figures make "1" read as "I" ("Session I",
+   * "Round I"). Display text is mostly names and titles, so use lining figures.
+   */
+  h1, h2, h3, h4, .font-display {
+    font-variant-numeric: lining-nums;
+  }
+  :where(h1):is(.text-xs, .text-sm, .text-base, .text-lg) {
+    font-family: var(--font-serif);
+    letter-spacing: -0.006em;
+  }
+  :where(h2, h3):is(.text-2xl, .text-3xl, .text-4xl, .text-5xl) {
+    font-family: var(--font-display);
+    letter-spacing: -0.012em;
+  }
+  :where(h1, h2, h3, h4):is(.uppercase, .text-xs, .text-sm) {
+    font-family: var(--font-sans);
+    letter-spacing: normal;
+  }
+
+  :where(p, li) {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background-color: oklch(0.83 0.13 84 / 0.32);
+    color: var(--color-slate-50);
+  }
+
+  /* A visible, on-brand focus ring for anything that does not draw its own. */
+  :where(a, button, summary, select, input, textarea, [role="button"], [role="tab"], [role="option"], [role="menuitem"], [tabindex]):focus-visible {
+    outline: 2px solid var(--color-amber-400);
+    outline-offset: 2px;
+  }
+
+  :where(kbd) {
+    font-family: var(--font-mono);
+  }
+
+  /* Native checkboxes, radios and sliders in the brand gold, not browser blue. */
+  :where(input[type="checkbox"], input[type="radio"], input[type="range"], progress) {
+    accent-color: var(--color-amber-400);
+  }
+
+  /* Native single-row selects: a drawn arrow in the control's own ink, so it reads on every
+     palette (Classic, the folio, a page's mood, the GM's ink rail and the dialogs over them). */
+  select:not([multiple]):not([size]) {
+    appearance: none;
+    -webkit-appearance: none;
+    background-image:
+      linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%),
+      linear-gradient(-45deg, transparent 42%, currentColor 42% 58%, transparent 58%);
+    background-repeat: no-repeat;
+    background-position: right 1rem center, right 0.625rem center;
+    background-size: 0.375rem 0.375rem;
+  }
+
+  /* High-contrast modes drop drawn images, so the browser's own arrow comes back there. */
+  @media (forced-colors: active) {
+    select:not([multiple]):not([size]) {
+      appearance: auto;
+      -webkit-appearance: auto;
+    }
+  }
+
+  select option {
+    background-color: var(--color-slate-900);
+    color: var(--color-slate-100);
+  }
+
+  /* Scrollbars: quiet by default, legible on hover. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-slate-700) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--color-slate-700);
+    border: 3px solid transparent;
+    border-radius: 9999px;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--color-slate-600);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
 /*
- * Shared surface utilities. Screens that also exist in the AI DM app are kept
- * under the same file names and class names; these definitions give those names
- * this app's slate and amber look.
+ * A `.font-serif` element set at display sizes gets the display face. This has
+ * to sit outside @layer base: the `font-serif` utility it refines lives in the
+ * utilities layer, which beats every base-layer rule.
  */
-@theme {
-  --font-display: Georgia, 'Times New Roman', serif;
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.22), 0 8px 24px -18px rgb(0 0 0 / 0.5);
-  --shadow-float: 0 2px 6px rgb(0 0 0 / 0.28), 0 20px 50px -24px rgb(0 0 0 / 0.72);
-  --animate-shimmer: shimmer 1.8s linear infinite;
-  --animate-ember: ember 2.4s ease-in-out infinite;
+@layer utilities {
+  .font-serif:is(.text-2xl, .text-3xl, .text-4xl, .text-5xl, .text-6xl) {
+    font-family: var(--font-display);
+    letter-spacing: -0.012em;
+    font-variant-numeric: lining-nums;
+  }
+  .font-serif:is(.uppercase) {
+    font-family: var(--font-sans);
+  }
+
+  /* Keep native single-row select labels clear of the right chevron even when px-* is set. */
+  select:not([multiple]):not([size]) {
+    padding-inline-end: 2rem;
+  }
 }
-@keyframes shimmer {
-  from { background-position: 200% 0; }
-  to { background-position: -200% 0; }
-}
-@keyframes ember {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.55; }
-}
-@utility surface-card {
-  background-color: var(--color-slate-800);
-  border: 1px solid var(--color-slate-700);
-}
-@utility surface-page {
-  background-color: var(--color-slate-900);
-  border: 1px solid var(--color-slate-700);
-}
-@utility surface-inset {
+
+/* ---------------------------------------------------------------------------
+ * 4. Design primitives
+ *
+ * Deliberately few. Everything else is plain Tailwind over the tokens above.
+ * ------------------------------------------------------------------------- */
+
+/* The app's atmosphere: ink, a violet glow from the top-left, a low gold ember
+   bottom-right, and a whisper of film grain. Sits under all content. Applied to
+   the non-scrolling app root, so it needs no background-attachment: fixed (and
+   pays no repaint-on-scroll cost). */
+@utility app-backdrop {
   background-color: var(--color-slate-950);
-  border: 1px solid var(--color-slate-700);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.055'/%3E%3C/svg%3E"),
+    radial-gradient(1100px 620px at 8% -12%, oklch(0.34 0.07 295 / 0.55), transparent 70%),
+    radial-gradient(900px 540px at 108% 112%, oklch(0.45 0.09 70 / 0.18), transparent 70%),
+    linear-gradient(180deg, var(--color-slate-900), var(--color-slate-950));
 }
+
+/*
+ * Primitives that cast a shadow do it through Tailwind's shadow variables
+ * (--tw-shadow / --tw-inset-shadow) and the same composite box-shadow Tailwind
+ * emits, never a bare `box-shadow`. A bare one would silently replace the
+ * --tw-ring-shadow a `focus-visible:ring-*` adds — i.e. erase the focus ring.
+ */
+
+/* A raised card: calm tonal separation, crisp hairline edge, quiet cast shadow. */
+@utility surface-card {
+  background-color: oklch(0.225 0.013 285);
+  background-image: none;
+  border: 1px solid rgb(255 255 255 / 0.07);
+  --tw-shadow: var(--shadow-card);
+  box-shadow: var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+/* A recessed well for inputs, logs and code. */
+@utility surface-inset {
+  background-color: oklch(0.145 0.009 285 / 0.9);
+  border: 1px solid rgb(255 255 255 / 0.07);
+  --tw-inset-shadow: inset 0 1px 1px rgb(0 0 0 / 0.25);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow, 0 0 #0000);
+}
+
+/* Frosted chrome for the header, drawers and floating panels. */
 @utility surface-glass {
-  background-color: color-mix(in oklab, var(--color-slate-900) 90%, transparent);
-  backdrop-filter: blur(12px);
+  background-color: oklch(0.19 0.011 285 / 0.72);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
 }
+
+/* The page of a book: where read-aloud prose lives. Quiet
+   ink ground with a crisp hairline edge and subtle cast shadow. */
+@utility surface-page {
+  background-color: oklch(0.178 0.01 285);
+  background-image: none;
+  border: 1px solid rgb(255 255 255 / 0.07);
+  --tw-shadow: var(--shadow-card);
+  box-shadow: var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+/* Matte antique gold: the primary-action fill. Pair with `text-slate-950`.
+   The gold carries its own dark ink: inside the illustrated page the table's colour bridge
+   (`TABLE_PAGE_BRIDGE_STYLE`) re-points `slate-950` at the paper, which would put cream words
+   on gold; pinning `--color-slate-950` here keeps dark ink on gold in both light and dark modes. */
 @utility bg-gilded {
-  background-color: var(--color-amber-600);
-  color: white;
+  --color-slate-950: oklch(0.148 0.009 285);
+  --color-slate-900: oklch(0.192 0.011 285);
+  --color-amber-400: oklch(0.83 0.13 84);
+  background-color: oklch(0.83 0.13 84);
+  background-image: none;
+  color: var(--color-slate-950);
+  --tw-inset-shadow: 0 0 #0000;
+  --tw-shadow: 0 1px 2px rgb(0 0 0 / 0.28);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
+
+/* Gold-leaf lettering for display words. */
+@utility text-gilded {
+  background-image: linear-gradient(180deg, oklch(0.93 0.09 92), oklch(0.82 0.14 82) 55%, oklch(0.7 0.14 70));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* A thin gold rule that fades at both ends. */
 @utility rule-gilded {
   height: 1px;
-  background-image: linear-gradient(90deg, transparent, var(--color-amber-600), transparent);
+  background-image: linear-gradient(90deg, transparent, oklch(0.83 0.13 84 / 0.55), transparent);
 }
+
+/* Skeleton shimmer. */
 @utility shimmer {
-  background-image: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.06) 50%, transparent);
+  background-image: linear-gradient(90deg, rgb(255 255 255 / 0) 0%, rgb(255 255 255 / 0.06) 50%, rgb(255 255 255 / 0) 100%);
   background-size: 200% 100%;
   animation: var(--animate-shimmer);
+}
+
+/* ---------------------------------------------------------------------------
+ * 5. Legacy classes and animation polyfills
+ *
+ * `animate-in` + modifiers is a hand-rolled stand-in for the tailwindcss-animate
+ * plugin (kept to avoid a dependency); the rest are classes older components
+ * still reference. These used to live in an inline <style> in index.html.
+ * ------------------------------------------------------------------------- */
+
+/* Legacy scoped scrollbar — the global scrollbar above now covers it. */
+.custom-scrollbar {
+  scrollbar-width: thin;
+}
+
+/* AI generation loading — quill-writing pulse */
+@keyframes quill-writing {
+  0%, 100% { opacity: 0.3; }
+  50%      { opacity: 1; }
+}
+.animate-quill {
+  animation: quill-writing 1.5s ease-in-out infinite;
+}
+
+/* View / panel fade-in */
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-in {
+  animation: fade-in 0.25s var(--ease-out-expo);
+}
+
+/* Parchment card: now a quiet vellum sheen over the card surface. */
+.card-parchment {
+  background:
+    radial-gradient(circle at 30% 0%, oklch(0.83 0.13 84 / 0.05), transparent 55%),
+    linear-gradient(180deg, var(--color-slate-800), oklch(0.215 0.012 285));
+  position: relative;
+  overflow: hidden;
+}
+
+@keyframes tw-fade-in   { from { opacity: 0; }             to { opacity: 1; }            }
+@keyframes tw-zoom-in   { from { transform: scale(0.96); } to { transform: scale(1); }   }
+@keyframes tw-slide-in-from-bottom-2  { from { transform: translateY(0.5rem); }  to { transform: translateY(0); } }
+@keyframes tw-slide-in-from-bottom-4  { from { transform: translateY(1rem); }    to { transform: translateY(0); } }
+@keyframes tw-slide-in-from-bottom-8  { from { transform: translateY(2rem); }    to { transform: translateY(0); } }
+@keyframes tw-slide-in-from-bottom-10 { from { transform: translateY(2.5rem); }  to { transform: translateY(0); } }
+@keyframes tw-slide-in-from-right     { from { transform: translateX(100%); }    to { transform: translateX(0); } }
+@keyframes tw-slide-in-from-top-2     { from { transform: translateY(-0.5rem); } to { transform: translateY(0); } }
+@keyframes tw-slide-in-from-top-5     { from { transform: translateY(-1.25rem); } to { transform: translateY(0); } }
+
+/* Base .animate-in: no-op; modifier classes below apply the animation. */
+.animate-in { animation-fill-mode: both; animation-timing-function: var(--ease-out-expo); }
+
+.animate-in.fade-in            { animation-name: tw-fade-in; }
+.animate-in.zoom-in-95         { animation-name: tw-fade-in, tw-zoom-in; }
+.animate-in.slide-in-from-bottom-2  { animation-name: tw-fade-in, tw-slide-in-from-bottom-2; }
+.animate-in.slide-in-from-bottom-4  { animation-name: tw-fade-in, tw-slide-in-from-bottom-4; }
+.animate-in.slide-in-from-bottom-8  { animation-name: tw-fade-in, tw-slide-in-from-bottom-8; }
+.animate-in.slide-in-from-bottom-10 { animation-name: tw-fade-in, tw-slide-in-from-bottom-10; }
+.animate-in.slide-in-from-right     { animation-name: tw-fade-in, tw-slide-in-from-right; }
+.animate-in.slide-in-from-top-2     { animation-name: tw-fade-in, tw-slide-in-from-top-2; }
+.animate-in.slide-in-from-top-5     { animation-name: tw-fade-in, tw-slide-in-from-top-5; }
+
+/* Duration helpers for .animate-in (Tailwind's duration-* sets transitions only). */
+.duration-150 { animation-duration: 150ms; }
+.duration-200 { animation-duration: 200ms; }
+.duration-300 { animation-duration: 300ms; }
+.duration-500 { animation-duration: 500ms; }
+
+/*
+ * The story's roll cards (components/views/aiDmPlay/RollCard.tsx), for a card that lands while
+ * the player watches: the die settles, the tally counts in (face, modifier, total, then the
+ * verdict, 120 ms apart), and a natural 20 pulses once with an ember glow. Defined under
+ * `no-preference` only, so under reduced motion nothing moves at all: the card is simply there,
+ * already whole (the static gilded border and glow of a natural 20 stay).
+ */
+@keyframes roll-land {
+  0%   { opacity: 0; transform: scale(0.7) rotate(-16deg); }
+  65%  { opacity: 1; transform: scale(1.06) rotate(3deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0); }
+}
+@keyframes roll-tally {
+  from { opacity: 0; transform: translateY(0.25em); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes roll-ember {
+  0%   { opacity: 0; }
+  30%  { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .roll-land  { animation: roll-land 0.5s var(--ease-out-expo) 0.05s both; }
+  /* Every step is a flex item or a block (a transform needs a box); no display here, so a step's own layout stands. */
+  .roll-tally { animation: roll-tally 0.32s var(--ease-out-expo) both; }
+  .roll-step-1 { animation-delay: 0.2s; }
+  .roll-step-2 { animation-delay: 0.32s; }
+  .roll-step-3 { animation-delay: 0.44s; }
+  .roll-step-4 { animation-delay: 0.56s; }
+  .roll-ember::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: 0 0 0 1px oklch(0.9 0.1 90 / 0.8), 0 0 28px 4px oklch(0.83 0.13 84 / 0.55), 0 0 64px 10px oklch(0.77 0.14 78 / 0.3);
+    animation: roll-ember 1.5s var(--ease-out-expo) 0.6s 1 both;
+  }
+}
+
+/* Respect a reduced-motion preference everywhere, including the polyfills. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 6. More contrast, when the reader's system asks for it (prefers-contrast: more)
+ *
+ * The two muted steps lift (slate-400 about 9.8:1 and slate-500 about 7.4:1 on the page,
+ * from 7.3:1 and 4.2:1), and the white hairlines that edge cards, chips and inputs firm up,
+ * as do the gilded rules. Unlayered custom properties beat the theme layer's, so every
+ * `text-slate-400/500` in the app follows.
+ * ------------------------------------------------------------------------- */
+@media (prefers-contrast: more) {
+  :root {
+    --color-slate-400: oklch(0.8 0.012 285);
+    --color-slate-500: oklch(0.72 0.014 285);
+  }
+}
+@layer utilities {
+  @media (prefers-contrast: more) {
+    [class*="border-white/"],
+    .surface-page,
+    .surface-card,
+    .surface-inset {
+      border-color: rgb(255 255 255 / 0.3);
+    }
+    .rule-gilded {
+      background-image: linear-gradient(90deg, transparent, oklch(0.83 0.13 84 / 0.9), transparent);
+    }
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 7. Multi-device form-factor safeguards (mobile, foldable, tablet, laptop)
+ *
+ * `utils/deviceScale.ts` sets `html[data-device-form]` and `html[data-ui-scale]`.
+ * Keep mobile/foldable viewports free of horizontal scroll bleed, honour notch /
+ * hinge safe-area insets, and bound modals cleanly on foldable & tablet screens.
+ * ------------------------------------------------------------------------- */
+@utility safe-area-pb {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@utility safe-area-px {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+@layer base {
+  html[data-device-form="mobile"],
+  html[data-device-form="foldable"],
+  html[data-device-form="mobile"] body,
+  html[data-device-form="foldable"] body {
+    overflow-x: clip;
+  }
+
+  body {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  :where(button, [role="button"], [role="switch"], [role="radio"], [role="tab"], summary, a) {
+    touch-action: manipulation;
+  }
+}
+
+@layer utilities {
+  html[data-device-form="foldable"] [role="dialog"] > div,
+  html[data-device-form="tablet"] [role="dialog"] > div {
+    max-height: min(92dvh, calc(100dvh - 1.5rem));
+  }
+}
+
+/* ===========================================================================
+ * >>> illustrated page: design system (start)
+ *
+ * The app's new look: every screen reads like a page of an illustrated book.
+ * Everything here applies only inside an element with the class `rw-page`, so a
+ * screen that has not moved to the page looks exactly as it did.
+ *
+ *   a. Tailwind names for the page's six colours (`bg-rw-paper`, `text-rw-ink`, ...).
+ *   b. The moods: twenty-four colour sets (twelve moods in `light` and `dark`).
+ *      `data-light` holds ONLY `"light"` or `"dark"`; `data-mood` holds the mood name.
+ *   c. The page itself: ground, ink, type, focus ring, selection, scrollbars.
+ *   d. Type styles (`rw-story`, `rw-title`, `rw-note`, ...).
+ *   e. More contrast, when the reader's system asks for it.
+ *
+ * The shared parts are in components/common/page/. They read the six `--rw-*`
+ * variables and nothing else: no part names a mood or asks which one is on.
+ * ======================================================================== */
+
+/*
+ * a. The six colours as Tailwind names. `inline` makes each utility read the page's own
+ * variable where it is used (`bg-rw-paper` is `background-color: var(--rw-paper)`), so the
+ * colour follows the mood of the page the element sits in.
+ */
+@theme inline {
+  --color-rw-paper: var(--rw-paper);
+  --color-rw-plate: var(--rw-plate);
+  --color-rw-ink: var(--rw-ink);
+  --color-rw-soft: var(--rw-soft);
+  --color-rw-rule: var(--rw-rule);
+  --color-rw-rubric: var(--rw-rubric);
+}
+
+@layer base {
+  /*
+   * b. The moods. `data-light` is strictly `"light"` or `"dark"` (the viewer's light/dark
+   * preference, never a mood name); `data-mood` is one of the twelve scene moods (`paper` ..
+   * `court`). Each combination sets the six hex tokens (`--rw-paper`, `--rw-plate`, `--rw-ink`,
+   * `--rw-soft`, `--rw-rule`, `--rw-rubric`) and `color-scheme: dark` when its page is darker
+   * than its ink.
+   *
+   * tests/pageMoods.test.ts reads every block here through tests/helpers/pageMoods.ts, checks
+   * all 24 palettes and their WCAG contrast floors, and rejects any mood name inside `data-light`.
+   */
+  .rw-page:where(:not(.rw-page .rw-page)),
+  .rw-page[data-light="light"],
+  .rw-page[data-mood="paper"],
+  .rw-page[data-light="light"][data-mood="paper"] {
+    --rw-paper: #f3ecde;
+    --rw-plate: #eae0cc;
+    --rw-ink: #241d17;
+    --rw-soft: #5d5349;
+    --rw-rule: #d6cab3;
+    --rw-rubric: #7c4f1e;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(255, 253, 248, 0.72) 0%, rgba(250, 245, 236, 0.36) 52%, rgba(234, 224, 204, 0.22) 100%);
+  }
+  .rw-page[data-light="dark"],
+  .rw-page[data-light="dark"][data-mood="paper"] {
+    --rw-paper: #141419;
+    --rw-plate: #1c1c23;
+    --rw-ink: #ece7dc;
+    --rw-soft: #a9a49c;
+    --rw-rule: #33333c;
+    --rw-rubric: #efc05b;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(239, 192, 91, 0.06) 0%, rgba(36, 36, 46, 0.24) 48%, rgba(8, 8, 12, 0.34) 100%);
+    color-scheme: dark;
+  }
+  .rw-page[data-mood="candle"],
+  .rw-page[data-light="light"][data-mood="candle"] {
+    --rw-paper: #ecd092;
+    --rw-plate: #dfbf78;
+    --rw-ink: #2a1c0a;
+    --rw-soft: #4e3c1b;
+    --rw-rule: #cfb06c;
+    --rw-rubric: #653604;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(255, 252, 245, 0.88) 0%, rgba(252, 246, 233, 0.74) 54%, rgba(247, 238, 218, 0.58) 100%);
+  }
+  .rw-page[data-light="dark"][data-mood="candle"] {
+    --rw-paper: #281b09;
+    --rw-plate: #33240e;
+    --rw-ink: #f3e8d2;
+    --rw-soft: #bcab8c;
+    --rw-rule: #4a3819;
+    --rw-rubric: #f2c35c;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(242, 195, 92, 0.09) 0%, rgba(51, 36, 14, 0.22) 50%, rgba(14, 9, 3, 0.36) 100%);
+    color-scheme: dark;
+  }
+  .rw-page[data-mood="noir"],
+  .rw-page[data-light="light"][data-mood="noir"] {
+    --rw-paper: #d6d9de;
+    --rw-plate: #c6cad1;
+    --rw-ink: #121316;
+    --rw-soft: #3c3f45;
+    --rw-rule: #b3b8c0;
+    --rw-rubric: #7c1626;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(253, 253, 254, 0.88) 0%, rgba(248, 249, 251, 0.74) 54%, rgba(241, 243, 246, 0.58) 100%);
+  }
+  .rw-page[data-light="dark"][data-mood="noir"] {
+    --rw-paper: #121316;
+    --rw-plate: #1a1b1f;
+    --rw-ink: #dddee1;
+    --rw-soft: #a4a6ac;
+    --rw-rule: #303237;
+    --rw-rubric: #ee6f79;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(238, 111, 121, 0.06) 0%, rgba(30, 32, 38, 0.24) 48%, rgba(6, 7, 9, 0.38) 100%);
+    color-scheme: dark;
+  }
+  .rw-page[data-mood="forest"],
+  .rw-page[data-light="light"][data-mood="forest"] {
+    --rw-paper: #cfdcae;
+    --rw-plate: #bccb96;
+    --rw-ink: #17220f;
+    --rw-soft: #3d4a32;
+    --rw-rule: #a9ba84;
+    --rw-rubric: #1b5224;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(252, 253, 249, 0.88) 0%, rgba(247, 249, 241, 0.75) 54%, rgba(240, 244, 231, 0.60) 100%);
+  }
+  .rw-page[data-light="dark"][data-mood="forest"] {
+    --rw-paper: #0d2114;
+    --rw-plate: #13301c;
+    --rw-ink: #e4ead7;
+    --rw-soft: #a3b098;
+    --rw-rule: #24432c;
+    --rw-rubric: #b9d88a;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(185, 216, 138, 0.08) 0%, rgba(19, 48, 28, 0.24) 50%, rgba(5, 12, 7, 0.38) 100%);
+    color-scheme: dark;
+  }
+  .rw-page[data-mood="water"],
+  .rw-page[data-light="light"][data-mood="water"] {
+    --rw-paper: #b9ddd6;
+    --rw-plate: #a3cfc7;
+    --rw-ink: #0b2627;
+    --rw-soft: #2a4644;
+    --rw-rule: #8fc0b7;
+    --rw-rubric: #065252;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(250, 254, 253, 0.89) 0%, rgba(244, 250, 249, 0.76) 54%, rgba(236, 245, 243, 0.60) 100%);
+  }
+  .rw-page[data-light="dark"][data-mood="water"] {
+    --rw-paper: #052a33;
+    --rw-plate: #093944;
+    --rw-ink: #e1eef0;
+    --rw-soft: #9fbbc3;
+    --rw-rule: #17525f;
+    --rw-rubric: #76e4d6;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(118, 228, 214, 0.08) 0%, rgba(9, 57, 68, 0.24) 50%, rgba(2, 14, 18, 0.38) 100%);
+    color-scheme: dark;
+  }
+  .rw-page[data-mood="frost"],
+  .rw-page[data-light="light"][data-mood="frost"] {
+    --rw-paper: #c8daec;
+    --rw-plate: #b5cbe2;
+    --rw-ink: #131e2b;
+    --rw-soft: #394859;
+    --rw-rule: #a1b9d3;
+    --rw-rubric: #1a4a7a;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(251, 253, 255, 0.88) 0%, rgba(245, 249, 253, 0.75) 54%, rgba(238, 243, 250, 0.59) 100%);
+  }
+  .rw-page[data-light="dark"][data-mood="frost"] {
+    --rw-paper: #0d1b34;
+    --rw-plate: #132647;
+    --rw-ink: #e7eef8;
+    --rw-soft: #b0bed3;
+    --rw-rule: #253c63;
+    --rw-rubric: #aed0f7;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(174, 208, 247, 0.09) 0%, rgba(19, 38, 71, 0.24) 50%, rgba(5, 10, 20, 0.38) 100%);
+    color-scheme: dark;
+  }
+  .rw-page[data-mood="ember"],
+  .rw-page[data-light="light"][data-mood="ember"] {
+    --rw-paper: #edc7b0;
+    --rw-plate: #e1b398;
+    --rw-ink: #2a140d;
+    --rw-soft: #55362a;
+    --rw-rule: #d4a58a;
+    --rw-rubric: #832406;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(255, 251, 248, 0.89) 0%, rgba(252, 245, 240, 0.76) 54%, rgba(247, 237, 230, 0.60) 100%);
+  }
+  .rw-page[data-light="dark"][data-mood="ember"] {
+    --rw-paper: #2f0f09;
+    --rw-plate: #3e160d;
+    --rw-ink: #f4e6d5;
+    --rw-soft: #c2ab96;
+    --rw-rule: #5e281c;
+    --rw-rubric: #f8873c;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(248, 135, 60, 0.09) 0%, rgba(62, 22, 13, 0.24) 50%, rgba(16, 5, 3, 0.38) 100%);
+    color-scheme: dark;
+  }
+  .rw-page[data-mood="arcane"],
+  .rw-page[data-light="light"][data-mood="arcane"] {
+    --rw-paper: #d6cbee;
+    --rw-plate: #c5b7e4;
+    --rw-ink: #1a1330;
+    --rw-soft: #473e62;
+    --rw-rule: #b4a5d8;
+    --rw-rubric: #4b2189;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(253, 251, 255, 0.89) 0%, rgba(248, 245, 252, 0.76) 54%, rgba(242, 238, 249, 0.60) 100%);
+  }
+  .rw-page[data-light="dark"][data-mood="arcane"] {
+    --rw-paper: #1c1143;
+    --rw-plate: #281957;
+    --rw-ink: #ece6f6;
+    --rw-soft: #b3a9ca;
+    --rw-rule: #40307a;
+    --rw-rubric: #d2adf9;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(210, 173, 249, 0.09) 0%, rgba(40, 25, 87, 0.24) 50%, rgba(10, 6, 24, 0.38) 100%);
+    color-scheme: dark;
+  }
+  .rw-page[data-mood="stone"],
+  .rw-page[data-light="light"][data-mood="stone"] {
+    --rw-paper: #cccab3;
+    --rw-plate: #bcb99f;
+    --rw-ink: #1c1e18;
+    --rw-soft: #424437;
+    --rw-rule: #a9a68b;
+    --rw-rubric: #3a4920;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(253, 252, 248, 0.88) 0%, rgba(248, 246, 239, 0.74) 54%, rgba(241, 239, 229, 0.58) 100%);
+  }
+  .rw-page[data-light="dark"][data-mood="stone"] {
+    --rw-paper: #161a15;
+    --rw-plate: #1e231c;
+    --rw-ink: #e3e5da;
+    --rw-soft: #a7ab9c;
+    --rw-rule: #353a30;
+    --rw-rubric: #c0cd9d;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(192, 205, 157, 0.07) 0%, rgba(30, 35, 28, 0.24) 50%, rgba(8, 10, 7, 0.38) 100%);
+    color-scheme: dark;
+  }
+  .rw-page[data-mood="storm"],
+  .rw-page[data-light="light"][data-mood="storm"] {
+    --rw-paper: #bcc7d5;
+    --rw-plate: #a9b6c7;
+    --rw-ink: #111723;
+    --rw-soft: #2f3947;
+    --rw-rule: #94a3b7;
+    --rw-rubric: #463400;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(251, 252, 254, 0.88) 0%, rgba(245, 247, 251, 0.75) 54%, rgba(237, 241, 246, 0.59) 100%);
+  }
+  .rw-page[data-light="dark"][data-mood="storm"] {
+    --rw-paper: #151d30;
+    --rw-plate: #1c263e;
+    --rw-ink: #e4e9f1;
+    --rw-soft: #a6b0c1;
+    --rw-rule: #303d5a;
+    --rw-rubric: #f2eb96;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(242, 235, 150, 0.07) 0%, rgba(28, 38, 62, 0.24) 50%, rgba(7, 10, 18, 0.38) 100%);
+    color-scheme: dark;
+  }
+  .rw-page[data-mood="dust"],
+  .rw-page[data-light="light"][data-mood="dust"] {
+    --rw-paper: #f0e2ba;
+    --rw-plate: #e4d2a2;
+    --rw-ink: #2a1f10;
+    --rw-soft: #594a31;
+    --rw-rule: #d3bf8c;
+    --rw-rubric: #095a56;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(255, 253, 247, 0.86) 0%, rgba(252, 248, 236, 0.72) 54%, rgba(246, 239, 220, 0.56) 100%);
+  }
+  .rw-page[data-light="dark"][data-mood="dust"] {
+    --rw-paper: #2b2112;
+    --rw-plate: #372a18;
+    --rw-ink: #f1e8d6;
+    --rw-soft: #c2b59c;
+    --rw-rule: #51401f;
+    --rw-rubric: #66d3ca;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(102, 211, 202, 0.08) 0%, rgba(55, 42, 24, 0.24) 50%, rgba(15, 11, 6, 0.38) 100%);
+    color-scheme: dark;
+  }
+  .rw-page[data-mood="court"],
+  .rw-page[data-light="light"][data-mood="court"] {
+    --rw-paper: #e7c6d2;
+    --rw-plate: #dab1c1;
+    --rw-ink: #2a0f1d;
+    --rw-soft: #593a4b;
+    --rw-rule: #cba0b2;
+    --rw-rubric: #771738;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(255, 251, 253, 0.89) 0%, rgba(252, 245, 248, 0.76) 54%, rgba(246, 236, 241, 0.60) 100%);
+  }
+  .rw-page[data-light="dark"][data-mood="court"] {
+    --rw-paper: #330c21;
+    --rw-plate: #41132c;
+    --rw-ink: #f4e6eb;
+    --rw-soft: #c3a7b3;
+    --rw-rule: #63253f;
+    --rw-rubric: #efc86d;
+    --rw-backdrop: radial-gradient(120% 80% at 50% 0%, rgba(239, 200, 109, 0.08) 0%, rgba(65, 19, 44, 0.24) 50%, rgba(18, 4, 12, 0.38) 100%);
+    color-scheme: dark;
+  }
+  .rw-page[data-mood="noir"] .rw-accent:not(button) {
+    font-weight: 600;
+  }
+  /* (end of the moods) */
+
+  /*
+   * c. The page itself. `:where()` keeps the defaults at no specificity, so a mood's block
+   * above always wins over them (`--rw-backdrop`, `color-scheme`) and any utility class on
+   * the same element wins over the rest. A page inside a page that names no mood takes the
+   * outer page's, so the two defaults are not set again on it.
+   */
+  :where(.rw-page:not(.rw-page .rw-page), .rw-page[data-light], .rw-page[data-mood]) {
+    --rw-backdrop: none;
+    color-scheme: light;
+  }
+  :where(.rw-page) {
+    /* The page stacks its own content, so the mood's layer below can lie under all of it. */
+    position: relative;
+    isolation: isolate;
+    background-color: var(--rw-paper);
+    color: var(--rw-ink);
+    font-family: var(--font-serif);
+    /* The document's `cv11`/`ss01` are Geist's; the book faces take their own defaults. */
+    font-feature-settings: normal;
+  }
+
+  /*
+   * The mood's background layer: whatever its block sets as `--rw-backdrop`, painted on the
+   * page colour and under everything printed on it. It never takes a click. It covers the
+   * page's own box, so let a pane inside the page scroll, not the page itself.
+   */
+  .rw-page::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--rw-backdrop);
+  }
+
+  /*
+   * A page inside a page takes the colours (the outer page's, unless it names a mood of its
+   * own) but lays no second ground and no second effect: the outer page's show through.
+   */
+  :where(.rw-page .rw-page) {
+    background-color: transparent;
+  }
+  .rw-page .rw-page::before {
+    content: none;
+  }
+
+  /* A focus ring that shows on every mood: the rubric is checked at 4.5:1 on the page. */
+  .rw-page :where(a, button, summary, select, input, textarea, [role="button"], [role="tab"], [role="option"], [role="menuitem"], [tabindex]):focus-visible {
+    outline: 2px solid var(--rw-rubric);
+    outline-offset: 2px;
+  }
+
+  .rw-page ::selection,
+  .rw-page::selection {
+    background-color: color-mix(in srgb, var(--rw-rubric) 22%, transparent);
+    color: var(--rw-ink);
+  }
+
+  .rw-page :where(input[type="checkbox"], input[type="radio"], input[type="range"], progress) {
+    accent-color: var(--rw-rubric);
+  }
+
+  .rw-page select option {
+    background-color: var(--rw-paper, #f3ecde);
+    color: var(--rw-ink, #241d17);
+  }
+
+  .rw-page,
+  .rw-page * {
+    scrollbar-color: color-mix(in srgb, var(--rw-soft) 55%, transparent) transparent;
+  }
+  .rw-page ::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--rw-soft) 55%, transparent);
+  }
+  .rw-page ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--rw-soft);
+  }
+}
+
+/*
+ * d. Type styles. Literata (the page's own face, inherited) for all text; Cormorant Garamond
+ * for titles, names, numerals and initials, always with lining figures. Sizes are in rem
+ * (the pixel value at the usual 16px is in each comment). A style can take a one-property
+ * utility after it: `rw-title rw-title-md`, `rw-quiet rw-accent`.
+ */
+
+/*
+ * Words at text size that the accent colour alone sets apart: a lead-in, "Your turn", the
+ * mark beside a player's own line, the page being read. This is the one class for them, and
+ * the hook for noir: there these words go semi-bold through this class (a text button
+ * excepted, so it never looks like a link), and no part changes. Display type in the accent
+ * (a heading, a quotation, a break line's words, an initial) has the colour built in or writes
+ * `text-rw-rubric`, and a mood leaves it alone: its size and its face already set it apart.
+ */
+@utility rw-accent {
+  color: var(--rw-rubric);
+}
+
+/* The story: one column, 560 to 640px wide. 20px / 1.68. */
+@utility rw-story {
+  font-size: 1.25rem;
+  line-height: 1.68;
+  text-wrap: pretty;
+}
+/* The story on a phone or a narrow page. 18px / 1.65. */
+@utility rw-story-sm {
+  font-size: 1.125rem;
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+/* With the story style, on the paragraph that opens a scene: a three-line initial in the rubric. */
+@utility rw-story-opening {
+  &::first-letter {
+    float: left;
+    font-family: var(--font-display);
+    font-size: 4.4em;
+    font-weight: 500;
+    line-height: 0.74;
+    padding: 0.09em 0.11em 0 0;
+    color: var(--rw-rubric);
+  }
+}
+/* The one sentence that sums a page up, under its title. 22px / 1.5. */
+@utility rw-lede {
+  font-size: 1.375rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+/* A record's paragraphs. 19px / 1.65. */
+@utility rw-body-lg {
+  font-size: 1.1875rem;
+  line-height: 1.65;
+}
+/* Passages on a page that is not the story. 17px / 1.6. */
+@utility rw-body {
+  font-size: 1.0625rem;
+  line-height: 1.6;
+}
+/* Facts beside a picture, list entries. 15px / 1.55. */
+@utility rw-small {
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+/* The page's quiet voice: the line above a title, a mood line, a command's note. 15px italic, soft. */
+@utility rw-quiet {
+  font-size: 0.9375rem;
+  font-style: italic;
+  color: var(--rw-soft);
+}
+/* The label of a field or a list, a hint. 14px italic, soft. */
+@utility rw-label {
+  font-size: 0.875rem;
+  font-style: italic;
+  color: var(--rw-soft);
+}
+/* A margin note, a numeral's caption. 13.5px / 1.5, soft. */
+@utility rw-note {
+  font-size: 0.84375rem;
+  line-height: 1.5;
+  color: var(--rw-soft);
+}
+/*
+ * The italic words that open a paragraph ("How she sounds."). Its colour goes beside it:
+ * `rw-lead-in rw-accent`, or `rw-lead-in text-rw-soft` for a quiet one.
+ */
+@utility rw-lead-in {
+  font-style: italic;
+}
+/*
+ * A link inside a sentence: the page's one link style, in every mood (Owner Decisions rows
+ * 133 and 135). Its letters are a step heavier, in the accent where a mood has one, and one
+ * plain solid line is always under it: "These need underlines too to indicate its clickable
+ * (familiar for users due to hyperlinks)". Never a dotted, dashed or wavy line: those "look
+ * like spell check". The line takes the link's own colour, sits a fifth of the letters'
+ * size below them, and thickens under the pointer and under the keyboard, with the page's
+ * focus ring (the mood designer's values, checked by eye). This rule is the one place a
+ * link's look is written. Longhands, since older Safari drops a thickness written inside
+ * the `text-decoration` shorthand.
+ */
+@utility rw-link {
+  color: var(--rw-rubric);
+  font-weight: 600;
+  text-decoration-line: underline;
+  text-decoration-style: solid;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  &:hover,
+  &:focus-visible {
+    text-decoration-thickness: 2px;
+  }
+}
+
+/* A page's title. 60px. The sizes after it change only the size. */
+@utility rw-title {
+  font-family: var(--font-display);
+  font-size: 3.75rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: normal;
+  font-variant-numeric: lining-nums;
+}
+/* The book's own name, on its title page. 104px. */
+@utility rw-title-2xl {
+  font-size: 6.5rem;
+  letter-spacing: -0.01em;
+}
+/* A record's name: a person, a place, a faction. 68px. */
+@utility rw-title-xl {
+  font-size: 4.25rem;
+}
+/* A place's name on the picture page. 46px. */
+@utility rw-title-md {
+  font-size: 2.875rem;
+}
+/* The title of one of several doors on a page. 40px. */
+@utility rw-title-sm {
+  font-size: 2.5rem;
+  line-height: 1.05;
+}
+/* A title on a phone. 34px. */
+@utility rw-title-xs {
+  font-size: 2.125rem;
+}
+/* The heading of a passage or a group. 25px italic, rubric. */
+@utility rw-heading {
+  font-family: var(--font-display);
+  font-size: 1.5625rem;
+  font-style: italic;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: normal;
+  font-variant-numeric: lining-nums;
+  color: var(--rw-rubric);
+}
+/* A name set as a name: a cast entry, the book's name in the running head. 30px. */
+@utility rw-name {
+  font-family: var(--font-display);
+  font-size: 1.875rem;
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: normal;
+  font-variant-numeric: lining-nums;
+}
+/* A name in a narrower column. 27px. */
+@utility rw-name-sm {
+  font-size: 1.6875rem;
+}
+/* Something a person says, set large. 32px italic, rubric. */
+@utility rw-quote {
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-style: italic;
+  font-weight: 500;
+  line-height: 1.25;
+  font-variant-numeric: lining-nums;
+  color: var(--rw-rubric);
+  text-wrap: balance;
+}
+/* A number that matters, large. 50px, lining figures. */
+@utility rw-numeral {
+  font-family: var(--font-display);
+  font-size: 3.125rem;
+  font-weight: 500;
+  line-height: 0.85;
+  font-variant-numeric: lining-nums;
+}
+/* A roll's total beside its line. 44px. */
+@utility rw-numeral-sm {
+  font-size: 2.75rem;
+  font-weight: 600;
+  line-height: 0.9;
+}
+
+/*
+ * e. More contrast (prefers-contrast: more), for every mood at once: the soft ink moves most
+ * of the way to the ink and the hairlines firm up, both worked out from the mood's own ink
+ * and page. Outside any layer, so it wins over a mood's block.
+ */
+@media (prefers-contrast: more) {
+  .rw-page {
+    --rw-soft: color-mix(in srgb, var(--rw-ink) 92%, var(--rw-paper));
+    --rw-rule: color-mix(in srgb, var(--rw-ink) 60%, var(--rw-paper));
+  }
+}
+
+/* <<< illustrated page: design system (end) */
+
+/* ==========================================================================
+   8. Workspace-Wide Illustrated Folio Theme ([data-ui-style="illustrated"])
+   --------------------------------------------------------------------------
+   Harmonizes the app shell, header spine, chapter-index sidebar, breadcrumbs,
+   page headers, entity dashboards, generators, and legacy entity editors when
+   Illustrated mode is active, while keeping Classic mode 100% untouched and
+   leaving book-page views and `RealmChatWidget` (Indigo) to their own tokens.
+   ========================================================================== */
+
+[data-ui-style="illustrated"] {
+  --folio-canvas: #161310;
+  --folio-spine: #1b1713;
+  --folio-card: #221d17;
+  --folio-card-hover: #2a231c;
+  --folio-inset: #13100d;
+  --folio-ink: #f2eadb;
+  --folio-ink-secondary: #ddd2c0;
+  --folio-soft: #b8aa95;
+  --folio-rule: #3f3529;
+  --folio-rule-strong: #6e5633;
+  --folio-rubric: #f0c362;
+  --folio-inset-highlight: inset 0 1px 0 rgb(255 244 214 / 0.05);
+  --folio-inset-well: inset 0 1px 2px rgb(0 0 0 / 0.45);
+  --folio-shadow-card: 0 10px 26px -14px rgb(0 0 0 / 0.65);
+}
+
+[data-ui-style="illustrated"][data-folio-polarity="light"] {
+  color-scheme: light;
+  --folio-canvas: #f3ecde;
+  --folio-spine: #eae0cc;
+  --folio-card: #faf6ed;
+  --folio-card-hover: #f1e9d8;
+  --folio-inset: #ede3d0;
+  --folio-ink: #221b15;
+  --folio-ink-secondary: #3a3027;
+  --folio-soft: #54483d;
+  --folio-rule: #cbbca0;
+  --folio-rule-strong: #8b6534;
+  --folio-rubric: #764a1b;
+  --folio-inset-highlight: inset 0 1px 0 rgb(255 255 255 / 0.65);
+  --folio-inset-well: inset 0 1px 2px rgb(54 38 18 / 0.12);
+  --folio-shadow-card: 0 8px 22px -14px rgb(54 38 18 / 0.22);
+}
+
+/* Workspace shell root, header, navigation drawer, and main folio stage */
+[data-ui-style="illustrated"][data-workspace-shell] {
+  background:
+    radial-gradient(960px 520px at 14% -8%, color-mix(in srgb, var(--folio-rubric) 8%, transparent), transparent 62%),
+    var(--folio-canvas);
+  color: var(--folio-ink);
+}
+
+[data-ui-style="illustrated"] [data-workspace-header] {
+  background-color: var(--folio-spine);
+  border-color: var(--folio-rule);
+  color: var(--folio-ink);
+}
+
+[data-ui-style="illustrated"] [data-workspace-drawer] {
+  background-color: var(--folio-spine);
+  border-color: var(--folio-rule);
+  color: var(--folio-ink);
+}
+
+[data-ui-style="illustrated"] [data-workspace-main] {
+  background:
+    radial-gradient(120% 80% at 50% 0%, color-mix(in srgb, var(--folio-rubric) 7%, transparent), transparent 62%),
+    var(--folio-canvas);
+  color: var(--folio-ink);
+}
+
+/* Harmonize live composer card, action pills, and hints inside Illustrated book pages */
+
+/* Shared workspace surfaces inside [data-workspace-main] (excluding book-page internals) */
+[data-ui-style="illustrated"] [data-workspace-main] .surface-page:not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  background: var(--folio-canvas);
+  border-color: var(--folio-rule);
+  --tw-shadow: var(--folio-shadow-card);
+  box-shadow: var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+  color: var(--folio-ink);
+}
+
+[data-ui-style="illustrated"] [data-workspace-main] .surface-panel:not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  background: var(--folio-spine);
+  border-color: var(--folio-rule);
+  color: var(--folio-ink);
+}
+
+[data-ui-style="illustrated"] [data-workspace-main] :is(.surface-card, .card-parchment):not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  background: var(--folio-card);
+  border-color: var(--folio-rule);
+  --tw-inset-shadow: var(--folio-inset-highlight);
+  --tw-shadow: var(--folio-shadow-card);
+  box-shadow: var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+  color: var(--folio-ink);
+}
+
+[data-ui-style="illustrated"] [data-workspace-main] .surface-inset:not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  background: var(--folio-inset);
+  border-color: var(--folio-rule);
+  --tw-inset-shadow: var(--folio-inset-well);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow, 0 0 #0000);
+  color: var(--folio-ink);
+}
+
+[data-ui-style="illustrated"] [data-workspace-main] .surface-glass:not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  background-color: var(--folio-spine);
+  border-color: var(--folio-rule);
+  color: var(--folio-ink);
+}
+
+/* Harmonize legacy cool-slate containers across dashboards, generators and entity editors.
+   Each rule takes the whole family (`bg-slate-900` at any opacity), never a list of shades: a shade missing
+   from a list stays dark under ink that has already turned dark (e2e/light-theme-contrast.spec.ts). The
+   leading space keeps a state variant such as `hover:bg-slate-900/60` out. */
+[data-ui-style="illustrated"] [data-workspace-main] :is(
+  .bg-slate-950,
+  [class^="bg-slate-950/"],
+  [class*=" bg-slate-950/"]
+):not(:where([class~="rw-page"], [class~="rw-page"] *, [role="switch"] *, .bg-indigo-600)) {
+  background-color: var(--folio-inset);
+}
+
+[data-ui-style="illustrated"] [data-workspace-main] :is(
+  .bg-slate-900,
+  [class^="bg-slate-900/"],
+  [class*=" bg-slate-900/"],
+  .bg-white\/\[0\.02\],
+  .bg-white\/\[0\.025\],
+  .bg-white\/\[0\.03\],
+  .bg-white\/\[0\.04\]
+):not(:where([class~="rw-page"], [class~="rw-page"] *, .bg-indigo-600)) {
+  background-color: var(--folio-card);
+}
+
+[data-ui-style="illustrated"] [data-workspace-main] :is(
+  .bg-slate-800,
+  [class^="bg-slate-800/"],
+  [class*=" bg-slate-800/"],
+  [class^="bg-slate-700/"],
+  [class*=" bg-slate-700/"],
+  .bg-white\/\[0\.05\],
+  .bg-white\/\[0\.06\]
+):not(:where([class~="rw-page"], [class~="rw-page"] *, .bg-indigo-600)) {
+  background-color: var(--folio-card-hover);
+}
+
+[data-ui-style="illustrated"] [data-workspace-main] :is(
+  .border-white\/5,
+  .border-white\/10,
+  .border-white\/12,
+  .border-white\/15,
+  .border-white\/\[0\.05\],
+  .border-white\/\[0\.06\],
+  .border-white\/\[0\.07\],
+  .border-white\/\[0\.08\],
+  .border-white\/\[0\.09\],
+  .border-white\/\[0\.10\],
+  .border-slate-800,
+  .border-slate-800\/60,
+  .border-slate-800\/80,
+  .border-slate-700,
+  .border-slate-700\/50,
+  .border-slate-700\/60
+):not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  border-color: var(--folio-rule);
+}
+
+/* Folio form fields & inputs across workspace editors, dashboards and sidebar search */
+[data-ui-style="illustrated"] :is([data-workspace-main], [data-workspace-sidebar]) :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
+  textarea,
+  select
+):not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  background-color: var(--folio-inset);
+  border-color: var(--folio-rule);
+  color: var(--folio-ink);
+}
+
+[data-ui-style="illustrated"] :is([data-workspace-main], [data-workspace-sidebar]) :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
+  textarea
+):not(:where([class~="rw-page"], [class~="rw-page"] *))::placeholder {
+  color: var(--folio-soft);
+}
+
+[data-ui-style="illustrated"] :is([data-workspace-main], [data-workspace-sidebar]) :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
+  textarea,
+  select
+):not(:where([class~="rw-page"], [class~="rw-page"] *)):focus-visible {
+  border-color: var(--folio-rule-strong);
+}
+
+@layer base {
+  [data-ui-style="illustrated"] :is([data-workspace-main], [data-workspace-sidebar]) select:not(:where([class~="rw-page"], [class~="rw-page"] *)) option {
+    background-color: var(--folio-card, #221d17);
+    color: var(--folio-ink, #f2eadb);
+  }
+
+  [data-ui-style="illustrated"][data-folio-polarity="light"] :is([data-workspace-main], [data-workspace-sidebar]) select:not(:where([class~="rw-page"], [class~="rw-page"] *)) option {
+    background-color: var(--folio-card, #faf6ed);
+    color: var(--folio-ink, #221b15);
+  }
+}
+
+/* Folio chapter tabs inside legacy editors, dashboards, PreparedLibrary */
+[data-ui-style="illustrated"] [data-workspace-main] [role="tablist"]:not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  border-color: var(--folio-rule);
+}
+
+[data-ui-style="illustrated"] [data-workspace-main] [role="tab"]:not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  color: var(--folio-soft);
+}
+
+[data-ui-style="illustrated"] [data-workspace-main] [role="tab"][aria-selected="true"]:not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  color: var(--folio-rubric);
+  border-color: var(--folio-rubric);
+}
+
+/* Matte antique-gold primary controls & badges always keep deep dark ink (>= 7:1 WCAG AAA) across Illustrated surfaces */
+[data-ui-style="illustrated"] .bg-gilded:not(:disabled) {
+  --color-slate-950: oklch(0.148 0.009 285);
+  --color-slate-900: oklch(0.192 0.011 285);
+  --color-amber-400: oklch(0.83 0.13 84);
+  background-color: oklch(0.83 0.13 84);
+  background-image: none;
+  color: oklch(0.148 0.009 285);
+  --tw-inset-shadow: 0 0 #0000;
+  --tw-shadow: 0 1px 2px rgb(0 0 0 / 0.22);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+/* Dark candlelight readable ink harmonization inside [data-workspace-main], */
+[data-ui-style="illustrated"] [data-workspace-main] :is(.text-slate-50, .text-slate-100):not(:where([class~="rw-page"], [class~="rw-page"] *, .bg-gilded, .bg-gilded *, .bg-indigo-600)) {
+  color: var(--folio-ink);
+}
+
+[data-ui-style="illustrated"] [data-workspace-main] :is(.text-slate-200, .text-slate-300, [class^="text-slate-2"], [class*=" text-slate-2"], [class^="text-slate-3"], [class*=" text-slate-3"]):not(:where([class~="rw-page"], [class~="rw-page"] *, .bg-gilded, .bg-gilded *, .bg-indigo-600)) {
+  color: var(--folio-ink-secondary);
+}
+
+[data-ui-style="illustrated"] [data-workspace-main] :is(.text-slate-400, .text-slate-500, .text-slate-600, [class^="text-slate-4"], [class*=" text-slate-4"]):not(:where([class~="rw-page"], [class~="rw-page"] *, .bg-gilded, .bg-gilded *, .bg-indigo-600)) {
+  color: var(--folio-soft);
+}
+
+/* Warm archival vellum polarity: guarantee WCAG AA high-contrast ink across header, spine and main, */
+[data-ui-style="illustrated"][data-folio-polarity="light"] .text-gilded:not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  background-image: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: var(--folio-rubric);
+}
+
+[data-ui-style="illustrated"][data-folio-polarity="light"] :is([data-workspace-header], [data-workspace-drawer], [data-workspace-main]) :is(
+  .text-white,
+  .text-slate-50,
+  .text-slate-100
+):not(:where([class~="rw-page"], [class~="rw-page"] *, .bg-gilded, .bg-gilded *, .bg-indigo-600, .bg-red-500, .bg-red-600, .bg-emerald-600)) {
+  color: var(--folio-ink);
+}
+
+[data-ui-style="illustrated"][data-folio-polarity="light"] :is([data-workspace-header], [data-workspace-drawer], [data-workspace-main]) :is(
+  .text-slate-200,
+  .text-slate-300
+):not(:where([class~="rw-page"], [class~="rw-page"] *, .bg-gilded, .bg-gilded *, .bg-indigo-600)) {
+  color: var(--folio-ink-secondary);
+}
+
+[data-ui-style="illustrated"][data-folio-polarity="light"] :is([data-workspace-header], [data-workspace-drawer], [data-workspace-main]) :is(
+  .text-slate-400,
+  .text-slate-500,
+  .text-slate-600
+):not(:where([class~="rw-page"], [class~="rw-page"] *, .bg-gilded, .bg-gilded *, .bg-indigo-600)) {
+  color: var(--folio-soft);
+}
+
+[data-ui-style="illustrated"][data-folio-polarity="light"] :is([data-workspace-header], [data-workspace-drawer], [data-workspace-main]) :is(
+  [class^="text-amber-"],
+  [class*=" text-amber-"],
+  [class^="text-yellow-"],
+  [class*=" text-yellow-"],
+  [class^="text-orange-"],
+  [class*=" text-orange-"]
+):not(:where([class~="rw-page"], [class~="rw-page"] *, .bg-gilded, .bg-gilded *)) {
+  color: var(--folio-rubric);
+}
+
+[data-ui-style="illustrated"][data-folio-polarity="light"] :is([data-workspace-header], [data-workspace-drawer], [data-workspace-main]) :is(
+  [class^="text-emerald-"],
+  [class*=" text-emerald-"],
+  [class^="text-teal-"],
+  [class*=" text-teal-"],
+  [class^="text-green-"],
+  [class*=" text-green-"],
+  [class^="text-lime-"],
+  [class*=" text-lime-"]
+):not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  color: #1d5b3e;
+}
+
+[data-ui-style="illustrated"][data-folio-polarity="light"] :is([data-workspace-header], [data-workspace-drawer], [data-workspace-main]) :is(
+  [class^="text-violet-"],
+  [class*=" text-violet-"],
+  [class^="text-purple-"],
+  [class*=" text-purple-"],
+  [class^="text-fuchsia-"],
+  [class*=" text-fuchsia-"]
+):not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  color: #533278;
+}
+
+[data-ui-style="illustrated"][data-folio-polarity="light"] :is([data-workspace-header], [data-workspace-drawer], [data-workspace-main]) :is(
+  [class^="text-sky-"],
+  [class*=" text-sky-"],
+  [class^="text-cyan-"],
+  [class*=" text-cyan-"],
+  [class^="text-blue-"],
+  [class*=" text-blue-"]
+):not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  color: #1e4d73;
+}
+
+[data-ui-style="illustrated"][data-folio-polarity="light"] :is([data-workspace-header], [data-workspace-drawer], [data-workspace-main]) :is(
+  [class^="text-rose-"],
+  [class*=" text-rose-"],
+  [class^="text-red-"],
+  [class*=" text-red-"],
+  [class^="text-pink-"],
+  [class*=" text-pink-"]
+):not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  color: #8a2633;
+}
+
+/* The deep tints those accents sat on in the dark look (`bg-violet-900/40`): a wash of the accent's own ink on the card. */
+[data-ui-style="illustrated"][data-folio-polarity="light"] :is([data-workspace-header], [data-workspace-drawer], [data-workspace-main]) :is(
+  [class^="bg-amber-900/"],
+  [class*=" bg-amber-900/"],
+  [class^="bg-amber-950/"],
+  [class*=" bg-amber-950/"],
+  [class^="bg-yellow-900/"],
+  [class*=" bg-yellow-900/"],
+  [class^="bg-yellow-950/"],
+  [class*=" bg-yellow-950/"],
+  [class^="bg-orange-900/"],
+  [class*=" bg-orange-900/"],
+  [class^="bg-orange-950/"],
+  [class*=" bg-orange-950/"]
+):not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  background-color: color-mix(in srgb, var(--folio-rubric) 10%, var(--folio-card));
+}
+
+[data-ui-style="illustrated"][data-folio-polarity="light"] :is([data-workspace-header], [data-workspace-drawer], [data-workspace-main]) :is(
+  [class^="bg-emerald-900/"],
+  [class*=" bg-emerald-900/"],
+  [class^="bg-emerald-950/"],
+  [class*=" bg-emerald-950/"],
+  [class^="bg-teal-900/"],
+  [class*=" bg-teal-900/"],
+  [class^="bg-teal-950/"],
+  [class*=" bg-teal-950/"],
+  [class^="bg-green-900/"],
+  [class*=" bg-green-900/"],
+  [class^="bg-green-950/"],
+  [class*=" bg-green-950/"],
+  [class^="bg-lime-900/"],
+  [class*=" bg-lime-900/"],
+  [class^="bg-lime-950/"],
+  [class*=" bg-lime-950/"]
+):not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  background-color: color-mix(in srgb, #1d5b3e 10%, var(--folio-card));
+}
+
+[data-ui-style="illustrated"][data-folio-polarity="light"] :is([data-workspace-header], [data-workspace-drawer], [data-workspace-main]) :is(
+  [class^="bg-violet-900/"],
+  [class*=" bg-violet-900/"],
+  [class^="bg-violet-950/"],
+  [class*=" bg-violet-950/"],
+  [class^="bg-purple-900/"],
+  [class*=" bg-purple-900/"],
+  [class^="bg-purple-950/"],
+  [class*=" bg-purple-950/"],
+  [class^="bg-fuchsia-900/"],
+  [class*=" bg-fuchsia-900/"],
+  [class^="bg-fuchsia-950/"],
+  [class*=" bg-fuchsia-950/"]
+):not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  background-color: color-mix(in srgb, #533278 10%, var(--folio-card));
+}
+
+[data-ui-style="illustrated"][data-folio-polarity="light"] :is([data-workspace-header], [data-workspace-drawer], [data-workspace-main]) :is(
+  [class^="bg-sky-900/"],
+  [class*=" bg-sky-900/"],
+  [class^="bg-sky-950/"],
+  [class*=" bg-sky-950/"],
+  [class^="bg-cyan-900/"],
+  [class*=" bg-cyan-900/"],
+  [class^="bg-cyan-950/"],
+  [class*=" bg-cyan-950/"],
+  [class^="bg-blue-900/"],
+  [class*=" bg-blue-900/"],
+  [class^="bg-blue-950/"],
+  [class*=" bg-blue-950/"]
+):not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  background-color: color-mix(in srgb, #1e4d73 10%, var(--folio-card));
+}
+
+[data-ui-style="illustrated"][data-folio-polarity="light"] :is([data-workspace-header], [data-workspace-drawer], [data-workspace-main]) :is(
+  [class^="bg-rose-900/"],
+  [class*=" bg-rose-900/"],
+  [class^="bg-rose-950/"],
+  [class*=" bg-rose-950/"],
+  [class^="bg-red-900/"],
+  [class*=" bg-red-900/"],
+  [class^="bg-red-950/"],
+  [class*=" bg-red-950/"],
+  [class^="bg-pink-900/"],
+  [class*=" bg-pink-900/"],
+  [class^="bg-pink-950/"],
+  [class*=" bg-pink-950/"]
+):not(:where([class~="rw-page"], [class~="rw-page"] *)) {
+  background-color: color-mix(in srgb, #8a2633 10%, var(--folio-card));
+}
+
+/* ==========================================================================
+   9. The page is exactly one screen tall: panels scroll, never the page
+   ========================================================================== */
+
+html:has([data-workspace-shell]),
+body:has([data-workspace-shell]),
+#root:has([data-workspace-shell]) {
+  height: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
 }

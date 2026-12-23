@@ -59,7 +59,7 @@ describe('wp-e-app-shell — the dev-only smoke-test effect must not re-fire whe
         expect(callsAfterMount).toBeGreaterThanOrEqual(1);
 
         // Get into 'editing' so the Header (and its Mock Mode toggle) renders.
-        fireEvent.click(screen.getByRole('button', { name: /create a campaign/i }));
+        fireEvent.click(screen.getByRole('button', { name: /build and run a campaign/i }));
         fireEvent.click(await screen.findByRole('button', { name: /start from scratch/i }));
         fireEvent.change(screen.getByPlaceholderText(/the sundered crown/i), { target: { value: 'My Campaign' } });
         fireEvent.click(screen.getByRole('button', { name: /weave campaign/i }));

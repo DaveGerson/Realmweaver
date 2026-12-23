@@ -70,10 +70,6 @@ export interface SessionRecapResult {
 
 // --- Freeform Text Config ---
 
-/** Shared by the Narrator tool, the cold open and both strong starts: players hear these word for word. */
-export const READ_ALOUD_RULE =
-  'The players hear this word for word. Describe what their characters can notice and what everyone else does. What the player characters feel, think, say, choose and do belongs to their players: include it only where the request or the record of play gives it.';
-
 interface FreeformTextConfig {
   id: string;
   persona: string;
@@ -83,11 +79,15 @@ interface FreeformTextConfig {
   defaultTier: string;
 }
 
+/** Shared by the Narrator tool, the cold open and both strong starts: players hear these word for word. */
+export const READ_ALOUD_RULE =
+  'The players hear this word for word. Describe what their characters can notice and what everyone else does. What the player characters feel, think, say, choose and do belongs to their players: include it only where the request or the record of play gives it.';
+
 const narrationConfig: FreeformTextConfig = {
   id: 'narration',
-  persona: 'a master Dungeon Master, in the style of Brennan Lee Mulligan or Matt Mercer',
-  taskDescription: 'Your task is to generate evocative, sensory-rich narrative descriptions for a tabletop RPG. Do not break character.',
-  outputConstraints: 'Based on the context and the following request, provide a short, compelling narrative description (2-4 sentences) that the DM can read aloud to the players. ' + READ_ALOUD_RULE,
+  persona: 'a master tabletop Dungeon Master skilled in reactive worldbuilding, vivid NPC characterization, and dramatic stakes',
+  taskDescription: 'Your task is to generate grounded, concrete sensory narrative descriptions for a tabletop RPG. Do not break character.',
+  outputConstraints: 'Based on the context and the following request, provide a short narrative description (2-4 sentences) that the DM can read aloud to the players. Follow the writing style in the campaign context. If it gives none, be plainspoken. ' + READ_ALOUD_RULE,
   userPromptTemplate: 'Request: "{{prompt}}"',
   defaultTier: 'standard',
 };
@@ -104,7 +104,7 @@ const improvisationConfig: FreeformTextConfig = {
 const enhancedTextConfig: FreeformTextConfig = {
   id: 'enhanced-text',
   persona: 'a creative assistant for a Dungeon Master',
-  taskDescription: 'Based on the provided context, generate a short, creative piece of text (2-4 sentences) for the requested field. Be concise and evocative.',
+  taskDescription: 'Based on the provided context, write a concrete, plainspoken piece of text for the requested field. Keep it to 2-4 sentences unless the request asks for another length or format.',
   outputConstraints: '',
   userPromptTemplate: 'Request: "{{prompt}}"',
   defaultTier: 'lite',
@@ -112,40 +112,61 @@ const enhancedTextConfig: FreeformTextConfig = {
 
 // --- Freeform Text Helper ---
 
-function buildFreeformPrompt(config: FreeformTextConfig, prompt: string): string {
+function buildFreeformInstructions(config: FreeformTextConfig): string {
   return [
     `You are ${config.persona}.`,
     config.taskDescription,
     config.outputConstraints,
-    '',
-    config.userPromptTemplate.replace('{{prompt}}', () => prompt),
   ].filter(Boolean).join('\n\n');
+}
+
+function buildFreeformPrompt(config: FreeformTextConfig, prompt: string): string {
+  return config.userPromptTemplate.replace('{{prompt}}', () => prompt);
 }
 
 // --- Generator Functions ---
 
+/** Generates a short read-aloud narration block. */
 export const generateNarration = (prompt: string, campaignContext?: string, useLiteModel: boolean = false, signal?: AbortSignal): Promise<string> => {
   const tier = useLiteModel ? 'lite' : narrationConfig.defaultTier;
-  const fullPrompt = buildFreeformPrompt(narrationConfig, prompt);
-  return generateText(fullPrompt, tier, campaignContext, signal);
+  return generateText(
+    buildFreeformPrompt(narrationConfig, prompt),
+    tier,
+    campaignContext,
+    signal,
+    buildFreeformInstructions(narrationConfig),
+  );
 };
 
+/** Suggests immediate and long-term consequences for an unexpected player action. */
 export const generateImprovisation = (prompt: string, campaignContext?: string, useLiteModel: boolean = false, signal?: AbortSignal): Promise<string> => {
   const tier = useLiteModel ? 'lite' : improvisationConfig.defaultTier;
-  const fullPrompt = buildFreeformPrompt(improvisationConfig, prompt);
-  return generateText(fullPrompt, tier, campaignContext, signal);
+  return generateText(
+    buildFreeformPrompt(improvisationConfig, prompt),
+    tier,
+    campaignContext,
+    signal,
+    buildFreeformInstructions(improvisationConfig),
+  );
 };
 
+/** Generates a custom contiguous rollable table. */
 export const generateRollableTable = (prompt: string, campaignContext?: string, useLiteModel: boolean = false, signal?: AbortSignal): Promise<RollableTable> => {
   const modelName = useLiteModel ? 'lite' : 'standard';
   const instructions = `You are a creative Dungeon Master. Based on the campaign context and the user's prompt, generate a custom rollable table for a tabletop RPG. The table should be thematic and provide interesting, varied outcomes. The roll ranges should be contiguous and cover the full range of a standard die (like d4, d6, d8, d10, d12, or d20).`;
   return generateWithSchema(prompt, rollableTableSchema, instructions, {}, modelName, campaignContext, signal);
 };
 
+/** Generates concise enhanced prose for an authoring field. */
 export const generateEnhancedText = (prompt: string, campaignContext?: string, signal?: AbortSignal): Promise<string> => {
   const tier = enhancedTextConfig.defaultTier;
-  const fullPrompt = buildFreeformPrompt(enhancedTextConfig, prompt);
-  return generateText(fullPrompt, tier, campaignContext, signal);
+  return generateText(
+    buildFreeformPrompt(enhancedTextConfig, prompt),
+    tier,
+    campaignContext,
+    signal,
+    buildFreeformInstructions(enhancedTextConfig),
+  );
 };
 
 export const generateSessionRecap = async (
@@ -193,6 +214,9 @@ function formatDormantMaterialList(material: DormantPiece[]): string {
   return material.map((piece) => `- ${piece.label} (${piece.reason})`).join('\n');
 }
 
+const CALLBACK_COMPLICATION_INSTRUCTIONS =
+  'You are a master Dungeon Master, an expert at improvisation by reincorporation: the craft principle that the best twist is something the table has already established, not something invented from nothing. Write ONE complication for the current scene that reincorporates the supplied dormant material back into the story. Do not offer a menu of options — commit to a single complication the DM can read or paraphrase immediately (2-4 sentences). Do not break character.';
+
 /**
  * Builds the fully-synthesized prompt — there is no DM-typed text anywhere in
  * it (lazy-dm-lens.md §5's no-crafted-prompt rule made structural). Campaign
@@ -202,10 +226,8 @@ function formatDormantMaterialList(material: DormantPiece[]): string {
  */
 function buildCallbackComplicationPrompt(request: CallbackComplicationRequest): string {
   const sections = [
-    'You are a master Dungeon Master, an expert at improvisation by reincorporation: the craft principle that the best twist is something the table has already established, not something invented from nothing.',
     `Dormant material from this campaign is available to spend right now:\n${formatDormantMaterialList(request.material)}`,
     request.sceneSummary ? `What is happening on stage right now: ${request.sceneSummary}` : '',
-    'Write ONE complication for the current scene that reincorporates this material back into the story. Do not offer a menu of options — commit to a single complication the DM can read or paraphrase immediately (2-4 sentences). Do not break character.',
   ].filter(Boolean);
 
   return sections.join('\n\n');
@@ -223,9 +245,18 @@ export const generateCallbackComplication = async (
   }
   const tier = request.useLiteModel ? 'lite' : 'standard';
   const prompt = buildCallbackComplicationPrompt(request);
-  const result = await generateText(prompt, tier, request.campaignContext, signal);
+  const result = await generateText(
+    prompt,
+    tier,
+    request.campaignContext,
+    signal,
+    CALLBACK_COMPLICATION_INSTRUCTIONS,
+  );
   return result.trim();
 };
+
+const GM_INTRUSION_INSTRUCTIONS =
+  'You are a master Dungeon Master practicing the GM Intrusion technique from the Cypher System: at any moment, unprompted by a failed roll or any specific trigger, you introduce ONE unexpected complication or twist that raises the stakes or pushes the scene forward. Commit to a single complication (2-4 sentences), not a menu of options. Look forward — introduce something new rather than reincorporating what has already happened. Do not break character.';
 
 /**
  * §4.2 — GM Intrusion (Monte Cook / Cypher System). Structurally a sibling of
@@ -242,12 +273,9 @@ export const generateCallbackComplication = async (
  * made.
  */
 function buildGmIntrusionPrompt(sceneSummary?: string): string {
-  const sections = [
-    'You are a master Dungeon Master practicing the GM Intrusion technique from the Cypher System: at any moment, unprompted by a failed roll or any specific trigger, you introduce ONE unexpected complication or twist that raises the stakes or pushes the scene forward.',
-    sceneSummary ? `What is happening on stage right now: ${sceneSummary}` : '',
-    'Commit to a single complication (2-4 sentences), not a menu of options. Look forward — introduce something new rather than reincorporating what has already happened. Do not break character.',
-  ];
-  return sections.filter(Boolean).join('\n\n');
+  return sceneSummary
+    ? `What is happening on stage right now: ${sceneSummary}`
+    : 'Introduce an unexpected complication for the current scene.';
 }
 
 export const generateGmIntrusion = async (
@@ -258,7 +286,13 @@ export const generateGmIntrusion = async (
 ): Promise<string> => {
   const tier = useLiteModel ? 'lite' : 'standard';
   const prompt = buildGmIntrusionPrompt(sceneSummary);
-  const result = await generateText(prompt, tier, campaignContext, signal);
+  const result = await generateText(
+    prompt,
+    tier,
+    campaignContext,
+    signal,
+    GM_INTRUSION_INSTRUCTIONS,
+  );
   return result.trim();
 };
 
@@ -279,7 +313,7 @@ const extrasSchema = {
           name: { type: 'string', description: 'A name for a throwaway background character.' },
           detail: {
             type: 'string',
-            description: 'ONE vivid one-line detail — an accent, a scar, a nervous habit. No backstory or motivation.',
+            description: 'ONE concrete, observable one-line detail — what they are doing right now, a practical prop, or a plain speech habit (no cartoonish accents or caricature traits). No backstory or motivation.',
           },
         },
         required: ['name', 'detail'],
@@ -322,7 +356,7 @@ export const generateExtras = async (
 ): Promise<ExtraNpc[]> => {
   const tier = useLiteModel ? 'lite' : 'standard';
   const requested = Number.isFinite(count) ? Math.min(8, Math.max(1, Math.floor(count))) : 5;
-  const instructions = `You are a Dungeon Master's assistant. Generate ${requested} throwaway background characters for a crowd scene — just a name and ONE vivid one-line detail each (an accent, a scar, a nervous habit). These are not major characters; do not give them backstories or motivations.`;
+  const instructions = `You are a Dungeon Master's assistant. Generate ${requested} throwaway background characters for a crowd scene — just a name and ONE concrete, observable one-line detail each (what they are doing right now, a practical prop, or a plain speech habit; no cartoonish accents or caricature traits). These are not major characters; do not give them backstories or motivations.`;
   const result = await generateWithSchema(`Generate ${requested} extras.`, extrasSchema, instructions, {}, tier, campaignContext, signal);
   return normalizeExtras(result?.extras);
 };
@@ -398,8 +432,8 @@ export const generateColdOpen = async (request: ColdOpenRequest, signal?: AbortS
   const moments = gatherEngravedMoments(campaign).slice(-MAX_COLD_OPEN_MOMENTS).reverse();
   const styleText = (campaign.styleProfile ?? '').trim();
 
+  const instructions = 'You are a master Dungeon Master\'s assistant. Draft a "Previously on…" cold open: read-aloud performance material of roughly 150 words that the DM can read aloud verbatim to open tonight\'s session, the way a returning show recaps itself. Write continuous prose — no bullet points, no headings, no meta-commentary about the task. ' + READ_ALOUD_RULE;
   const sections = [
-    'You are a master Dungeon Master\'s assistant. Draft a "Previously on…" cold open: read-aloud performance material of roughly 150 words that the DM can read aloud verbatim to open tonight\'s session, the way a returning show recaps itself. Write continuous prose — no bullet points, no headings, no meta-commentary about the task. ' + READ_ALOUD_RULE,
     recapText ? `Last session's recap:\n${recapText}` : '',
     looseEndsText
       ? `Loose ends still hanging from last session (the DM's private notes, which may name things the party has not yet discovered; use them for tension, but keep anything undiscovered out of the text):\n${looseEndsText}`
@@ -412,7 +446,7 @@ export const generateColdOpen = async (request: ColdOpenRequest, signal?: AbortS
 
   const prompt = sections.join('\n\n');
   const tier = useLiteModel ? 'lite' : 'standard';
-  const result = await generateText(prompt, tier, campaignContext, signal);
+  const result = await generateText(prompt, tier, campaignContext, signal, instructions);
   return result.trim();
 };
 
@@ -464,7 +498,7 @@ const sceneMenuSchema = {
 
 const SCENE_MENU_INSTRUCTIONS = `You are a master Dungeon Master helping a fellow GM outline potential scenes for tonight's table. Propose 5-6 possible short scenes the party might run into tonight, as a MENU the DM can pick from — not a fixed sequence, and not all of them will be used. Ground them in the loose ends, active plot threads, and NPCs or locations already established in the campaign. Each is a one-line title and, optionally, one sentence of texture.
 
-- **title:** A short, evocative one-line scene title.
+- **title:** A short, concrete one-line scene title.
 - **hook:** Optional — one sentence of texture or a hook. Omit if the title says enough on its own.`;
 
 /** Fixed constant — the DM never types or edits this. Zero-prompt by construction. */
@@ -545,17 +579,19 @@ function styleGuideSection(campaign: Campaign): string {
   return styleText ? `Match this campaign's voice guide exactly:\n${styleText}` : '';
 }
 
+const STRONG_START_ACTION_INSTRUCTIONS =
+  'You are a master Dungeon Master\'s assistant. Draft an in-medias-res strong start: read-aloud performance material of roughly 50-80 words that the DM can read aloud verbatim to open tonight\'s session by dropping the party straight into a moment of tension or motion — no recap, no setup, just action already underway. Write continuous prose — no bullet points, no headings, no meta-commentary about the task. ' + READ_ALOUD_RULE + ' You may open with the party already in danger or on the move, but stop before they respond.';
+
+const STRONG_START_REINCORPORATE_INSTRUCTIONS =
+  'You are a master Dungeon Master\'s assistant. Draft a strong start built around the supplied piece of the campaign\'s own history. Write read-aloud performance material of roughly 50-80 words that the DM can read aloud verbatim, bringing it back into the light as the hook for tonight. Write continuous prose — no bullet points, no headings, no meta-commentary about the task. ' + READ_ALOUD_RULE;
+
 function buildActionStrongStartPrompt(campaign: Campaign): string {
-  const sections = [
-    'You are a master Dungeon Master\'s assistant. Draft an in-medias-res strong start: read-aloud performance material of roughly 50-80 words that the DM can read aloud verbatim to open tonight\'s session by dropping the party straight into a moment of tension or motion — no recap, no setup, just action already underway. Write continuous prose — no bullet points, no headings, no meta-commentary about the task. ' + READ_ALOUD_RULE + ' You may open with the party already in danger or on the move, but stop before they respond.',
-    styleGuideSection(campaign),
-  ].filter(Boolean);
-  return sections.join('\n\n');
+  return styleGuideSection(campaign) || 'Draft an in-medias-res strong start for tonight\'s session.';
 }
 
 function buildReincorporateStrongStartPrompt(campaign: Campaign, dormantPiece: DormantPiece): string {
   const sections = [
-    `You are a master Dungeon Master's assistant. Draft a strong start built around this piece of the campaign's own history: ${dormantPiece.label} — ${dormantPiece.reason}. Write read-aloud performance material of roughly 50-80 words that the DM can read aloud verbatim, bringing it back into the light as the hook for tonight. Write continuous prose — no bullet points, no headings, no meta-commentary about the task. ${READ_ALOUD_RULE}`,
+    `Dormant campaign piece: ${dormantPiece.label} — ${dormantPiece.reason}.`,
     styleGuideSection(campaign),
   ].filter(Boolean);
   return sections.join('\n\n');
@@ -571,6 +607,7 @@ export const generateStrongStart = async (request: StrongStartRequest, signal?: 
   const { style, campaign, campaignContext, dormantPiece, useLiteModel } = request;
 
   let prompt: string;
+  let instructions: string;
   if (style === 'reincorporate') {
     if (!dormantPiece) {
       throw new Error(
@@ -578,18 +615,21 @@ export const generateStrongStart = async (request: StrongStartRequest, signal?: 
       );
     }
     prompt = buildReincorporateStrongStartPrompt(campaign, dormantPiece);
+    instructions = STRONG_START_REINCORPORATE_INSTRUCTIONS;
   } else {
     prompt = buildActionStrongStartPrompt(campaign);
+    instructions = STRONG_START_ACTION_INSTRUCTIONS;
   }
 
   const tier = useLiteModel ? 'lite' : 'standard';
-  const result = await generateText(prompt, tier, campaignContext, signal);
+  const result = await generateText(prompt, tier, campaignContext, signal, instructions);
   return result.trim();
 };
 
+/** Parses raw session notes into structured log entries. */
 export const analyzeSessionNotes = async (notes: string, knownEntityNames: string[], campaignContext?: string, signal?: AbortSignal): Promise<{entries: {content: string, relatedEntityNames: string[]}[]}> => {
-    const modelName = 'standard';
-    const instructions = `You are an expert Game Master's assistant. Your task is to process raw session notes into structured log entries.
+  const modelName = 'standard';
+  const instructions = `You are an expert Game Master's assistant. Your task is to process raw session notes into structured log entries.
 
     1. Break the notes down into distinct events.
     2. Summarize each event clearly and concisely.
@@ -598,7 +638,7 @@ export const analyzeSessionNotes = async (notes: string, knownEntityNames: strin
 
     Only list entities from the provided list in the 'relatedEntityNames' field.`;
 
-    return generateWithSchema(notes, sessionAnalysisSchema, instructions, {}, modelName, campaignContext, signal);
+  return generateWithSchema(notes, sessionAnalysisSchema, instructions, {}, modelName, campaignContext, signal);
 }
 
 // ---------------------------------------------------------------------------

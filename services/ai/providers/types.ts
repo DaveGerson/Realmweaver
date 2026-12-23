@@ -40,6 +40,8 @@ export interface GenerateWithSchemaOptions {
  */
 export interface GenerateTextOptions {
   prompt: string;
+  /** System-level instructions, kept apart from the request. */
+  instructions?: string;
   model: ModelTier;
   campaignContext?: string;
   /**

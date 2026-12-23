@@ -1,5 +1,6 @@
 
 import React, { useState, useRef, useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
+import { useKeepRecordLayout } from '@/components/common/RecordLayout';
 import { Icons } from '@/components/common/Icons';
 import { Button } from '@/components/common/Button';
 import { inputBaseClasses } from '@/components/common/Textarea';
@@ -31,7 +32,7 @@ const mockRegenerate = (fieldName: string, currentValue: string): string => {
 };
 
 /** What one regeneration is asked: the field, its record, and the reader's optional tweak. */
-interface RegenerateFieldRequest {
+export interface RegenerateFieldRequest {
   fieldName: string;
   currentValue: string;
   entityType: string;
@@ -44,8 +45,8 @@ interface RegenerateFieldRequest {
   signal?: AbortSignal;
 }
 
-/** One field's regenerated text. Run it through `useAiRequest`; it changes nothing by itself. */
-async function regenerateField(req: RegenerateFieldRequest): Promise<string> {
+/** One field's regenerated text, for this button and for a page's own lines. Run it through `useAiRequest`; it changes nothing by itself. */
+export async function regenerateField(req: RegenerateFieldRequest): Promise<string> {
   const { fieldName, currentValue, entityType, entityContext, isMockMode, campaignContext, signal } = req;
   const instruction = (req.instruction ?? '').trim();
   if (isMockMode) {
@@ -358,6 +359,7 @@ export const RegenerateButton: React.FC<RegenerateButtonProps> = ({
   };
 
   const isActive = panelState !== 'closed';
+  useKeepRecordLayout(isActive);
 
   return (
     <div ref={wrapperRef} className="relative inline-flex">

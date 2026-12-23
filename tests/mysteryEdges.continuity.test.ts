@@ -20,21 +20,20 @@
  *
  * THE RULES
  *
- * 1. `three-clue` (warning). A VITAL, UNREVEALED revelation with FEWER than
+ * 1. `three-clue` (info). A VITAL, UNREVEALED revelation with FEWER than
  *    `cluesNeeded ?? 3` inbound clues — but at least one. Zero inbound clues is
- *    deliberately excluded: `unreachable-revelation` already reports that case
- *    at error severity and says it more strongly, and one revelation must not
+ *    deliberately excluded: `unreachable-revelation` already reports that
+ *    case, and one revelation must not
  *    produce two issues saying the same thing. A non-vital revelation is never
  *    reported by this rule (E5: GM craft is lint, and only where the GM has
  *    said the mystery depends on it).
  *
- * 2. `unreachable-revelation` (error). An UNREVEALED revelation with ZERO
- *    inbound clues — vital or not. Nothing in the campaign can lead the party
- *    to it.
+ * 2. `unreachable-revelation` (info). An UNREVEALED revelation with ZERO
+ *    inbound clues — vital or not. The GM may still bring it in another way.
  *
- * 3. `undeliverable-secret` (warning). ANY unrevealed secret — every category —
+ * 3. `undeliverable-secret` (info). ANY unrevealed secret — every category —
  *    whose `linkedEntityIds` is empty or absent AND which has zero inbound
- *    clues. No NPC, location, item or clue in the world can ever surface it.
+ *    clues. It can still come up in any scene.
  *    This rule and rule 2 may both fire on the same brand-new revelation: they
  *    are different findings (no clue structure vs. no anchor in the world) and
  *    both are actionable.
@@ -170,12 +169,12 @@ describe('mystery lints — silence by default', () => {
 // ---------------------------------------------------------------------------
 
 describe('three-clue — a vital revelation needs enough clues', () => {
-    it('warns when a vital unrevealed revelation has fewer than three clues', () => {
+    it('notes when a vital unrevealed revelation has fewer than three clues', () => {
         const issues = checkContinuity(makeCampaign({ secrets: mysteryWith(2) }));
         const found = byRule(issues, 'three-clue');
 
         expect(found).toHaveLength(1);
-        expect(found[0].severity).toBe('warning');
+        expect(found[0].severity).toBe('info');
         expect(found[0].entityIds).toEqual(['rev-1']);
         expect(found[0].entityTypes).toEqual(['secret']);
         expect(found[0].description).toContain('The Duke is the drowned god');
@@ -268,14 +267,14 @@ describe('three-clue — a vital revelation needs enough clues', () => {
 // ---------------------------------------------------------------------------
 
 describe('unreachable-revelation — nothing points at it', () => {
-    it('errors on an unrevealed revelation with no inbound clues', () => {
+    it('notes an unrevealed revelation with no inbound clues', () => {
         const issues = checkContinuity(makeCampaign({
             secrets: [makeSecret({ id: 'rev-1', title: 'The drowned god', category: 'revelation' })],
         }));
         const found = byRule(issues, 'unreachable-revelation');
 
         expect(found).toHaveLength(1);
-        expect(found[0].severity).toBe('error');
+        expect(found[0].severity).toBe('info');
         expect(found[0].entityIds).toEqual(['rev-1']);
         expect(found[0].entityTypes).toEqual(['secret']);
         expect(found[0].description).toContain('The drowned god');
@@ -330,14 +329,14 @@ describe('unreachable-revelation — nothing points at it', () => {
 // ---------------------------------------------------------------------------
 
 describe('undeliverable-secret — nothing in the world can surface it', () => {
-    it('warns on an unrevealed secret with no links and no inbound clue', () => {
+    it('notes an unrevealed secret with no links and no inbound clue', () => {
         const issues = checkContinuity(makeCampaign({
             secrets: [makeSecret({ id: 's-1', title: 'A truth with no carrier', linkedEntityIds: [] })],
         }));
         const found = byRule(issues, 'undeliverable-secret');
 
         expect(found).toHaveLength(1);
-        expect(found[0].severity).toBe('warning');
+        expect(found[0].severity).toBe('info');
         expect(found[0].entityIds).toEqual(['s-1']);
         expect(found[0].entityTypes).toEqual(['secret']);
         expect(found[0].description).toContain('A truth with no carrier');

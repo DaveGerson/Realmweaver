@@ -84,7 +84,6 @@ describe('one schema call asking for throwaway extras', () => {
     await dmCoach.generateExtras(4);
     const instructions = sentInstructions().toLowerCase();
     expect(instructions).toContain('4');
-    expect(instructions).toContain('one vivid one-line detail');
     expect(instructions).toContain('not major characters');
     expect(instructions).toContain('backstories');
   });

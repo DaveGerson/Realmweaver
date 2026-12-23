@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom';
 import { twMerge } from 'tailwind-merge';
 import { isTopModalLayer, lockBodyScroll, pushModalLayer } from '@/utils/modalStack';
 import { bannerStackHeight, subscribeBannerStack } from '@/utils/bannerStack';
+import { hasViewportOverlay } from '@/utils/deviceScale';
 
 /** No banner on the server's render (there is none): nothing moves. */
 const NO_BANNERS = () => 0;
@@ -207,9 +208,9 @@ function useKeyboardSpace(
     const overlay = backdrop.current;
     const viewport = window.visualViewport;
     if (!enabled || !overlay || !viewport) return;
-    // A keyboard can cover the page without resizing it. A panned viewport can cover both ends of the page. Leave pinch zoom alone.
+    // A panned viewport can cover both ends of the page. Leave pinch zoom alone.
     const fit = () => {
-      const smaller = (viewport.scale ?? 1) === 1 && viewport.height < window.innerHeight - 1;
+      const smaller = hasViewportOverlay(viewport, window.innerHeight);
       overlay.style.paddingTop = smaller ? `${Math.max(0, viewport.offsetTop - bannerHeight)}px` : '';
       overlay.style.paddingBottom = smaller
         ? `${Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height)}px` : '';

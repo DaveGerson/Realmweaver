@@ -3,7 +3,10 @@ import { useState, useMemo, useCallback } from 'react';
 import type { Campaign } from '@/types/Campaign';
 import type { BreadcrumbSegment } from '@/components/common/Breadcrumbs';
 import type { RecentItem, CommandPaletteEntityType } from '@/components/common/CommandPalette';
-import type { EditorView, GeneratorType, NavStackEntry } from '@/App';
+import type { EditorView, GeneratorType, NavStackEntry } from '@/types/index';
+import type { AppRoute, DocUrlView } from '@/utils/appRoutes';
+export type DocRouteTarget = Extract<AppRoute, { kind: 'doc' }>;
+
 export interface EntitySelectionState {
   // Selected entity IDs
   selectedAdventureId: string | null;
@@ -22,6 +25,7 @@ export interface EntitySelectionState {
   navStack: NavStackEntry[];
   activeView: EditorView;
   activeGenerator: GeneratorType | null;
+  bestiaryOnly: boolean;
   recentItems: RecentItem[];
 
   // Resolved entities
@@ -48,10 +52,12 @@ export interface EntitySelectionState {
   handleSelectView: (view: EditorView) => void;
   handleGoBack: () => void;
   handleEntityNavigate: (entityType: string, entityId: string) => void;
+  applyRouteSelection: (route: DocRouteTarget, fallbackView?: EditorView) => void;
   pushNavStack: (label: string) => void;
   resetSelections: () => void;
   trackRecentItem: (type: CommandPaletteEntityType, id: string, name: string) => void;
   setActiveGenerator: (type: GeneratorType | null) => void;
+  setBestiaryOnly: (value: boolean | ((prev: boolean) => boolean)) => void;
   setSelectedAdventureId: (id: string | null) => void;
   setSelectedSceneId: (id: string | null) => void;
   setSelectedNpcId: (id: string | null) => void;
@@ -66,6 +72,73 @@ export interface EntitySelectionState {
   setActiveView: (view: EditorView) => void;
 }
 
+function applyBestiaryFlag(entry: NavStackEntry): boolean {
+  return entry.view === 'npcs' && Boolean(entry.bestiaryOnly);
+}
+
+function attachBestiaryToEntry(entry: NavStackEntry, bestiaryOnly: boolean): NavStackEntry {
+  return entry.view === 'npcs' ? { ...entry, bestiaryOnly } : entry;
+}
+
+function sameNavEntry(a: NavStackEntry | undefined, b: NavStackEntry): boolean {
+  if (!a) return false;
+  return (
+    a.view === b.view &&
+    a.selectedId === b.selectedId &&
+    a.adventureId === b.adventureId &&
+    a.sceneId === b.sceneId &&
+    Boolean(a.bestiaryOnly) === Boolean(b.bestiaryOnly)
+  );
+}
+
+function appendBestiaryCrumb(
+  base: BreadcrumbSegment[],
+  activeView: EditorView,
+  bestiaryOnly: boolean,
+): BreadcrumbSegment[] {
+  return activeView === 'npcs' && bestiaryOnly ? [...base, { label: 'Bestiary' }] : base;
+}
+
+interface EntitySelectionSetters {
+  setActiveView: (v: EditorView) => void;
+  setBestiaryOnly: (b: boolean) => void;
+  setSelectedAdventureId: (id: string | null) => void;
+  setSelectedSceneId: (id: string | null) => void;
+  setSelectedNpcId: (id: string | null) => void;
+  setSelectedLocationId: (id: string | null) => void;
+  setSelectedFactionId: (id: string | null) => void;
+  setSelectedItemId: (id: string | null) => void;
+  setSelectedArticleId: (id: string | null) => void;
+  setSelectedSessionLogId: (id: string | null) => void;
+  setSelectedPlayerCharacterId: (id: string | null) => void;
+  setSelectedPlotId: (id: string | null) => void;
+  setSelectedNoteId: (id: string | null) => void;
+}
+
+function applyDocRoute(route: DocRouteTarget, fallbackView: EditorView, s: EntitySelectionSetters): void {
+  const targetView: EditorView = route.view ?? fallbackView;
+  s.setActiveView(targetView);
+  s.setBestiaryOnly(targetView === 'npcs' && Boolean(route.bestiaryOnly) && !route.entityId);
+  if (targetView === 'adventures') {
+    s.setSelectedAdventureId(route.adventureId ?? route.entityId ?? null);
+    s.setSelectedSceneId(route.sceneId ?? null);
+    return;
+  }
+  if (!route.entityId) return;
+  const setters: Partial<Record<DocUrlView, (id: string | null) => void>> = {
+    npcs: s.setSelectedNpcId,
+    locations: s.setSelectedLocationId,
+    factions: s.setSelectedFactionId,
+    items: s.setSelectedItemId,
+    lorebook: s.setSelectedArticleId,
+    'session-logs': s.setSelectedSessionLogId,
+    'player-characters': s.setSelectedPlayerCharacterId,
+    plots: s.setSelectedPlotId,
+    notes: s.setSelectedNoteId,
+  };
+  setters[targetView as DocUrlView]?.(route.entityId);
+}
+
 interface UseEntitySelectionOptions {
   activeCampaign: Campaign | undefined;
   onSidebarClose: () => void;
@@ -74,6 +147,7 @@ interface UseEntitySelectionOptions {
 export function useEntitySelection({ activeCampaign, onSidebarClose }: UseEntitySelectionOptions): EntitySelectionState {
   const [activeView, setActiveView] = useState<EditorView>('setting');
   const [activeGenerator, setActiveGenerator] = useState<GeneratorType | null>(null);
+  const [bestiaryOnly, setBestiaryOnly] = useState<boolean>(false);
 
   const [selectedAdventureId, setSelectedAdventureId] = useState<string | null>(null);
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
@@ -158,6 +232,7 @@ export function useEntitySelection({ activeCampaign, onSidebarClose }: UseEntity
     setSelectedPlotId(null);
     setSelectedNoteId(null);
     setActiveGenerator(null);
+    setBestiaryOnly(false);
   }, []);
 
   /**
@@ -180,13 +255,13 @@ export function useEntitySelection({ activeCampaign, onSidebarClose }: UseEntity
         case 'adventures': selectedId = selectedAdventureId; break;
         default: selectedId = null;
       }
-      const entry: NavStackEntry = {
+      const entry = attachBestiaryToEntry({
         view: activeView,
         selectedId,
         adventureId: selectedAdventureId,
         sceneId: selectedSceneId,
         label,
-      };
+      }, bestiaryOnly);
       // Finding #54: two synchronous handleSelect calls in the same click
       // handler (e.g. the sidebar's scene button firing
       // onSelect('adventure', …) then onSelect('scene', …)) both read
@@ -195,19 +270,13 @@ export function useEntitySelection({ activeCampaign, onSidebarClose }: UseEntity
       // stack by 2 for a single logical navigation. Dedupe against the
       // current top of stack instead of pushing a duplicate.
       const top = prev[prev.length - 1];
-      if (
-        top &&
-        top.view === entry.view &&
-        top.selectedId === entry.selectedId &&
-        top.adventureId === entry.adventureId &&
-        top.sceneId === entry.sceneId
-      ) {
+      if (sameNavEntry(top, entry)) {
         return prev;
       }
       return [...prev, entry].slice(-20);
     });
   }, [
-    activeView, selectedNpcId, selectedLocationId, selectedFactionId, selectedItemId,
+    activeView, bestiaryOnly, selectedNpcId, selectedLocationId, selectedFactionId, selectedItemId,
     selectedArticleId, selectedSessionLogId, selectedPlayerCharacterId, selectedPlotId,
     selectedNoteId, selectedAdventureId, selectedSceneId,
   ]);
@@ -228,6 +297,7 @@ export function useEntitySelection({ activeCampaign, onSidebarClose }: UseEntity
     setSelectedNoteId(entry.view === 'notes' ? entry.selectedId : null);
     setSelectedAdventureId(entry.adventureId ?? null);
     setSelectedSceneId(entry.sceneId ?? null);
+    setBestiaryOnly(applyBestiaryFlag(entry));
     setActiveGenerator(null);
 
     setNavStack(prev => prev.slice(0, -1));
@@ -394,7 +464,7 @@ export function useEntitySelection({ activeCampaign, onSidebarClose }: UseEntity
     const viewLabels: Record<string, string> = {
       setting: 'Setting', npcs: 'NPCs', locations: 'Locations', factions: 'Factions',
       items: 'Items', adventures: 'Adventures', lorebook: 'Lorebook',
-      'session-logs': 'Sessions', 'player-characters': 'Characters', plots: 'Plots',
+      'session-logs': 'Session Timeline', 'player-characters': 'Characters', plots: 'Plots',
       combat: 'Combat Tracker', relationships: 'World Graph', 'session-runner': 'Session Live',
       secrets: 'Leads & Lore', notes: 'Notes', tonight: "Tonight's Table",
     };
@@ -429,25 +499,45 @@ export function useEntitySelection({ activeCampaign, onSidebarClose }: UseEntity
       ];
     }
     if (selectedAdventure) return [campaignCrumb, categoryCrumb, { label: selectedAdventure.title }];
-
-    return [campaignCrumb, categoryCrumb];
+    return appendBestiaryCrumb([campaignCrumb, categoryCrumb], activeView, bestiaryOnly);
   }, [
-    activeCampaign, activeView,
+    activeCampaign, activeView, bestiaryOnly,
     selectedNpc, selectedLocation, selectedFaction, selectedItem, selectedArticle,
     selectedPlayerCharacter, selectedSessionLog, selectedPlot, selectedNote, selectedScene, selectedAdventure,
   ]);
+
+  const applyRouteSelection = useCallback((route: DocRouteTarget, fallbackView: EditorView = 'setting') => {
+    resetSelections();
+    applyDocRoute(route, fallbackView, {
+      setActiveView,
+      setBestiaryOnly,
+      setSelectedAdventureId,
+      setSelectedSceneId,
+      setSelectedNpcId,
+      setSelectedLocationId,
+      setSelectedFactionId,
+      setSelectedItemId,
+      setSelectedArticleId,
+      setSelectedSessionLogId,
+      setSelectedPlayerCharacterId,
+      setSelectedPlotId,
+      setSelectedNoteId,
+    });
+    onSidebarClose();
+  }, [resetSelections, onSidebarClose]);
 
   return {
     selectedAdventureId, selectedSceneId, selectedNpcId, selectedLocationId,
     selectedFactionId, selectedItemId, selectedArticleId, selectedSessionLogId,
     selectedPlayerCharacterId, selectedPlotId, selectedNoteId,
-    navStack, activeView, activeGenerator, recentItems,
+    navStack, activeView, activeGenerator, bestiaryOnly, recentItems,
     selectedAdventure, selectedScene, selectedNpc, selectedLocation,
     selectedFaction, selectedItem, selectedArticle, selectedSessionLog,
     selectedPlayerCharacter, selectedPlot, selectedNote,
     breadcrumbSegments,
     handleSelect, handleSelectView, handleGoBack, handleEntityNavigate,
-    pushNavStack, resetSelections, trackRecentItem, setActiveGenerator,
+    applyRouteSelection,
+    pushNavStack, resetSelections, trackRecentItem, setActiveGenerator, setBestiaryOnly,
     setSelectedAdventureId, setSelectedSceneId, setSelectedNpcId, setSelectedLocationId,
     setSelectedFactionId, setSelectedItemId, setSelectedArticleId, setSelectedSessionLogId,
     setSelectedPlayerCharacterId, setSelectedPlotId, setSelectedNoteId, setActiveView,

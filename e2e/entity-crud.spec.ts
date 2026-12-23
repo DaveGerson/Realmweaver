@@ -26,6 +26,9 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import {
+  openRecordLine,
+  openRecordName,
+  recordLine,
   gotoFresh,
   createCampaign,
   enableMockMode,
@@ -107,26 +110,38 @@ test.describe('Entity CRUD', () => {
   // 2. Edit NPC name
   // -------------------------------------------------------------------------
 
-  test('edit NPC name persists after blur', async ({ page }) => {
+  test('edit NPC name persists after blur', async ({ page }, info) => {
     await navigateToView(page, 'NPCs');
     await switchToFormMode(page);
     await quickGenerate(page, 'A gruff dwarven blacksmith', /generate npc/i);
 
-    // After generation the editor is already open. Find the name input by
-    // its `name` attribute (the label has no htmlFor linkage).
-    const nameInput = page.locator('input[name="name"]');
+    const main = page.locator('main');
+    const touch = Boolean(info.project.use.hasTouch);
+    const nameInput = await openRecordName(main, touch);
     await expect(nameInput).toBeVisible({ timeout: 5000 });
     await expect(nameInput).toHaveValue('Mocked Bjorn Ironhand');
 
-    // Edit and blur to trigger onBlur → onUpdate
+    // A desktop window can cross the breakpoint with a field still waiting to save on blur.
     await nameInput.fill('Bjorn Steelbeard');
-    await nameInput.press('Tab'); // triggers onBlur
+    if (!touch) await page.setViewportSize({ width: 820, height: 960 });
+    await expect(nameInput).toBeFocused();
+    await nameInput.press('Tab');
+    const finalName = touch ? 'Bjorn Steelbeard' : 'Bjorn of the Forge';
+    if (!touch) {
+      await expect(recordLine(main, 'Name')).toContainText('Bjorn Steelbeard');
+      const line = await openRecordLine(main, 'Name', false);
+      const field = line.getByRole('textbox', { name: 'Name', exact: true });
+      await field.fill(finalName);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await expect(field).toBeFocused();
+      // Escape closes the line and keeps the edit.
+      await field.press('Escape');
+      await expect(nameInput).toHaveValue(finalName);
+    }
 
     // Navigate to the NPC list to confirm the updated name appears on the card
     await navigateToView(page, 'NPCs');
-    await expect(
-      page.locator('main').getByText('Bjorn Steelbeard')
-    ).toBeVisible({ timeout: 5000 });
+    await expect(main.getByText(finalName)).toBeVisible({ timeout: 5000 });
   });
 
   // -------------------------------------------------------------------------

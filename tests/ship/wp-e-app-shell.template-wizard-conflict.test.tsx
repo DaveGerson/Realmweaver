@@ -88,7 +88,7 @@ describe('wp-e-app-shell #55 — the onboarding wizard must stay shut for templa
             </ToastProvider>
         );
 
-        fireEvent.click(screen.getByRole('button', { name: /create a campaign/i }));
+        fireEvent.click(screen.getByRole('button', { name: /build and run a campaign/i }));
         fireEvent.click(await screen.findByRole('button', { name: /use this template/i }));
         await tick();
 
@@ -113,7 +113,7 @@ describe('wp-e-app-shell #55 — the onboarding wizard must stay shut for templa
             </ToastProvider>
         );
 
-        fireEvent.click(screen.getByRole('button', { name: /create a campaign/i }));
+        fireEvent.click(screen.getByRole('button', { name: /build and run a campaign/i }));
         fireEvent.click(await screen.findByRole('button', { name: /use this template/i }));
         await tick();
 

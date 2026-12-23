@@ -152,10 +152,10 @@ export class ClaudeCliProvider implements AIProvider {
   }
 
   async generateText(options: GenerateTextOptions): Promise<string> {
-    const { prompt, model, campaignContext, signal } = options;
+    const { prompt, instructions, model, campaignContext, signal } = options;
 
     const contextBlock = buildContextBlock(campaignContext, false);
-    const systemPrompt = contextBlock || undefined;
+    const systemPrompt = [instructions, contextBlock].filter(Boolean).join('\n\n') || undefined;
 
     const raw = await this.callApi({
       prompt,

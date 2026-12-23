@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * L8 New-DM Onboarding — WelcomeScreen value explainer + template path,
+ * L8 New-DM Onboarding — the title page's first run and way back,
  * and CampaignCreator seed-question scaffolding for the Custom World textarea.
  */
 
@@ -42,6 +42,7 @@ vi.mock('../../data/templates/index', () => ({
   loadTemplateData: (id: string) => loadTemplateData(id),
 }));
 
+import { restoreViewport, setLayoutViewport } from '../helpers/layoutViewport';
 import { WelcomeScreen } from '../../components/views/WelcomeScreen';
 import {
   CampaignCreator,
@@ -58,59 +59,74 @@ const flush = async () => {
   await act(async () => { await new Promise(r => setTimeout(r, 0)); });
 };
 
-describe('WelcomeScreen first-run experience', () => {
-  it('renders a main landmark, h1, and the three-step value explainer', () => {
-    render(<WelcomeScreen onStart={() => {}} />);
+describe('WelcomeScreen first run', () => {
+  it('has a main landmark, the app\'s name and one clear campaign action', () => {
+    const onStart = vi.fn();
+    render(<WelcomeScreen onStart={onStart} />);
     expect(screen.getByRole('main')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1, name: /welcome to realmweaver/i })).toBeTruthy();
-    for (const title of [/build your world/i, /prep sessions/i, /run the table/i]) {
-      expect(screen.getByRole('heading', { level: 3, name: title })).toBeTruthy();
-    }
-  });
-
-  it('keeps exactly one "Create a Campaign" primary CTA wired to onStart', () => {
-    const onStart = vi.fn();
-    render(<WelcomeScreen onStart={onStart} />);
-    const ctas = screen.getAllByRole('button', { name: /create a campaign/i });
-    expect(ctas).toHaveLength(1);
-    fireEvent.click(ctas[0]);
+    expect(screen.getByRole('heading', { level: 1, name: 'RealmWeaver' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Build and run a campaign' }));
     expect(onStart).toHaveBeenCalledTimes(1);
   });
 
-  it('lists starter templates from the shared registry and starts from the chosen one', () => {
-    const onStart = vi.fn();
+  it('sits in the still tavern: decoration nobody reaches', () => {
+    render(<WelcomeScreen onStart={() => {}} />);
+    const room = document.querySelector('img[src="/art/tavern.webp"]')?.parentElement;
+    expect(room?.getAttribute('aria-hidden')).toBe('true');
+    expect(room?.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')).toHaveLength(0);
+  });
+
+  it('keeps templates, import and quick prep in one closed disclosure', () => {
     const onStartFromTemplate = vi.fn();
-    render(<WelcomeScreen onStart={onStart} onStartFromTemplate={onStartFromTemplate} />);
-    const section = screen.getByRole('region', { name: /or start from a template/i });
-    const buttons = within(section).getAllByRole('button');
-    expect(buttons).toHaveLength(2);
-    fireEvent.click(within(section).getByRole('button', { name: /festival of shadows/i }));
-    expect(onStartFromTemplate).toHaveBeenCalledWith('one-shot');
-    expect(onStart).not.toHaveBeenCalled();
-  });
-
-  it('falls back to onStart when no template handler is provided', () => {
-    const onStart = vi.fn();
-    render(<WelcomeScreen onStart={onStart} />);
-    fireEvent.click(screen.getByRole('button', { name: /start from template: the sunken vault/i }));
-    expect(onStart).toHaveBeenCalledTimes(1);
-  });
-
-  it('offers the Lazy DM path only when wired, without clashing with the primary CTA', () => {
-    const { rerender } = render(<WelcomeScreen onStart={() => {}} />);
-    expect(screen.queryByRole('button', { name: /lazy dm way/i })).toBeNull();
     const onStartLazy = vi.fn();
-    rerender(<WelcomeScreen onStart={() => {}} onStartLazy={onStartLazy} />);
-    fireEvent.click(screen.getByRole('button', { name: /prep in 15 minutes the lazy dm way/i }));
+    render(<WelcomeScreen onStart={() => {}} onStartFromTemplate={onStartFromTemplate} onStartLazy={onStartLazy} onImportCampaign={() => {}} />);
+    const more = screen.getByRole('button', { name: 'More ways to build' });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole('button', { name: /start from template: the festival of shadows/i }));
+    expect(onStartFromTemplate).toHaveBeenCalledWith('one-shot');
+    expect(screen.getByRole('button', { name: 'Import campaign' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Quick prep and play' }));
     expect(onStartLazy).toHaveBeenCalledTimes(1);
-    expect(screen.getAllByRole('button', { name: /create a campaign/i })).toHaveLength(1);
   });
 
-  it('shows the mock-mode hint only in mock mode', () => {
+  it('shows the mock-mode note only in mock mode', () => {
     const { rerender } = render(<WelcomeScreen onStart={() => {}} isMockMode={false} />);
     expect(screen.queryByText(/mock mode is on/i)).toBeNull();
     rerender(<WelcomeScreen onStart={() => {}} isMockMode />);
     expect(screen.getByText(/mock mode is on/i)).toBeTruthy();
+  });
+});
+
+describe('WelcomeScreen for a returning GM (a new browser session)', () => {
+  const CAMPAIGN = 'The Long Night Under the Salt Marshes of Old Varrow, Where the Bells Still Ring';
+  const backDoor = () => screen.getByRole('button', { name: `Back to “${CAMPAIGN}”` });
+  const libraryDoor = () => screen.getByRole('button', { name: 'All Campaigns' });
+  const precedes = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  afterEach(() => restoreViewport());
+
+  it.each(['classic', 'illustrated'] as const)('%s: the open campaign leads by its whole name, then the library, then a new one', (layout) => {
+    setLayoutViewport(layout);
+    const onOpen = vi.fn();
+    const onOpenLibrary = vi.fn();
+    render(<WelcomeScreen onStart={() => {}} returning={{ back: { title: CAMPAIGN, onOpen }, onOpenLibrary }} />);
+    expect(precedes(backDoor(), libraryDoor())).toBe(true);
+    expect(precedes(libraryDoor(), screen.getByRole('button', { name: 'Start a new campaign' }))).toBe(true);
+    fireEvent.click(backDoor());
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    fireEvent.click(libraryDoor());
+    expect(onOpenLibrary).toHaveBeenCalledTimes(1);
+  });
+
+  it('with no campaign open, the library is the one way back', () => {
+    render(<WelcomeScreen onStart={() => {}} returning={{ onOpenLibrary: () => {} }} />);
+    expect(screen.queryByRole('button', { name: /^Back to / })).toBeNull();
+    expect(libraryDoor()).toBeTruthy();
+  });
+
+  it('keeps one gilded button', () => {
+    render(<WelcomeScreen onStart={() => {}} returning={{ back: { title: CAMPAIGN, onOpen: () => {} }, onOpenLibrary: () => {} }} />);
+    expect(screen.getAllByRole('button').filter((b) => /\bbg-gilded\b/.test(b.className))).toEqual([backDoor()]);
   });
 });
 

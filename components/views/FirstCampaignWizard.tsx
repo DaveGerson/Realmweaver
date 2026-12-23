@@ -1,44 +1,34 @@
 
-import React, { useState, useCallback } from 'react';
-import type { NPC, Location } from '@/types/index';
-import type { AdventureForBatchAdd } from '@/types/index';
+import React, { useState, useCallback, useId, useMemo, useRef } from 'react';
+import { twMerge } from 'tailwind-merge';
+import type { NPC, Location, AdventureForBatchAdd } from '@/types/index';
+import { SceneLinkReview } from '@/components/common/SceneLinkReview';
 import { Icons } from '@/components/common/Icons';
 import { Button } from '@/components/common/Button';
+import { inputBaseClasses, textareaBaseClasses } from '@/components/common/Textarea';
 import {
     generateStarterNpcs,
     generateStarterLocations,
     generateStarterAdventure,
 } from '@/services/aiService';
 import { campaignService } from '@/services/campaignService';
+import { sceneLinkResolver, type SceneLinkRoster } from '@/services/linking/sceneLinks';
+import { resolveBatchLinks } from '@/services/linking/batchLinks';
+import { DraftLinkReview, reviewDraftLinks } from '@/components/common/DraftLinkReview';
 import { DialogShell } from '@/components/common/DialogShell';
+import { DialogPanel, DialogHeader, DialogBody } from '@/components/common/DialogFrame';
+import { WizardFooter, type WizardStep } from '@/components/views/FirstCampaignWizardFooter';
 import { getWintersDaughterTemplate } from '@/utils/demoTemplates';
+import { useAiRequest } from '@/hooks/useAiRequest';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { useToast } from '@/hooks/useToast';
-
-// ── Types ──────────────────────────────────────────────────────────────────
-
-type WizardStep = 1 | 2 | 3 | 4 | 5;
-
-interface NpcDraft extends Omit<NPC, 'id' | 'factionId'> {
-    _key: string; // local stable key for list rendering
-}
-
-interface LocationDraft extends Omit<Location, 'id' | 'parentLocationId' | 'subLocationIds'> {
-    _key: string;
-}
-
-interface AdventureDraft {
-    title: string;
-    hook: string;
-    theme: string;
-    level: number;
-    scenes: AdventureForBatchAdd['scenes'];
-}
 
 // ── Props ──────────────────────────────────────────────────────────────────
 
 interface FirstCampaignWizardProps {
     worldSetting: string;            // Pre-filled from the campaign's setting field
+  officialSetting?: string;        // The published setting the campaign is in, when it is in one
+  campaignContext?: string;        // What the campaign already says of itself, for the AI
     isMockMode: boolean;
     onDismiss: () => void;           // Marks wizard dismissed without completing
     onComplete: (view: 'npcs' | 'adventures') => void; // Navigate after completion
@@ -46,7 +36,17 @@ interface FirstCampaignWizardProps {
 
 // ── Utility ────────────────────────────────────────────────────────────────
 
-const key = () => Math.random().toString(36).slice(2);
+/** Step 1 needs a sentence or two before the AI can build a cast from it. */
+const MIN_WORLD_CHARS = 20;
+
+// ── Shared looks ──────────────────────────────────────────────────────────
+// Hairline rows on the panel (never a grey box in a grey box) and the app's
+// recessed ink-well fields.
+
+const CARD_CLASSES = 'rounded-xl border border-white/[0.07] bg-white/[0.025]';
+const FIELD_CLASSES = `${inputBaseClasses} w-full px-3 py-2 max-sm:py-2.5 text-sm`;
+const AREA_CLASSES = `${textareaBaseClasses} w-full px-3 py-2 text-sm leading-relaxed`;
+const LABEL_CLASSES = 'block text-xs font-medium text-slate-400 mb-1';
 
 // ── Sub-components ────────────────────────────────────────────────────────
 
@@ -55,34 +55,39 @@ interface ProgressBarProps {
     totalSteps: number;
 }
 
+/** Decorative — the "Step n of 5" eyebrow carries the same information in text. */
 const ProgressBar: React.FC<ProgressBarProps> = ({ step, totalSteps }) => {
-    const pct = Math.round((step / totalSteps) * 100);
-    return (
-        <div className="w-full bg-slate-700 rounded-full h-1.5 mb-6">
-            <div
-                className="bg-amber-500 h-1.5 rounded-full transition-all duration-500"
-                style={{ width: `${pct}%` }}
-            />
-        </div>
-    );
+  const pct = Math.round((step / totalSteps) * 100);
+  return (
+    <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-white/[0.07] sm:mt-4" aria-hidden="true">
+      <div
+        className="h-full rounded-full bg-amber-400/90 transition-[width] duration-500 ease-out"
+        style={{ width: `${pct}%` }}
+      />
+    </div>
+  );
 };
 
 interface NpcCardProps {
-    npc: NpcDraft;
-    onUpdate: (key: string, field: keyof NpcDraft, value: string) => void;
+  npc: NPC;
+  onUpdate: (key: string, field: keyof NPC, value: string) => void;
     onRemove: (key: string) => void;
 }
 
 const NpcCard: React.FC<NpcCardProps> = ({ npc, onUpdate, onRemove }) => {
     const [expanded, setExpanded] = useState(false);
+    const uid = useId();
+    const detailsId = `${uid}-details`;
+    const displayName = npc.name.trim() || 'this NPC';
     return (
-        <div className="bg-slate-800 border border-slate-700 rounded-lg p-4 space-y-3">
-            <div className="flex items-start gap-3">
+        <div className={`${CARD_CLASSES} p-4 space-y-3`}>
+            <div className="flex items-start gap-2">
                 <div className="flex-1 min-w-0">
                     <input
                         value={npc.name}
-                        onChange={e => onUpdate(npc._key, 'name', e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-600 rounded-md px-3 py-1.5 text-slate-100 font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500"
+            onChange={e => onUpdate(npc.id, 'name', e.target.value)}
+                        aria-label="NPC name"
+                        className={`${FIELD_CLASSES} font-semibold text-slate-50`}
                         placeholder="NPC name"
                     />
                 </div>
@@ -91,62 +96,71 @@ const NpcCard: React.FC<NpcCardProps> = ({ npc, onUpdate, onRemove }) => {
                     onClick={() => setExpanded(p => !p)}
                     className="flex-shrink-0"
                     title={expanded ? 'Collapse' : 'Expand'}
+                    aria-label={expanded ? `Hide details for ${displayName}` : `Show details for ${displayName}`}
+                    aria-expanded={expanded}
+                    aria-controls={expanded ? detailsId : undefined}
                 >
-                    {expanded ? <Icons.ChevronUp className="w-4 h-4" /> : <Icons.ChevronDown className="w-4 h-4" />}
+                    {expanded ? <Icons.ChevronUp className="w-4 h-4" aria-hidden="true" /> : <Icons.ChevronDown className="w-4 h-4" aria-hidden="true" />}
                 </Button>
                 <Button
                     variant="icon"
-                    onClick={() => onRemove(npc._key)}
-                    className="flex-shrink-0 hover:text-red-400"
+          onClick={() => onRemove(npc.id)}
+                    className="flex-shrink-0 hover:text-red-300"
                     title="Remove NPC"
+                    aria-label={`Remove ${displayName}`}
                 >
-                    <Icons.Trash className="w-4 h-4" />
+                    <Icons.Trash className="w-4 h-4" aria-hidden="true" />
                 </Button>
             </div>
 
             <textarea
                 value={npc.description}
-                onChange={e => onUpdate(npc._key, 'description', e.target.value)}
+        onChange={e => onUpdate(npc.id, 'description', e.target.value)}
                 rows={2}
-                className="w-full bg-slate-900 border border-slate-600 rounded-md px-3 py-1.5 text-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 resize-none"
+                aria-label={`Description of ${displayName}`}
+                className={AREA_CLASSES}
                 placeholder="Physical description..."
             />
 
             {expanded && (
-                <div className="space-y-2 pt-1">
+                <div id={detailsId} className="space-y-3 pt-1">
                     <div>
-                        <label className="block text-xs text-slate-400 mb-1">Traits</label>
+                        <label htmlFor={`${uid}-traits`} className={LABEL_CLASSES}>Traits</label>
                         <input
+                            id={`${uid}-traits`}
                             value={npc.traits}
-                            onChange={e => onUpdate(npc._key, 'traits', e.target.value)}
-                            className="w-full bg-slate-900 border border-slate-600 rounded-md px-3 py-1.5 text-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+              onChange={e => onUpdate(npc.id, 'traits', e.target.value)}
+                            className={FIELD_CLASSES}
                             placeholder="Distinctive personality traits..."
                         />
                     </div>
                     <div>
-                        <label className="block text-xs text-slate-400 mb-1">Motivations</label>
+                        <label htmlFor={`${uid}-motivations`} className={LABEL_CLASSES}>Motivations</label>
                         <input
+                            id={`${uid}-motivations`}
                             value={npc.motivations}
-                            onChange={e => onUpdate(npc._key, 'motivations', e.target.value)}
-                            className="w-full bg-slate-900 border border-slate-600 rounded-md px-3 py-1.5 text-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+              onChange={e => onUpdate(npc.id, 'motivations', e.target.value)}
+                            className={FIELD_CLASSES}
                             placeholder="What do they want?"
                         />
                     </div>
                     <div>
-                        <label className="block text-xs text-slate-400 mb-1">Secret</label>
+                        <label htmlFor={`${uid}-secret`} className={LABEL_CLASSES}>Secret</label>
                         <input
+                            id={`${uid}-secret`}
                             value={npc.secrets}
-                            onChange={e => onUpdate(npc._key, 'secrets', e.target.value)}
-                            className="w-full bg-slate-900 border border-slate-600 rounded-md px-3 py-1.5 text-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+              onChange={e => onUpdate(npc.id, 'secrets', e.target.value)}
+                            className={FIELD_CLASSES}
                             placeholder="What are they hiding?"
                         />
                     </div>
                     <div>
-                        <label className="block text-xs text-slate-400 mb-1">Example Quote</label>
+                        <label htmlFor={`${uid}-quote`} className={LABEL_CLASSES}>Example Quote</label>
                         <input
+                            id={`${uid}-quote`}
                             value={npc.exampleQuote}
-                            onChange={e => onUpdate(npc._key, 'exampleQuote', e.target.value)}
-                            className="w-full bg-slate-900 border border-slate-600 rounded-md px-3 py-1.5 text-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+              onChange={e => onUpdate(npc.id, 'exampleQuote', e.target.value)}
+                            className={FIELD_CLASSES}
                             placeholder='"A memorable line of dialogue..."'
                         />
                     </div>
@@ -157,21 +171,25 @@ const NpcCard: React.FC<NpcCardProps> = ({ npc, onUpdate, onRemove }) => {
 };
 
 interface LocationCardProps {
-    loc: LocationDraft;
-    onUpdate: (key: string, field: keyof LocationDraft, value: string) => void;
+  loc: Location;
+  onUpdate: (key: string, field: keyof Location, value: string) => void;
     onRemove: (key: string) => void;
 }
 
 const LocationCard: React.FC<LocationCardProps> = ({ loc, onUpdate, onRemove }) => {
     const [expanded, setExpanded] = useState(false);
+    const uid = useId();
+    const detailsId = `${uid}-details`;
+    const displayName = loc.name.trim() || 'this location';
     return (
-        <div className="bg-slate-800 border border-slate-700 rounded-lg p-4 space-y-3">
-            <div className="flex items-start gap-3">
+        <div className={`${CARD_CLASSES} p-4 space-y-3`}>
+            <div className="flex items-start gap-2">
                 <div className="flex-1 min-w-0">
                     <input
                         value={loc.name}
-                        onChange={e => onUpdate(loc._key, 'name', e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-600 rounded-md px-3 py-1.5 text-slate-100 font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500"
+            onChange={e => onUpdate(loc.id, 'name', e.target.value)}
+                        aria-label="Location name"
+                        className={`${FIELD_CLASSES} font-semibold text-slate-50`}
                         placeholder="Location name"
                     />
                 </div>
@@ -180,34 +198,40 @@ const LocationCard: React.FC<LocationCardProps> = ({ loc, onUpdate, onRemove }) 
                     onClick={() => setExpanded(p => !p)}
                     className="flex-shrink-0"
                     title={expanded ? 'Collapse' : 'Expand'}
+                    aria-label={expanded ? `Hide details for ${displayName}` : `Show details for ${displayName}`}
+                    aria-expanded={expanded}
+                    aria-controls={expanded ? detailsId : undefined}
                 >
-                    {expanded ? <Icons.ChevronUp className="w-4 h-4" /> : <Icons.ChevronDown className="w-4 h-4" />}
+                    {expanded ? <Icons.ChevronUp className="w-4 h-4" aria-hidden="true" /> : <Icons.ChevronDown className="w-4 h-4" aria-hidden="true" />}
                 </Button>
                 <Button
                     variant="icon"
-                    onClick={() => onRemove(loc._key)}
-                    className="flex-shrink-0 hover:text-red-400"
+          onClick={() => onRemove(loc.id)}
+                    className="flex-shrink-0 hover:text-red-300"
                     title="Remove location"
+                    aria-label={`Remove ${displayName}`}
                 >
-                    <Icons.Trash className="w-4 h-4" />
+                    <Icons.Trash className="w-4 h-4" aria-hidden="true" />
                 </Button>
             </div>
 
             <textarea
                 value={loc.description}
-                onChange={e => onUpdate(loc._key, 'description', e.target.value)}
+        onChange={e => onUpdate(loc.id, 'description', e.target.value)}
                 rows={2}
-                className="w-full bg-slate-900 border border-slate-600 rounded-md px-3 py-1.5 text-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 resize-none"
+                aria-label={`Description of ${displayName}`}
+                className={AREA_CLASSES}
                 placeholder="Describe this location..."
             />
 
             {expanded && (
-                <div>
-                    <label className="block text-xs text-slate-400 mb-1">Secret / Hidden Detail</label>
+                <div id={detailsId} className="pt-1">
+                    <label htmlFor={`${uid}-secret`} className={LABEL_CLASSES}>Secret / Hidden Detail</label>
                     <input
+                        id={`${uid}-secret`}
                         value={loc.secrets}
-                        onChange={e => onUpdate(loc._key, 'secrets', e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-600 rounded-md px-3 py-1.5 text-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+            onChange={e => onUpdate(loc.id, 'secrets', e.target.value)}
+                        className={FIELD_CLASSES}
                         placeholder="What's hidden here?"
                     />
                 </div>
@@ -216,10 +240,175 @@ const LocationCard: React.FC<LocationCardProps> = ({ loc, onUpdate, onRemove }) 
     );
 };
 
+interface AdventureReviewProps {
+  draft: AdventureForBatchAdd;
+  roster: SceneLinkRoster;
+  onChange: (draft: AdventureForBatchAdd) => void;
+}
+
+function AdventureReview({ draft, roster, onChange }: AdventureReviewProps) {
+  const adventureTitleId = useId();
+  const adventureHookId = useId();
+  return (
+    <div className="space-y-4">
+      <p className="text-slate-400 text-sm leading-relaxed">
+        Edit the title and hook before saving.
+        {(roster.npcs.length > 0 || roster.locations.length > 0) && ' Open scene links to review who’s there and where it happens.'}
+      </p>
+
+      <div>
+        <label htmlFor={adventureTitleId} className={LABEL_CLASSES}>Adventure Title</label>
+        <input
+          id={adventureTitleId}
+          value={draft.title}
+          onChange={e => onChange({ ...draft, title: e.target.value })}
+          className={`${FIELD_CLASSES} text-slate-50`}
+        />
+      </div>
+      <div>
+        <label htmlFor={adventureHookId} className={LABEL_CLASSES}>Hook</label>
+        <textarea
+          id={adventureHookId}
+          value={draft.hook}
+          onChange={e => onChange({ ...draft, hook: e.target.value })}
+          rows={3}
+          className={AREA_CLASSES}
+        />
+      </div>
+      <div>
+        <h3 className="text-xs font-medium text-slate-400 mb-2">
+          Scenes ({draft.scenes.length})
+        </h3>
+        <ol className="space-y-2">
+          {draft.scenes.map((scene, i) => (
+            <li
+              key={`${i}-${scene.title}`}
+              className={`${CARD_CLASSES} px-4 py-3`}
+            >
+              <div className="flex items-center gap-2 mb-1">
+                <span className="text-xs text-slate-400 font-mono tabular-nums" aria-hidden="true">
+                  {i + 1}
+                </span>
+                <span className="text-sm font-medium text-slate-100 flex-1 min-w-0 truncate">
+                  {scene.title}
+                </span>
+                <span className="text-xs text-slate-300 capitalize bg-white/[0.06] px-2 py-0.5 rounded-full flex-shrink-0">
+                  {scene.type}
+                </span>
+                <Button
+                  variant="icon"
+                  onClick={() => onChange({ ...draft, scenes: draft.scenes.filter((_, index) => index !== i) })}
+                  className="-my-1 -mr-2 flex-shrink-0 hover:text-red-300"
+                  title="Remove scene"
+                  aria-label={`Remove scene: ${scene.title}`}
+                >
+                  <Icons.Trash className="w-4 h-4" aria-hidden="true" />
+                </Button>
+              </div>
+              <p className="text-xs text-slate-400 leading-relaxed line-clamp-2">
+                {scene.readAloudText}
+              </p>
+              <SceneLinkReview
+                scene={scene}
+                roster={roster}
+                onChange={links => onChange({
+                  ...draft,
+                  scenes: draft.scenes.map((s, index) => index === i ? { ...s, ...links } : s),
+                })}
+              />
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  );
+}
+
 // ── Main Component ─────────────────────────────────────────────────────────
+
+/** A published setting is a world already: the GM may add to it, and need not. */
+const isWorldTooShort = (length: number, officialSetting?: string) => !officialSetting && length < MIN_WORLD_CHARS;
+
+const worldStepTitle = (officialSetting?: string) => officialSetting ? 'Make it your own' : 'Tell me about your world';
+
+/** The world as the AI is told it. */
+function worldBriefOf(description: string, officialSetting?: string): string {
+  return officialSetting ? `This campaign is set in ${officialSetting}.\n${description.trim()}`.trim() : description;
+}
+
+function worldCountLine(length: number, officialSetting?: string): string {
+  if (officialSetting && length === 0) return 'Optional';
+  return isWorldTooShort(length, officialSetting) ? `${length} / ${MIN_WORLD_CHARS} characters minimum` : `${length} characters`;
+}
+
+function worldKeptNote(setting: string): string {
+  return setting.trim()
+    ? 'This is the setting you gave your campaign. Changes here are kept in it.'
+    : 'What you write here is kept as your campaign’s setting.';
+}
+
+/** What the GM wrote in the first step is the campaign's setting, not only this wizard's. */
+function keepWorldWords(documentId: string | null, before: string, description: string): void {
+  if (!documentId || description.trim() === before.trim()) return;
+  campaignService.inDocument(documentId, () => campaignService.updateCampaign({ setting: description.trim() }));
+}
+
+/** The first step's invitation. The demo is a world of its own, so it is never offered inside a published setting. */
+function WorldStepIntro({ promptId, officialSetting, worldDescription, onUseDemo }: {
+  promptId: string;
+  officialSetting?: string;
+  worldDescription: string;
+  onUseDemo: (setting: string) => void;
+}) {
+  const { confirm } = useConfirmDialog();
+  const loadDemoWorld = async () => {
+    const demo = getWintersDaughterTemplate().setting;
+    const written = worldDescription.trim();
+    if (written && worldDescription !== demo && !(await confirm(
+      'Replace what you wrote?',
+      'The demo world takes the place of the text in the box.',
+      { confirmLabel: 'Use the demo', cancelLabel: 'Keep mine' },
+    ))) return;
+    onUseDemo(demo);
+  };
+
+  if (officialSetting) {
+    return (
+      <p id={promptId} className="text-slate-400 text-sm leading-relaxed">
+        {`Your campaign is set in ${officialSetting}. Go straight on, or add what makes your corner of it different.`}
+      </p>
+    );
+  }
+  return (
+    <>
+      <p id={promptId} className="text-slate-400 text-sm leading-relaxed">
+        Describe your world in a few sentences. The more vivid, the better — themes, tone, conflicts, and atmosphere all help the AI generate content that fits.
+      </p>
+      <div className={`${CARD_CLASSES} px-4 py-3`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-56">
+            <p className="text-[11px] font-semibold text-amber-300/90 uppercase tracking-[0.16em] mb-1">
+              Try a Demo World
+            </p>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Load <span className="text-slate-200 font-medium">Winter's Daughter</span> — a dark fairy-tale dungeon crawl set in Dolmenwood.
+              Pre-fills the description so you can explore the full workflow.
+            </p>
+          </div>
+          <Button type="button" variant="secondary" size="sm" onClick={() => void loadDemoWorld()} className="flex-shrink-0">
+            <Icons.Sparkles className="w-3.5 h-3.5 text-amber-300 mr-1.5" aria-hidden="true" />
+            Load
+          </Button>
+        </div>
+      </div>
+    </>
+  );
+}
 
 export const FirstCampaignWizard: React.FC<FirstCampaignWizardProps> = ({
     worldSetting,
+  officialSetting,
+  campaignContext,
     isMockMode,
     onDismiss,
     onComplete,
@@ -227,160 +416,217 @@ export const FirstCampaignWizard: React.FC<FirstCampaignWizardProps> = ({
     // ── Hooks ──────────────────────────────────────────────────────────────
     const { confirm } = useConfirmDialog();
     const { addToast } = useToast();
+    const uid = useId();
+    const worldPromptId = `${uid}-world-prompt`;
+    const worldCounterId = `${uid}-world-counter`;
+    const worldErrorId = `${uid}-world-error`;
+    const worldTextareaRef = useRef<HTMLTextAreaElement>(null);
 
-    // ── State ──────────────────────────────────────────────────────────────
-    const [step, setStep] = useState<WizardStep>(1);
-    const [isLoading, setIsLoading] = useState(false);
-    const [isSaving, setIsSaving] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+  // ── State ──────────────────────────────────────────────────────────────
+  const [step, setStep] = useState<WizardStep>(1);
+  const panel = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const previousStep = useRef(step);
+  React.useLayoutEffect(() => {
+    if (previousStep.current === step) return;
+    previousStep.current = step;
+    // In short windows the whole panel scrolls, including the persistent footer.
+    if (panel.current) panel.current.scrollTop = 0;
+    heading.current?.focus({ preventScroll: true });
+  }, [step]);
+  const npcsRequest = useAiRequest<Array<Omit<NPC, 'id' | 'factionId'>>>();
+  const locationsRequest = useAiRequest<Array<Omit<Location, 'id' | 'parentLocationId' | 'subLocationIds'>>>();
+  const adventureRequest = useAiRequest<AdventureForBatchAdd>();
+  const [loadingAction, setLoadingAction] = useState<'next' | 'regenerate' | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { cancel: cancelNpcs } = npcsRequest;
+  const { cancel: cancelLocations } = locationsRequest;
+  const { cancel: cancelAdventure } = adventureRequest;
+  const isLoading = npcsRequest.isLoading || locationsRequest.isLoading || adventureRequest.isLoading;
+  const cancelAiRequest = useCallback(() => {
+    cancelNpcs();
+    cancelLocations();
+    cancelAdventure();
+    setLoadingAction(null);
+  }, [cancelNpcs, cancelLocations, cancelAdventure]);
+
+  const [documentId] = useState(() => campaignService.getState().activeCampaignId);
 
     // Step 1
     const [worldDescription, setWorldDescription] = useState(worldSetting || '');
+    // The length rule is only enforced once the GM presses Next — the wizard
+    // never opens on a red field because the creator's description was short.
+    const [worldNextAttempted, setWorldNextAttempted] = useState(false);
 
     // Step 2 — NPCs
-    const [npcDrafts, setNpcDrafts] = useState<NpcDraft[]>([]);
+  const [npcDrafts, setNpcDrafts] = useState<NPC[]>([]);
 
     // Step 3 — Locations
-    const [locationDrafts, setLocationDrafts] = useState<LocationDraft[]>([]);
+  const [locationDrafts, setLocationDrafts] = useState<Location[]>([]);
 
     // Step 4 — Adventure
-    const [adventureDraft, setAdventureDraft] = useState<AdventureDraft | null>(null);
+  const [adventureDraft, setAdventureDraft] = useState<AdventureForBatchAdd | null>(null);
+
+  const roster = useMemo<SceneLinkRoster>(() => ({
+    npcs: npcDrafts, locations: locationDrafts,
+  }), [npcDrafts, locationDrafts]);
+  const [npcWarnings, setNpcWarnings] = useState<string[]>([]);
+  const [placeWarnings, setPlaceWarnings] = useState<string[]>([]);
+  const [confirmed, setConfirmed] = useState<string[]>([]);
+  const review = reviewDraftLinks({
+    npcs: npcDrafts, locations: locationDrafts, factions: [], items: [],
+  }, undefined, key => confirmed.includes(key));
+
+  // Bind suggestions once, before any rename or removal. A regenerated
+  // character with the same name has a new identity and needs a new choice.
+  function draftPeople(npcs: Omit<NPC, 'id' | 'factionId'>[]) {
+    const issues: string[] = [];
+    const data = resolveBatchLinks(undefined, {
+      npcs, locations: [], items: [], adventures: [], factions: [],
+    }, issue => issues.push(issue));
+    setNpcDrafts(data.npcs);
+    setNpcWarnings(issues);
+  }
+
+  function draftPlaces(locations: Omit<Location, 'id' | 'parentLocationId' | 'subLocationIds'>[]) {
+    const issues: string[] = [];
+    const data = resolveBatchLinks(undefined, {
+      locations, npcs: [], items: [], adventures: [], factions: [],
+    }, issue => issues.push(issue));
+    setLocationDrafts(data.locations);
+    setPlaceWarnings(issues);
+  }
 
     // Step 5 — saved entity counts
     const [savedCounts, setSavedCounts] = useState({ npcs: 0, locations: 0, scenes: 0 });
 
+    const worldLength = worldDescription.trim().length;
+  const worldTooShort = isWorldTooShort(worldLength, officialSetting);
+  const worldBrief = worldBriefOf(worldDescription, officialSetting);
+    const showWorldError = worldNextAttempted && worldTooShort;
+
     // ── Step transitions ───────────────────────────────────────────────────
 
-    const handleStep1Next = async () => {
-        if (worldDescription.trim().length < 20) return;
-        setError(null);
-        setIsLoading(true);
-        try {
-            const npcs = await generateStarterNpcs(worldDescription, isMockMode);
-            setNpcDrafts(npcs.map(n => ({ ...n, _key: key() })));
-            setStep(2);
-        } catch (e) {
-            setError('Could not generate NPCs. Please try again.');
-            console.error(e);
-        } finally {
-            setIsLoading(false);
-        }
-    };
+  const handleStep1Next = async () => {
+    if (worldTooShort) {
+      setWorldNextAttempted(true);
+      worldTextareaRef.current?.focus();
+      return;
+    }
+    setError(null);
+    // What the GM wrote here is the campaign's setting, not only this wizard's.
+    keepWorldWords(documentId, worldSetting, worldDescription);
+    setLoadingAction('next');
+    const outcome = await npcsRequest.run(signal => generateStarterNpcs(worldBrief, isMockMode, campaignContext, signal));
+    if (outcome.status === 'cancelled') return;
+    setLoadingAction(null);
+    if (outcome.status === 'error') {
+      setError('Could not generate NPCs. Please try again.');
+      console.error(outcome.error);
+      return;
+    }
+    draftPeople(outcome.data);
+    setStep(2);
+  };
 
-    const handleStep2Next = async () => {
-        // No guard on an emptied npcDrafts list: the empty-state copy promises
-        // "click Next to skip", and both the location/adventure generators and
-        // the step-4 save loops handle empty arrays.
+  const handleStep2Next = async () => {
+    // No guard on an emptied npcDrafts list: the empty-state copy promises
+    // "click Next to skip", and both the location/adventure generators and
+    // the step-4 save loops handle empty arrays.
 
-        // If step 3 already has data, ask before regenerating
-        if (locationDrafts.length > 0) {
-            const shouldRegenerate = await confirm(
-                'Regenerate locations?',
-                'You already have generated locations. Do you want to regenerate them and lose your current edits?',
-                { confirmLabel: 'Regenerate', cancelLabel: 'Keep current', variant: 'danger' }
-            );
-            if (!shouldRegenerate) {
-                setStep(3);
-                return;
-            }
-        }
+    // If step 3 already has data, ask before regenerating
+    if (locationDrafts.length > 0) {
+      const shouldRegenerate = await confirm(
+        'Regenerate locations?',
+        'You already have generated locations. Do you want to regenerate them and lose your current edits?',
+        { confirmLabel: 'Regenerate', cancelLabel: 'Keep current', variant: 'danger' },
+      );
+      if (!shouldRegenerate) {
+        setStep(3);
+        return;
+      }
+    }
 
-        setError(null);
-        setIsLoading(true);
-        try {
-            const locs = await generateStarterLocations(worldDescription, npcDrafts, isMockMode);
-            setLocationDrafts(locs.map(l => ({ ...l, _key: key() })));
-            setStep(3);
-        } catch (e) {
-            setError('Could not generate locations. Please try again.');
-            console.error(e);
-        } finally {
-            setIsLoading(false);
-        }
-    };
+    setError(null);
+    setLoadingAction('next');
+    const outcome = await locationsRequest.run(signal => generateStarterLocations(worldBrief, npcDrafts, isMockMode, campaignContext, signal));
+    if (outcome.status === 'cancelled') return;
+    setLoadingAction(null);
+    if (outcome.status === 'error') {
+      setError('Could not generate locations. Please try again.');
+      console.error(outcome.error);
+      return;
+    }
+    draftPlaces(outcome.data);
+    setStep(3);
+  };
 
-    const handleStep3Next = async () => {
-        // No guard on an emptied locationDrafts list — same "click Next to
-        // skip" contract as step 2.
+  const handleStep3Next = async () => {
+    // No guard on an emptied locationDrafts list — same "click Next to
+    // skip" contract as step 2.
 
-        // If step 4 already has adventure data, ask before regenerating
-        if (adventureDraft !== null) {
-            const shouldRegenerate = await confirm(
-                'Regenerate adventure?',
-                'You already have a generated adventure. Do you want to regenerate it and lose your current edits?',
-                { confirmLabel: 'Regenerate', cancelLabel: 'Keep current', variant: 'danger' }
-            );
-            if (!shouldRegenerate) {
-                setStep(4);
-                return;
-            }
-        }
+    // If step 4 already has adventure data, ask before regenerating
+    if (adventureDraft !== null) {
+      const shouldRegenerate = await confirm(
+        'Regenerate adventure?',
+        'You already have a generated adventure. Do you want to regenerate it and lose your current edits?',
+        { confirmLabel: 'Regenerate', cancelLabel: 'Keep current', variant: 'danger' },
+      );
+      if (!shouldRegenerate) {
+        setStep(4);
+        return;
+      }
+    }
 
-        setError(null);
-        setIsLoading(true);
-        try {
-            const adv = await generateStarterAdventure(worldDescription, npcDrafts, locationDrafts, isMockMode);
-            setAdventureDraft({
-                title: adv.title,
-                hook: adv.hook,
-                theme: adv.theme,
-                level: adv.level,
-                scenes: adv.scenes,
-            });
-            setStep(4);
-        } catch (e) {
-            setError('Could not generate adventure. Please try again.');
-            console.error(e);
-        } finally {
-            setIsLoading(false);
-        }
-    };
+    await generateAdventure('next');
+  };
 
-    const handleStep4Next = async () => {
-        setIsSaving(true);
-        setError(null);
+  const generateAdventure = async (action: 'next' | 'regenerate' = 'regenerate') => {
+    setError(null);
+    setLoadingAction(action);
+    const outcome = await adventureRequest.run(signal => generateStarterAdventure(worldBrief, npcDrafts, locationDrafts, isMockMode, campaignContext, signal));
+    if (outcome.status === 'cancelled') return;
+    setLoadingAction(null);
+    if (outcome.status === 'error') {
+      setError(action === 'regenerate' ? 'Regeneration failed. Please try again.' : 'Could not generate adventure. Please try again.');
+      console.error(outcome.error);
+      return;
+    }
+    const adv = outcome.data;
+    setAdventureDraft({
+      title: adv.title,
+      hook: adv.hook,
+      theme: adv.theme,
+      level: adv.level,
+      scenes: (adv.scenes ?? []).map(sceneLinkResolver(roster)),
+    });
+    setStep(4);
+  };
 
-        try {
-            let npcCount = 0;
-            let locCount = 0;
+  const handleStep4Next = () => {
+    if (!documentId || campaignService.getActiveCampaign()?.id !== documentId) {
+      setError('Reopen the campaign where you started setup to save your drafts.');
+      return;
+    }
+    setIsSaving(true);
+    setError(null);
 
-            // Save NPCs
-            for (const draft of npcDrafts) {
-                const { _key: _k, ...npcData } = draft;
-                campaignService.createNpc({ ...npcData, factionId: undefined });
-                npcCount++;
-            }
+    try {
+      campaignService.inDocument(documentId, () => {
+        campaignService.batchAddToCampaign({
+          ...review.data,
+          adventures: adventureDraft ? [adventureDraft] : [],
+        });
+        campaignService.dismissWizard();
+      });
 
-            // Save Locations
-            for (const draft of locationDrafts) {
-                const { _key: _k, ...locData } = draft;
-                campaignService.createLocation({
-                    ...locData,
-                    subLocationIds: [],
-                    loot: locData.loot || [],
-                    connections: locData.connections || [],
-                    pointsOfInterest: locData.pointsOfInterest || [],
-                    history: locData.history || [],
-                });
-                locCount++;
-            }
-
-            // Save Adventure
-            let sceneCount = 0;
-            if (adventureDraft) {
-                campaignService.createFullAdventure({
-                    title: adventureDraft.title,
-                    hook: adventureDraft.hook,
-                    theme: adventureDraft.theme,
-                    level: adventureDraft.level,
-                    scenes: adventureDraft.scenes,
-                });
-                sceneCount = adventureDraft.scenes?.length ?? 0;
-            }
-
-            setSavedCounts({ npcs: npcCount, locations: locCount, scenes: sceneCount });
-            campaignService.dismissWizard();
-            addToast('Campaign content saved successfully!', 'success');
+      setSavedCounts({
+        npcs: npcDrafts.length,
+        locations: locationDrafts.length,
+        scenes: adventureDraft?.scenes.length ?? 0,
+      });
+      addToast('Campaign content saved successfully!', 'success');
             setStep(5);
         } catch (e) {
             console.error('Failed to save campaign content:', e);
@@ -394,216 +640,176 @@ export const FirstCampaignWizard: React.FC<FirstCampaignWizardProps> = ({
 
     // ── NPC draft mutations ────────────────────────────────────────────────
 
-    const handleNpcUpdate = useCallback((draftKey: string, field: keyof NpcDraft, value: string) => {
-        setNpcDrafts(prev => prev.map(n => n._key === draftKey ? { ...n, [field]: value } : n));
+  const handleNpcUpdate = useCallback((draftKey: string, field: keyof NPC, value: string) => {
+    setNpcDrafts(prev => prev.map(n => n.id === draftKey ? { ...n, [field]: value } : n));
     }, []);
 
     const handleNpcRemove = useCallback((draftKey: string) => {
-        setNpcDrafts(prev => prev.filter(n => n._key !== draftKey));
+    setNpcDrafts(prev => prev.filter(n => n.id !== draftKey));
     }, []);
 
-    const handleRegenerateNpcs = async () => {
-        setError(null);
-        setIsLoading(true);
-        try {
-            const npcs = await generateStarterNpcs(worldDescription, isMockMode);
-            setNpcDrafts(npcs.map(n => ({ ...n, _key: key() })));
-        } catch (e) {
-            setError('Regeneration failed. Please try again.');
-            console.error(e);
-        } finally {
-            setIsLoading(false);
-        }
-    };
+  const handleRegenerateNpcs = async () => {
+    setError(null);
+    setLoadingAction('regenerate');
+    const outcome = await npcsRequest.run(signal => generateStarterNpcs(worldBrief, isMockMode, campaignContext, signal));
+    if (outcome.status === 'cancelled') return;
+    setLoadingAction(null);
+    if (outcome.status === 'error') {
+      setError('Regeneration failed. Please try again.');
+      console.error(outcome.error);
+      return;
+    }
+    draftPeople(outcome.data);
+  };
 
     // ── Location draft mutations ──────────────────────────────────────────
 
-    const handleLocUpdate = useCallback((draftKey: string, field: keyof LocationDraft, value: string) => {
-        setLocationDrafts(prev => prev.map(l => l._key === draftKey ? { ...l, [field]: value } : l));
+  const handleLocUpdate = useCallback((draftKey: string, field: keyof Location, value: string) => {
+    setLocationDrafts(prev => prev.map(l => l.id === draftKey ? { ...l, [field]: value } : l));
     }, []);
 
     const handleLocRemove = useCallback((draftKey: string) => {
-        setLocationDrafts(prev => prev.filter(l => l._key !== draftKey));
+    setLocationDrafts(prev => prev.filter(l => l.id !== draftKey));
     }, []);
 
-    const handleRegenerateLocations = async () => {
-        setError(null);
-        setIsLoading(true);
-        try {
-            const locs = await generateStarterLocations(worldDescription, npcDrafts, isMockMode);
-            setLocationDrafts(locs.map(l => ({ ...l, _key: key() })));
-        } catch (e) {
-            setError('Regeneration failed. Please try again.');
-            console.error(e);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    // ── Adventure draft mutations ─────────────────────────────────────────
-
-    const handleSceneRemove = useCallback((index: number) => {
-        setAdventureDraft(d => d ? { ...d, scenes: d.scenes.filter((_, i) => i !== index) } : d);
-    }, []);
-
-    const handleRegenerateAdventure = async () => {
-        setError(null);
-        setIsLoading(true);
-        try {
-            const adv = await generateStarterAdventure(worldDescription, npcDrafts, locationDrafts, isMockMode);
-            setAdventureDraft({
-                title: adv.title,
-                hook: adv.hook,
-                theme: adv.theme,
-                level: adv.level,
-                scenes: adv.scenes,
-            });
-        } catch (e) {
-            setError('Regeneration failed. Please try again.');
-            console.error(e);
-        } finally {
-            setIsLoading(false);
-        }
-    };
+  const handleRegenerateLocations = async () => {
+    setError(null);
+    setLoadingAction('regenerate');
+    const outcome = await locationsRequest.run(signal => generateStarterLocations(worldBrief, npcDrafts, isMockMode, campaignContext, signal));
+    if (outcome.status === 'cancelled') return;
+    setLoadingAction(null);
+    if (outcome.status === 'error') {
+      setError('Regeneration failed. Please try again.');
+      console.error(outcome.error);
+      return;
+    }
+    draftPlaces(outcome.data);
+  };
 
     // ── Dismissal guard ────────────────────────────────────────────────────
-    // Escape, backdrop click, the header X, and the footer skip/back-to-campaigns
-    // links all funnel through here so accidental dismissal can't silently discard
+    // Escape, backdrop click, the header X, and the footer skip link all
+    // funnel through here so accidental dismissal can't silently discard
     // hand-edited NPCs/locations/an adventure that haven't been saved yet (step 5
     // is post-save, so nothing to protect there).
     const hasUnsavedDraftContent =
         step > 1 && step < 5 && (npcDrafts.length > 0 || locationDrafts.length > 0 || adventureDraft !== null);
 
-    const handleDismiss = useCallback(async () => {
-        if (hasUnsavedDraftContent) {
-            const shouldDiscard = await confirm(
-                'Discard campaign setup?',
-                "You've generated NPCs, locations, or an adventure that haven't been saved yet. Leaving now will discard all of it.",
-                { confirmLabel: 'Discard', cancelLabel: 'Keep working', variant: 'danger' }
-            );
-            if (!shouldDiscard) return;
-        }
-        onDismiss();
-    }, [hasUnsavedDraftContent, confirm, onDismiss]);
+  const handleDismiss = useCallback(async () => {
+    if (hasUnsavedDraftContent) {
+      const shouldDiscard = await confirm(
+        'Discard campaign setup?',
+        "You've generated NPCs, locations, or an adventure that haven't been saved yet. Leaving now will discard all of it.",
+        { confirmLabel: 'Discard', cancelLabel: 'Keep working', variant: 'danger' },
+      );
+      if (!shouldDiscard) return;
+    }
+    cancelAiRequest();
+    onDismiss();
+  }, [hasUnsavedDraftContent, confirm, cancelAiRequest, onDismiss]);
 
     // ── Step labels ────────────────────────────────────────────────────────
 
     const stepLabels: Record<WizardStep, string> = {
-        1: 'Tell me about your world',
+    1: worldStepTitle(officialSetting),
         2: "Let's build your cast",
         3: 'Key locations',
         4: 'Your first adventure',
         5: 'Ready!',
     };
 
-    // ── Render ────────────────────────────────────────────────────────────
+  function handleNext() {
+    if (step === 1) void handleStep1Next();
+    else if (step === 2) void handleStep2Next();
+    else void handleStep3Next();
+  }
 
-    return (
-        <DialogShell isOpen={true} onClose={handleDismiss} ariaLabel="Campaign Setup Wizard" className="relative w-full max-w-2xl mx-4">
-            <div className="relative w-full max-h-[90vh] flex flex-col bg-slate-900 border border-slate-700 rounded-xl shadow-2xl">
+  function handleRegenerate() {
+    if (step === 2) void handleRegenerateNpcs();
+    else if (step === 3) void handleRegenerateLocations();
+    else void generateAdventure('regenerate');
+  }
 
-                {/* Header */}
-                <div className="flex items-center justify-between px-6 pt-6 pb-2 flex-shrink-0">
-                    <div>
-                        <p className="text-xs font-medium text-amber-400 uppercase tracking-widest mb-1" aria-current="step">
-                            Step {step} of 5
-                        </p>
-                        <h2 className="text-xl font-bold font-serif text-slate-100">
-                            {stepLabels[step]}
-                        </h2>
-                    </div>
-                    <Button
-                        variant="icon"
-                        onClick={handleDismiss}
-                        className="ml-4 flex-shrink-0"
-                        title="Skip wizard"
-                    >
-                        <Icons.X className="w-5 h-5" />
-                    </Button>
-                </div>
+  function handleBack() {
+    setError(null);
+    setStep(s => (s - 1) as WizardStep);
+  }
 
-                <div className="px-6 pb-2 flex-shrink-0">
-                    <ProgressBar step={step} totalSteps={5} />
-                </div>
+  // ── Render ────────────────────────────────────────────────────────────
 
-                {/* Body — scrollable */}
-                <div className="flex-1 overflow-y-auto px-6 pb-2">
+  return (
+    <DialogShell isOpen={true} onClose={handleDismiss} ariaLabel="Campaign Setup Wizard">
+      <DialogPanel ref={panel} size="lg" className="max-w-2xl [@media(max-height:30rem)]:overflow-y-auto">
+        <DialogHeader
+          className="max-sm:px-3 max-sm:py-2"
+          eyebrow={<span aria-current="step">Step {step} of 5</span>}
+          title={stepLabels[step]}
+          titleRef={heading}
+          onClose={handleDismiss}
+          closeLabel="Skip wizard"
+        >
+          <ProgressBar step={step} totalSteps={5} />
+        </DialogHeader>
 
-                    {/* Error banner */}
-                    {error && (
-                        <div className="mb-4 flex items-center gap-2 bg-red-900/30 border border-red-700 rounded-lg px-4 py-2 text-red-300 text-sm">
-                            <Icons.AlertTriangle className="w-4 h-4 flex-shrink-0" />
-                            {error}
-                        </div>
-                    )}
+        {/* Keyed by step: each step opens at its top, not where the last one was scrolled to. */}
+        <DialogBody key={step} className="max-sm:px-3 max-sm:py-3 [@media(max-height:30rem)]:flex-none [@media(max-height:30rem)]:overflow-visible">
+
+          {/* Error banner */}
+          {error && (
+            <div role="alert" className="mb-4 flex items-center gap-2.5 rounded-xl border border-red-400/25 bg-red-500/[0.08] px-4 py-3 text-sm text-red-200">
+              <Icons.AlertTriangle className="w-4 h-4 flex-shrink-0 text-red-300" aria-hidden="true" />
+              {error}
+            </div>
+          )}
 
                     {/* ── STEP 1 ─────────────────────────────────────────── */}
                     {step === 1 && (
                         <div className="space-y-4">
-                            <p className="text-slate-400 text-sm">
-                                Describe your world in a few sentences. The more vivid, the better — themes, tone, conflicts, and atmosphere all help the AI generate content that fits.
-                            </p>
+              <WorldStepIntro
+                promptId={worldPromptId}
+                officialSetting={officialSetting}
+                worldDescription={worldDescription}
+                onUseDemo={setWorldDescription}
+              />
 
-                            {/* Demo template quick-fill */}
-                            <div className="bg-slate-800/60 border border-slate-700 rounded-lg px-4 py-3">
-                                <div className="flex items-start justify-between gap-3">
-                                    <div className="min-w-0">
-                                        <p className="text-xs font-semibold text-amber-400 uppercase tracking-wide mb-0.5">
-                                            Try a Demo World
+                            <div>
+                                <textarea
+                                    ref={worldTextareaRef}
+                                    value={worldDescription}
+                                    onChange={e => setWorldDescription(e.target.value)}
+                                    rows={7}
+                                    autoFocus
+                                    aria-label="World description"
+                                    aria-describedby={showWorldError ? `${worldPromptId} ${worldErrorId}` : `${worldPromptId} ${worldCounterId}`}
+                                    aria-invalid={showWorldError || undefined}
+                                    className={twMerge(
+                                        textareaBaseClasses,
+                                        'w-full px-4 py-3 text-sm leading-relaxed',
+                                        showWorldError && 'border-red-400/50 hover:border-red-400/60 focus:border-red-400/60 focus:ring-red-400/10'
+                                    )}
+                                    placeholder="A dark medieval kingdom where ancient dragons stir beneath forgotten mountains..."
+                                />
+
+                                {/* Counter row — neutral until the GM tries to move on */}
+                                <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs">
+                                    {showWorldError ? (
+                                        <p id={worldErrorId} className="flex items-center gap-1.5 text-red-300">
+                                            <Icons.AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
+                                            Add a little more — at least {MIN_WORLD_CHARS} characters, so the AI has something to build on.
                                         </p>
-                                        <p className="text-xs text-slate-400 leading-relaxed">
-                                            Load <span className="text-slate-300 font-medium">Winter's Daughter</span> — a dark fairy-tale dungeon crawl set in Dolmenwood.
-                                            Pre-fills the description so you can explore the full workflow.
-                                        </p>
-                                    </div>
-                                    <Button
-                                        type="button"
-                                        variant="secondary"
-                                        size="sm"
-                                        onClick={() => setWorldDescription(getWintersDaughterTemplate().setting)}
-                                        className="flex-shrink-0"
-                                    >
-                                        <Icons.Sparkles className="w-3.5 h-3.5 text-amber-400 mr-1.5" />
-                                        Load
-                                    </Button>
+                                    ) : (
+                    <p className="text-slate-400">
+                      {worldKeptNote(worldSetting)}
+                    </p>
+                                    )}
+                  <p id={worldCounterId} className="flex-shrink-0 tabular-nums text-slate-400">
+                    {worldCountLine(worldLength, officialSetting)}
+                  </p>
                                 </div>
                             </div>
 
-                            <textarea
-                                value={worldDescription}
-                                onChange={e => setWorldDescription(e.target.value)}
-                                rows={7}
-                                autoFocus
-                                className={`w-full bg-slate-800 border rounded-lg px-4 py-3 text-slate-100 text-sm placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50 resize-none transition-colors ${
-                                    worldDescription.trim().length > 0 && worldDescription.trim().length < 20
-                                        ? 'border-red-600 focus:border-red-500'
-                                        : 'border-slate-600 focus:border-amber-500'
-                                }`}
-                                placeholder="A dark medieval kingdom where ancient dragons stir beneath forgotten mountains..."
-                            />
-
-                            {/* Character counter row */}
-                            <div className="flex items-center justify-between">
-                                {worldDescription.trim().length > 0 && worldDescription.trim().length < 20 ? (
-                                    <p className="text-xs text-red-400 flex items-center gap-1">
-                                        <Icons.AlertTriangle className="w-3.5 h-3.5" />
-                                        Minimum 20 characters required
-                                    </p>
-                                ) : (
-                                    <p className="text-xs text-slate-500">
-                                        Your campaign setting description is pre-filled above if you set one during creation.
-                                    </p>
-                                )}
-                                <p className={`text-xs ml-4 flex-shrink-0 ${
-                                    worldDescription.trim().length < 20 ? 'text-slate-500' : 'text-slate-400'
-                                }`}>
-                                    {worldDescription.trim().length} / 20 min
-                                </p>
-                            </div>
-
                             {/* Persistent writing prompts */}
-                            <div className="bg-slate-800/50 border border-slate-700/60 rounded-lg px-4 py-3 space-y-1.5">
-                                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Ideas to include:</p>
+                            <div className={`${CARD_CLASSES} px-4 py-3`}>
+                                <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-[0.16em] mb-2">Ideas to include</p>
                                 <ul className="space-y-1">
                                     {[
                                         'Tone & atmosphere (gritty, heroic, horror, whimsical...)',
@@ -612,7 +818,7 @@ export const FirstCampaignWizard: React.FC<FirstCampaignWizardProps> = ({
                                         'Key factions or power groups',
                                     ].map(hint => (
                                         <li key={hint} className="flex items-start gap-2 text-xs text-slate-400">
-                                            <span className="text-slate-600 mt-0.5 flex-shrink-0">•</span>
+                                            <span className="text-amber-300/60 mt-px flex-shrink-0" aria-hidden="true">•</span>
                                             {hint}
                                         </li>
                                     ))}
@@ -624,18 +830,18 @@ export const FirstCampaignWizard: React.FC<FirstCampaignWizardProps> = ({
                     {/* ── STEP 2 ─────────────────────────────────────────── */}
                     {step === 2 && (
                         <div className="space-y-4">
-                            <p className="text-slate-400 text-sm">
+                            <p className="text-slate-400 text-sm leading-relaxed">
                                 Here are your starter NPCs. Edit any fields directly, remove NPCs you don't want, or regenerate for a fresh set.
                             </p>
                             {npcDrafts.length === 0 && (
-                                <p className="text-slate-500 text-sm italic text-center py-4">
+                                <p className="text-slate-400 text-sm italic text-center py-4">
                                     No NPCs — regenerate to add some, or click Next to skip.
                                 </p>
                             )}
                             <div className="space-y-3">
                                 {npcDrafts.map(npc => (
                                     <NpcCard
-                                        key={npc._key}
+                    key={npc.id}
                                         npc={npc}
                                         onUpdate={handleNpcUpdate}
                                         onRemove={handleNpcRemove}
@@ -648,18 +854,18 @@ export const FirstCampaignWizard: React.FC<FirstCampaignWizardProps> = ({
                     {/* ── STEP 3 ─────────────────────────────────────────── */}
                     {step === 3 && (
                         <div className="space-y-4">
-                            <p className="text-slate-400 text-sm">
+                            <p className="text-slate-400 text-sm leading-relaxed">
                                 These locations were chosen to fit your world and cast. Edit or remove as needed.
                             </p>
                             {locationDrafts.length === 0 && (
-                                <p className="text-slate-500 text-sm italic text-center py-4">
+                                <p className="text-slate-400 text-sm italic text-center py-4">
                                     No locations — regenerate to add some, or click Next to skip.
                                 </p>
                             )}
                             <div className="space-y-3">
                                 {locationDrafts.map(loc => (
                                     <LocationCard
-                                        key={loc._key}
+                    key={loc.id}
                                         loc={loc}
                                         onUpdate={handleLocUpdate}
                                         onRemove={handleLocRemove}
@@ -670,289 +876,62 @@ export const FirstCampaignWizard: React.FC<FirstCampaignWizardProps> = ({
                     )}
 
                     {/* ── STEP 4 ─────────────────────────────────────────── */}
-                    {step === 4 && adventureDraft && (
-                        <div className="space-y-4">
-                            <p className="text-slate-400 text-sm">
-                                Your first adventure. Edit the title and hook, then approve it to save everything.
-                            </p>
-
-                            <div className="space-y-3">
-                                <div>
-                                    <label className="block text-xs font-medium text-slate-400 mb-1">Adventure Title</label>
-                                    <input
-                                        value={adventureDraft.title}
-                                        onChange={e => setAdventureDraft(d => d ? { ...d, title: e.target.value } : d)}
-                                        className="w-full bg-slate-800 border border-slate-600 rounded-md px-3 py-2 text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-medium text-slate-400 mb-1">Hook</label>
-                                    <textarea
-                                        value={adventureDraft.hook}
-                                        onChange={e => setAdventureDraft(d => d ? { ...d, hook: e.target.value } : d)}
-                                        rows={3}
-                                        className="w-full bg-slate-800 border border-slate-600 rounded-md px-3 py-2 text-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 resize-none"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-medium text-slate-400 mb-2">
-                                        Scenes ({adventureDraft.scenes?.length ?? 0})
-                                    </label>
-                                    <div className="space-y-2">
-                                        {(adventureDraft.scenes ?? []).map((scene, i) => (
-                                            <div
-                                                key={i}
-                                                className="bg-slate-800 border border-slate-700 rounded-lg px-4 py-3"
-                                            >
-                                                <div className="flex items-center gap-2 mb-1">
-                                                    <span className="text-xs text-slate-500 font-mono">
-                                                        {i + 1}
-                                                    </span>
-                                                    <span className="text-sm font-medium text-slate-200 flex-1 min-w-0 truncate">
-                                                        {scene.title}
-                                                    </span>
-                                                    <span className="text-xs text-slate-500 capitalize bg-slate-700 px-2 py-0.5 rounded-full flex-shrink-0">
-                                                        {scene.type}
-                                                    </span>
-                                                    <Button
-                                                        variant="icon"
-                                                        onClick={() => handleSceneRemove(i)}
-                                                        className="flex-shrink-0 hover:text-red-400"
-                                                        title="Remove scene"
-                                                    >
-                                                        <Icons.Trash className="w-3.5 h-3.5" />
-                                                    </Button>
-                                                </div>
-                                                <p className="text-xs text-slate-400 leading-relaxed line-clamp-2">
-                                                    {scene.readAloudText}
-                                                </p>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    )}
+          {step === 4 && adventureDraft && (
+            <div className="space-y-4">
+              <AdventureReview draft={adventureDraft} roster={roster} onChange={setAdventureDraft} />
+              <DraftLinkReview choices={review.choices} warnings={[...npcWarnings, ...placeWarnings]}
+                onChoice={(key, keep) => setConfirmed(prev => keep ? [...prev, key] : prev.filter(k => k !== key))} />
+            </div>
+          )}
 
                     {/* ── STEP 5 ─────────────────────────────────────────── */}
                     {step === 5 && (
                         <div className="space-y-6 py-2">
                             <div className="flex justify-center">
-                                <div className="w-16 h-16 rounded-full bg-amber-500/20 flex items-center justify-center">
-                                    <Icons.CheckCircle className="w-8 h-8 text-amber-400" />
-                                </div>
+                                <span
+                                    className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-400/10 text-amber-300 ring-1 ring-inset ring-amber-400/25"
+                                    aria-hidden="true"
+                                >
+                                    <Icons.CheckCircle className="w-7 h-7" />
+                                </span>
                             </div>
                             <p className="text-center text-slate-300 text-sm">
                                 Your world is ready. Here's what was added to your campaign:
                             </p>
-                            <div className="grid grid-cols-3 gap-4">
-                                <div className="bg-slate-800 border border-slate-700 rounded-lg p-4 text-center">
-                                    <p className="text-3xl font-bold text-amber-400">{savedCounts.npcs}</p>
-                                    <p className="text-xs text-slate-400 mt-1">NPCs</p>
-                                </div>
-                                <div className="bg-slate-800 border border-slate-700 rounded-lg p-4 text-center">
-                                    <p className="text-3xl font-bold text-amber-400">{savedCounts.locations}</p>
-                                    <p className="text-xs text-slate-400 mt-1">Locations</p>
-                                </div>
-                                <div className="bg-slate-800 border border-slate-700 rounded-lg p-4 text-center">
-                                    <p className="text-3xl font-bold text-amber-400">{savedCounts.scenes}</p>
-                                    <p className="text-xs text-slate-400 mt-1">Scenes</p>
-                                </div>
+                            <div className="grid grid-cols-3 gap-3">
+                                {([
+                                    ['NPCs', savedCounts.npcs],
+                                    ['Locations', savedCounts.locations],
+                                    ['Scenes', savedCounts.scenes],
+                                ] as const).map(([label, count]) => (
+                                    <div key={label} className={`${CARD_CLASSES} px-3 py-4 text-center`}>
+                                        <p className="text-3xl font-semibold tabular-nums text-amber-200">{count}</p>
+                                        <p className="text-xs text-slate-400 mt-1">{label}</p>
+                                    </div>
+                                ))}
                             </div>
-                            <p className="text-center text-xs text-slate-500">
-                                1 adventure created. You can edit everything from the sidebar.
-                            </p>
+              <p className="text-center text-xs text-slate-400">
+                1 adventure created. You can edit everything from the sidebar.
+              </p>
                         </div>
                     )}
-                </div>
+                </DialogBody>
 
-                {/* Footer — actions */}
-                <div className="flex-shrink-0 px-6 py-4 border-t border-slate-800 flex flex-col sm:flex-row items-center gap-3">
-
-                    {/* Cancel / skip — shown on all steps except 5.
-                        On step 1 this reads as "Back to campaigns" (explicit cancel).
-                        On later steps it becomes a softer skip link. */}
-                    {step !== 5 && (
-                        step === 1 ? (
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={handleDismiss}
-                                className="sm:mr-auto text-slate-400 hover:text-slate-200"
-                            >
-                                <Icons.ArrowLeft className="w-3.5 h-3.5 mr-1.5" />
-                                Back to campaigns
-                            </Button>
-                        ) : (
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={handleDismiss}
-                                className="sm:mr-auto text-slate-500 hover:text-slate-300"
-                            >
-                                Skip — I'll build my own
-                            </Button>
-                        )
-                    )}
-
-                    {/* Back button — steps 2-4 */}
-                    {step > 1 && step < 5 && (
-                        <Button
-                            variant="secondary"
-                            onClick={() => setStep(s => (s - 1) as WizardStep)}
-                            disabled={isLoading}
-                        >
-                            <Icons.ChevronLeft className="w-4 h-4 mr-1.5" />
-                            Back
-                        </Button>
-                    )}
-
-                    {/* Primary action */}
-                    {step === 1 && (
-                        <Button
-                            variant="primary"
-                            onClick={handleStep1Next}
-                            disabled={isLoading || worldDescription.trim().length < 20}
-                        >
-                            {isLoading ? (
-                                <>
-                                    <Icons.Loader className="w-4 h-4 animate-spin mr-2" />
-                                    Generating cast...
-                                </>
-                            ) : (
-                                <>
-                                    Next
-                                    <Icons.ChevronRight className="w-4 h-4 ml-2" />
-                                </>
-                            )}
-                        </Button>
-                    )}
-
-                    {step === 2 && (
-                        <div className="flex gap-2 sm:ml-auto">
-                            <Button
-                                variant="secondary"
-                                onClick={handleRegenerateNpcs}
-                                disabled={isLoading}
-                                title="Regenerate all NPCs"
-                            >
-                                {isLoading ? (
-                                    <Icons.Loader className="w-4 h-4 animate-spin mr-1.5" />
-                                ) : (
-                                    <Icons.Sparkles className="w-4 h-4 mr-1.5" />
-                                )}
-                                Regenerate
-                            </Button>
-                            <Button
-                                variant="primary"
-                                onClick={handleStep2Next}
-                                disabled={isLoading}
-                            >
-                                {isLoading ? (
-                                    <>
-                                        <Icons.Loader className="w-4 h-4 animate-spin mr-2" />
-                                        Generating locations...
-                                    </>
-                                ) : (
-                                    <>
-                                        Next
-                                        <Icons.ChevronRight className="w-4 h-4 ml-2" />
-                                    </>
-                                )}
-                            </Button>
-                        </div>
-                    )}
-
-                    {step === 3 && (
-                        <div className="flex gap-2 sm:ml-auto">
-                            <Button
-                                variant="secondary"
-                                onClick={handleRegenerateLocations}
-                                disabled={isLoading}
-                                title="Regenerate all locations"
-                            >
-                                {isLoading ? (
-                                    <Icons.Loader className="w-4 h-4 animate-spin mr-1.5" />
-                                ) : (
-                                    <Icons.Sparkles className="w-4 h-4 mr-1.5" />
-                                )}
-                                Regenerate
-                            </Button>
-                            <Button
-                                variant="primary"
-                                onClick={handleStep3Next}
-                                disabled={isLoading}
-                            >
-                                {isLoading ? (
-                                    <>
-                                        <Icons.Loader className="w-4 h-4 animate-spin mr-2" />
-                                        Generating adventure...
-                                    </>
-                                ) : (
-                                    <>
-                                        Next
-                                        <Icons.ChevronRight className="w-4 h-4 ml-2" />
-                                    </>
-                                )}
-                            </Button>
-                        </div>
-                    )}
-
-                    {step === 4 && (
-                        <div className="flex gap-2 sm:ml-auto">
-                            <Button
-                                variant="secondary"
-                                onClick={handleRegenerateAdventure}
-                                disabled={isLoading}
-                                title="Regenerate adventure"
-                            >
-                                {isLoading ? (
-                                    <Icons.Loader className="w-4 h-4 animate-spin mr-1.5" />
-                                ) : (
-                                    <Icons.Sparkles className="w-4 h-4 mr-1.5" />
-                                )}
-                                Regenerate
-                            </Button>
-                            <Button
-                                variant="primary"
-                                onClick={handleStep4Next}
-                                disabled={isLoading || isSaving || !adventureDraft}
-                            >
-                                {isSaving ? (
-                                    <>
-                                        <Icons.Loader className="w-4 h-4 animate-spin mr-2" />
-                                        Saving...
-                                    </>
-                                ) : (
-                                    <>
-                                        <Icons.CheckCircle className="w-4 h-4 mr-2" />
-                                        Save All & Finish
-                                    </>
-                                )}
-                            </Button>
-                        </div>
-                    )}
-
-                    {step === 5 && (
-                        <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto sm:ml-auto">
-                            <Button
-                                variant="secondary"
-                                onClick={() => onComplete('npcs')}
-                            >
-                                <Icons.NPCs className="w-4 h-4 mr-2" />
-                                Explore Your World
-                            </Button>
-                            <Button
-                                variant="primary"
-                                onClick={() => onComplete('adventures')}
-                            >
-                                <Icons.Adventures className="w-4 h-4 mr-2" />
-                                Go to Adventure
-                            </Button>
-                        </div>
-                    )}
-                </div>
-            </div>
+        <WizardFooter
+          step={step}
+          isLoading={isLoading}
+          loadingAction={loadingAction}
+          isSaving={isSaving}
+          hasAdventure={adventureDraft !== null}
+          onSkip={handleDismiss}
+          onBack={handleBack}
+          onCancel={cancelAiRequest}
+          onNext={handleNext}
+          onRegenerate={handleRegenerate}
+          onSave={handleStep4Next}
+          onComplete={onComplete}
+        />
+            </DialogPanel>
         </DialogShell>
     );
 };

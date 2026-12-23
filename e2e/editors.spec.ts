@@ -12,7 +12,8 @@
  *   select[name="type"]).
  * - Plot Editor has a status dropdown (select[name="status"]) and a title input.
  * - Session Log Editor has a "Go Live" button.
- * - All editors use input[name="name"] or input[name="title"] for the primary
+ * - On a phone a person or a place opens as a page with editable lines, not tabs.
+ * - All other editors use input[name="name"] or input[name="title"] for the primary
  *   name field, and save on blur.
  */
 
@@ -23,6 +24,9 @@ import {
   enableMockMode,
   navigateToView,
   openQuickForm,
+  openRecordLine,
+  openRecordName,
+  recordLine,
 } from './helpers';
 
 test.describe('Entity Editors', () => {
@@ -64,7 +68,7 @@ test.describe('Entity Editors', () => {
   // =========================================================================
 
   test.describe('NPC Editor', () => {
-    test('NPC Editor shows all tabs', async ({ page }) => {
+    test('NPC Editor exposes identity, personality, combat and connections', async ({ page }, info) => {
       await navigateToView(page, 'NPCs');
       await switchToFormMode(page);
       await quickGenerate(page, 'A noble knight', /generate npc/i);
@@ -72,25 +76,41 @@ test.describe('Entity Editors', () => {
       // Wait for editor to load
       await expect(page.locator('main').getByText('Mocked Bjorn Ironhand').first()).toBeVisible({ timeout: 5000 });
 
-      // Verify all four tabs are visible
-      await expect(page.getByRole('tab', { name: /identity/i })).toBeVisible({ timeout: 3000 });
-      await expect(page.getByRole('tab', { name: /personality/i })).toBeVisible({ timeout: 3000 });
-      await expect(page.getByRole('tab', { name: /stats.*combat/i })).toBeVisible({ timeout: 3000 });
-      await expect(page.getByRole('tab', { name: /connections/i })).toBeVisible({ timeout: 3000 });
+      const main = page.locator('main');
+      if (info.project.use.hasTouch) {
+        for (const label of ['Name', 'Their manner', 'In a fight', 'Faction']) {
+          await expect(recordLine(main, label)).toBeVisible();
+        }
+      } else {
+        for (const name of [/identity/i, /personality/i, /stats.*combat/i, /connections/i]) {
+          await expect(main.getByRole('tab', { name })).toBeVisible();
+        }
+      }
 
       await page.screenshot({ path: 'e2e/screenshots/npc-editor-tabs.png' });
     });
 
-    test('NPC Editor tab switching shows different content', async ({ page }) => {
+    test('NPC Editor opens the fields in each section', async ({ page }, info) => {
       await navigateToView(page, 'NPCs');
       await switchToFormMode(page);
       await quickGenerate(page, 'A bard with secrets', /generate npc/i);
 
       await expect(page.locator('main').getByText('Mocked Bjorn Ironhand').first()).toBeVisible({ timeout: 5000 });
 
-      // Start on Identity tab (default) — name input should be visible
-      const nameInput = page.locator('input[name="name"]');
-      await expect(nameInput).toBeVisible({ timeout: 3000 });
+      const main = page.locator('main');
+      const touch = Boolean(info.project.use.hasTouch);
+      const nameInput = await openRecordName(main, touch);
+      await expect(nameInput).toHaveValue('Mocked Bjorn Ironhand');
+      if (touch) {
+        await nameInput.press('Enter');
+        for (const label of ['Their manner', 'In a fight', 'Faction']) {
+          const line = await openRecordLine(main, label, true);
+          const field = line.getByLabel(label, { exact: true });
+          await expect(field).toBeFocused();
+          await field.press('Escape');
+        }
+        return;
+      }
 
       // Switch to Personality tab
       await page.getByRole('tab', { name: /personality/i }).click();
@@ -114,16 +134,16 @@ test.describe('Entity Editors', () => {
       ).toBeVisible({ timeout: 3000 });
     });
 
-    test('NPC faction dropdown is available on Identity tab', async ({ page }) => {
+    test('NPC editor offers a faction choice', async ({ page }, info) => {
       await navigateToView(page, 'NPCs');
       await switchToFormMode(page);
       await quickGenerate(page, 'A spy', /generate npc/i);
 
       await expect(page.locator('main').getByText('Mocked Bjorn Ironhand').first()).toBeVisible({ timeout: 5000 });
 
-      // The faction dropdown is on the Identity tab (the default tab)
-      // No need to switch tabs — it's already visible alongside the name input.
-      const factionSelect = page.locator('select[name="factionId"]');
+      const factionSelect = info.project.use.hasTouch
+        ? (await openRecordLine(page.locator('main'), 'Faction', true)).getByRole('combobox')
+        : page.locator('select[name="factionId"]');
       await expect(factionSelect).toBeVisible({ timeout: 3000 });
     });
   });
@@ -133,7 +153,7 @@ test.describe('Entity Editors', () => {
   // =========================================================================
 
   test.describe('Location Editor', () => {
-    test('Location Editor loads with name input', async ({ page }) => {
+    test('Location Editor loads with the saved name', async ({ page }, info) => {
       await navigateToView(page, 'Locations');
       await switchToFormMode(page);
       await quickGenerate(page, 'A dark forest', /generate location/i);
@@ -142,13 +162,12 @@ test.describe('Entity Editors', () => {
         page.locator('main').getByText('The Mocked Whispering Falls').first()
       ).toBeVisible({ timeout: 5000 });
 
-      // Name input should be populated
-      const nameInput = page.locator('input[name="name"]');
+      const nameInput = await openRecordName(page.locator('main'), Boolean(info.project.use.hasTouch));
       await expect(nameInput).toBeVisible({ timeout: 3000 });
       await expect(nameInput).toHaveValue('The Mocked Whispering Falls');
     });
 
-    test('Location Editor has parent location dropdown', async ({ page }) => {
+    test('Location Editor has parent location dropdown', async ({ page }, info) => {
       await navigateToView(page, 'Locations');
       await switchToFormMode(page);
       await quickGenerate(page, 'A tower', /generate location/i);
@@ -157,10 +176,10 @@ test.describe('Entity Editors', () => {
         page.locator('main').getByText('The Mocked Whispering Falls').first()
       ).toBeVisible({ timeout: 5000 });
 
-      // Parent location dropdown is on the Connections tab
-      await page.getByRole('tab', { name: /connections/i }).click();
-
-      const parentSelect = page.locator('select[name="parentLocationId"]');
+      if (!info.project.use.hasTouch) await page.getByRole('tab', { name: /connections/i }).click();
+      const parentSelect = info.project.use.hasTouch
+        ? (await openRecordLine(page.locator('main'), 'Part of', true)).getByRole('combobox')
+        : page.locator('select[name="parentLocationId"]');
       await expect(parentSelect).toBeVisible({ timeout: 3000 });
     });
   });

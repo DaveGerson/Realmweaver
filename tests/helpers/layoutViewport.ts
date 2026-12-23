@@ -1,13 +1,16 @@
+import { syncUiStyleToDocument, type UiStyle } from '@/utils/uiStyle';
+
 const originalWidth = Object.getOwnPropertyDescriptor(window, 'innerWidth');
 
 function resize(width: PropertyDescriptor) {
   Object.defineProperty(window, 'innerWidth', width);
   window.dispatchEvent(new Event('resize'));
+  syncUiStyleToDocument();
 }
 
-/** Give jsdom a desktop-width window. */
-export function setLayoutViewport(_layout: 'classic') {
-  resize({ configurable: true, writable: true, value: 1440 });
+/** Mount a component at a representative desktop or tablet width in jsdom. */
+export function setLayoutViewport(layout: UiStyle) {
+  resize({ configurable: true, writable: true, value: layout === 'classic' ? 1440 : 820 });
 }
 
 export function restoreViewport() {

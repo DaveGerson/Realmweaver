@@ -181,7 +181,33 @@ export interface MentionInputProps {
   'aria-label'?: string;
   /** The text box's id, so a visible `<label htmlFor>` names it. */
   id?: string;
+  /**
+   * `page`: inside an illustrated page (`components/common/page`, a record's line): the box takes
+   * only `textareaClassName` (a ruled line), grows with its words, shows no `@` badge, and its
+   * list is drawn in the page's own colours. `ink` (the default) is the older look, unchanged.
+   */
+  look?: 'ink' | 'page';
 }
+
+/** The suggestion list and its rows, by look. Static names: Tailwind reads them here. */
+const LIST_LOOK = {
+  ink: {
+    list: 'bg-slate-900 border border-white/10 rounded-xl shadow-float',
+    groupLabel: 'text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400',
+    option: 'text-sm',
+    active: 'bg-amber-400/[0.08] text-amber-100',
+    idle: 'text-slate-300 hover:bg-white/[0.05] hover:text-slate-100',
+    empty: 'text-sm text-slate-400 italic',
+  },
+  page: {
+    list: 'bg-rw-paper border border-rw-ink',
+    groupLabel: 'rw-label',
+    option: 'rw-small',
+    active: 'bg-rw-plate text-rw-ink',
+    idle: 'text-rw-ink hover:bg-rw-plate',
+    empty: 'rw-label',
+  },
+} as const;
 
 const MAX_RESULTS = 8;
 
@@ -240,7 +266,10 @@ export const MentionInput: React.FC<MentionInputProps> = ({
   singleLine = false,
   'aria-label': ariaLabel,
   id,
+  look = 'ink',
 }) => {
+  const onPage = look === 'page';
+  const listLook = LIST_LOOK[look];
   // --- Dropdown state ---
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -479,11 +508,13 @@ export const MentionInput: React.FC<MentionInputProps> = ({
     'aria-activedescendant': activeOptionId,
     // The shared ink well (hairline, gold edge + soft halo on focus). `pr-9`
     // keeps the text clear of the `@` hint in the top-right corner.
-    className: twMerge(
-      textareaBaseClasses,
-      'w-full px-3 py-2 pr-9 text-sm leading-relaxed',
-      textareaClassName,
-    ),
+    className: onPage
+      ? twMerge('w-full', textareaClassName)
+      : twMerge(
+          textareaBaseClasses,
+          'w-full px-3 py-2 pr-9 text-sm leading-relaxed',
+          textareaClassName,
+        ),
   };
 
   return (
@@ -499,14 +530,16 @@ export const MentionInput: React.FC<MentionInputProps> = ({
         <textarea
           {...inputProps}
           rows={rows}
-          className={twMerge(inputProps.className, 'resize-y')}
+          className={twMerge(inputProps.className, onPage ? 'field-sizing-content resize-none' : 'resize-y')}
         />
       )}
 
-      {/* @mention badge hint */}
-      <div className="absolute right-3 top-2.5 pointer-events-none" aria-hidden="true">
-        <Icons.AtSign className="w-3.5 h-3.5 text-slate-500" />
-      </div>
+      {/* @mention badge hint (a page uses no icon: its placeholder says how to mention) */}
+      {!onPage && (
+        <div className="absolute right-3 top-2.5 pointer-events-none" aria-hidden="true">
+          <Icons.AtSign className="w-3.5 h-3.5 text-slate-500" />
+        </div>
+      )}
 
       {/* Autocomplete dropdown */}
       {isOpen && filtered.length > 0 && (
@@ -517,8 +550,8 @@ export const MentionInput: React.FC<MentionInputProps> = ({
           aria-label="Entity mentions"
           className={twMerge(
             'custom-scrollbar absolute z-50 w-full min-w-[240px] max-h-60 overflow-y-auto py-1',
-            'max-w-[calc(100vw-2rem)]',
-            'bg-slate-900 border border-white/10 rounded-xl shadow-float',
+            onPage ? 'max-w-[92vw]' : 'max-w-[calc(100vw-2rem)]',
+            listLook.list,
             dropdownAbove ? 'bottom-full mb-1.5' : 'top-full mt-1.5',
           )}
         >
@@ -531,8 +564,8 @@ export const MentionInput: React.FC<MentionInputProps> = ({
                 {/* Group header (decorative — the accessible name comes from
                     the group's aria-label above) */}
                 <div aria-hidden="true" className="px-3 pt-2 pb-1 flex items-center gap-1.5">
-                  <TypeIcon className={twMerge('w-3 h-3', meta.dropdownIcon)} />
-                  <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                  {!onPage && <TypeIcon className={twMerge('w-3 h-3', meta.dropdownIcon)} />}
+                  <span className={listLook.groupLabel}>
                     {meta.label}
                   </span>
                 </div>
@@ -554,19 +587,21 @@ export const MentionInput: React.FC<MentionInputProps> = ({
                       }}
                       className={twMerge(
                         'w-full flex items-center gap-2 px-3 py-2 text-left transition-colors',
-                        'text-sm',
+                        listLook.option,
                         'min-h-[44px]', // touch target
-                        isActive ? 'bg-amber-400/[0.08] text-amber-100' : 'text-slate-300 hover:bg-white/[0.05] hover:text-slate-100',
+                        isActive ? listLook.active : listLook.idle,
                       )}
                     >
-                      <span
-                        className={twMerge(
-                          'text-[10px] font-bold px-1.5 py-0.5 rounded-full flex-shrink-0',
-                          meta.badge,
-                        )}
-                      >
-                        @
-                      </span>
+                      {!onPage && (
+                        <span
+                          className={twMerge(
+                            'text-[10px] font-bold px-1.5 py-0.5 rounded-full flex-shrink-0',
+                            meta.badge,
+                          )}
+                        >
+                          @
+                        </span>
+                      )}
                       <span className="truncate">{candidate.name}</span>
                     </button>
                   );
@@ -582,11 +617,11 @@ export const MentionInput: React.FC<MentionInputProps> = ({
         <div
           className={twMerge(
             'absolute z-50 w-full px-4 py-3',
-            'bg-slate-900 border border-white/10 rounded-xl shadow-float',
+            listLook.list,
             dropdownAbove ? 'bottom-full mb-1' : 'top-full mt-1',
           )}
         >
-          <p className="text-sm text-slate-400 italic">No entities match "{query}"</p>
+          <p className={listLook.empty}>No entities match "{query}"</p>
         </div>
       )}
     </div>

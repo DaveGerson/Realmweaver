@@ -1,5 +1,5 @@
 
-import React, { FC, useState, useEffect, useMemo, useCallback, useRef, useSyncExternalStore, Suspense } from 'react';
+import React, { FC, useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useSyncExternalStore, Suspense } from 'react';
 import { WelcomeScreen } from './components/views/WelcomeScreen';
 import { CampaignCreator } from './components/views/CampaignCreator';
 import { FirstCampaignWizard } from './components/views/FirstCampaignWizard';
@@ -7,19 +7,23 @@ import { CrossCampaignDashboard } from './components/views/CrossCampaignDashboar
 import { Header } from './components/layout/Header';
 import { CampaignSidebar } from './components/layout/CampaignSidebar';
 import { ConflictBanner, BackupRecoveryBanner } from './components/layout/StatusBanners';
-import { ViewRouter } from './components/layout/ViewRouter';
+import { DRAWER_MEDIA_QUERY, useMediaQuery } from './components/layout/useMediaQuery';
 import type { ExportEntityCounts } from './components/dialogs/ExportModal';
 import type { CommandPaletteEntityType } from './components/common/CommandPalette';
+import type { EditorView, GeneratorType } from './types/index';
 
-// Lazy-loaded dialogs — only bundled when opened
+// Loaded when first needed, so the front pages open with a small bundle.
+const ViewRouter = React.lazy(() => import('./components/layout/ViewRouter').then(m => ({ default: m.ViewRouter })));
 const DmCoach = React.lazy(() => import('./components/dialogs/DmCoach').then(m => ({ default: m.DmCoach })));
 const EvocationWizard = React.lazy(() => import('./components/dialogs/EvocationWizard').then(m => ({ default: m.EvocationWizard })));
 const WorldSimulationWizard = React.lazy(() => import('./components/dialogs/WorldSimulationWizard').then(m => ({ default: m.WorldSimulationWizard })));
 const ExportModal = React.lazy(() => import('./components/dialogs/ExportModal').then(m => ({ default: m.ExportModal })));
 const ContinuityChecker = React.lazy(() => import('./components/dialogs/ContinuityChecker').then(m => ({ default: m.ContinuityChecker })));
 import { RealmChatWidget } from './components/RealmChat/RealmChatWidget';
+import { forgetConversation } from './components/RealmChat/conversations';
 import { Breadcrumbs } from './components/common/Breadcrumbs';
 import { CommandPalette } from './components/common/CommandPalette';
+import { LoadingState } from './components/common/LoadingState';
 import { KeyboardShortcutsHelp } from './components/common/KeyboardShortcutsHelp';
 import { campaignService } from './services/campaignService';
 import { buildCampaignContext } from './services/contextBuilder';
@@ -31,25 +35,28 @@ import { runSmokeTests } from './smokeTest';
 import { useToast } from '@/hooks/useToast';
 import { useModalState } from '@/hooks/useModalState';
 import { useEntitySelection } from '@/hooks/useEntitySelection';
+import { useTitleFirst } from '@/hooks/useTitleFirst';
+import { useUrlNavigation } from '@/hooks/useUrlNavigation';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
+import { noteOpened } from '@/utils/lastOpened';
+import { applyPageLightToDocument, usePageLight } from '@/utils/pageLight';
 import { isPlayableSession } from '@/utils/partyKnowledge';
-
-export type EditorView = 'tonight' | 'setting' | 'npcs' | 'locations' | 'factions' | 'items' | 'adventures' | 'lorebook' | 'session-logs' | 'player-characters' | 'plots' | 'notes' | 'combat' | 'relationships' | 'session-runner' | 'secrets';
-export type GeneratorType = 'npc' | 'location' | 'faction' | 'item' | 'scene' | 'article';
-
-export interface NavStackEntry {
-  view: EditorView;
-  selectedId: string | null;
-  adventureId?: string | null;
-  sceneId?: string | null;
-  label: string;
-}
+import { releaseTitle } from '@/utils/titleFirst';
+import { syncUiStyleToDocument, useUiStyle } from '@/utils/uiStyle';
 
 const App: FC = () => {
   const { campaigns, activeCampaignId, appStatus, saveStatus, lastSavedAt, conflictDetected, recoveredFromBackup } = useSyncExternalStore(
     campaignService.subscribe,
     campaignService.getState
   );
+
+  const uiStyle = useUiStyle();
+  const light = usePageLight();
+  // Menus and dialogs render outside this tree, so the document carries the look too.
+  useLayoutEffect(() => {
+    syncUiStyleToDocument(uiStyle);
+    applyPageLightToDocument(light);
+  }, [uiStyle, light]);
 
   const { addToast } = useToast();
   const [isMockMode, setIsMockMode] = useState(true);
@@ -66,7 +73,6 @@ const App: FC = () => {
     [campaigns, activeCampaignId]
   );
   const otherCampaigns = useMemo(() => campaigns.filter(c => c.id !== activeCampaignId), [campaigns, activeCampaignId]);
-  const [bestiaryOnly, setBestiaryOnly] = useState(false);
   const isOfficialSetting = activeCampaign?.settingType === 'official';
 
   const modals = useModalState();
@@ -90,22 +96,38 @@ const App: FC = () => {
     selectedAdventureId, selectedSceneId, selectedNpcId, selectedLocationId,
     selectedFactionId, selectedItemId, selectedArticleId, selectedSessionLogId,
     selectedPlayerCharacterId, selectedPlotId, selectedNoteId,
-    navStack, activeView, activeGenerator, recentItems,
+    navStack, activeView, activeGenerator, bestiaryOnly, recentItems,
     selectedAdventure, selectedScene, selectedNpc, selectedLocation,
     selectedFaction, selectedItem, selectedArticle, selectedSessionLog,
     selectedPlayerCharacter, selectedPlot, selectedNote,
     breadcrumbSegments,
     handleSelect, handleSelectView, handleGoBack, handleEntityNavigate,
-    resetSelections, setActiveGenerator,
+    resetSelections, setActiveGenerator, setBestiaryOnly, applyRouteSelection,
     setSelectedAdventureId, setSelectedSceneId, setSelectedNpcId,
     setSelectedLocationId, setSelectedFactionId, setSelectedItemId,
     setSelectedArticleId, setSelectedSessionLogId,
     setSelectedPlayerCharacterId, setSelectedPlotId, setSelectedNoteId, setActiveView,
   } = sel;
 
+  // Below md the sidebar is an off-screen drawer. Closed, it is `inert`: out of the tab order and of a screen reader.
+  const drawerHidden = useMediaQuery(DRAWER_MEDIA_QUERY) && !isSidebarOpen;
+  const titleUp = useTitleFirst({ appStatus, activeCampaignId });
+
+  // Opening another campaign lands on its front door, with nothing of the last one selected.
+  const openCampaign = useCallback((id: string) => {
+    releaseTitle();
+    resetSelections();
+    setActiveView('tonight');
+    campaignService.selectCampaign(id);
+  }, [resetSelections, setActiveView]);
+
+  // The library's order: when each campaign was last open here.
+  useEffect(() => {
+    if (activeCampaignId && !titleUp) noteOpened(activeCampaignId);
+  }, [activeCampaignId, titleUp]);
+
   // --- Effects ---
 
-  // wp-j finding #94 (verifier follow-up, App.tsx owned by wp-e this round):
   // runSmokeTests is dev-only and now gated behind an explicit
   // VITE_RUN_SMOKE_TESTS opt-in inside smokeTest.ts itself (so a plain
   // `npm run dev` never runs it), but this effect's dependency array still
@@ -122,7 +144,7 @@ const App: FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Finding #3 (verifier follow-up): appStatus can be 'editing' with an
+  // appStatus can be 'editing' with an
   // activeCampaignId that no longer resolves to a campaign — e.g. a cross-tab
   // storage-conflict reload replaces `campaigns` with a snapshot that no
   // longer contains the campaign this tab was editing, or an id survives a
@@ -169,7 +191,7 @@ const App: FC = () => {
   // the import to land instead of judging emptiness against the pre-import
   // snapshot.
   //
-  // Finding #55 (verifier follow-up): watching the entity counts to catch
+  // watching the entity counts to catch
   // the just-imported case also meant the effect kept re-evaluating for the
   // rest of the campaign's life — a GM emptying out a template campaign's
   // starter cast later would make the wizard pop open again. `autoWizardRef`
@@ -219,6 +241,11 @@ const App: FC = () => {
       if (e.defaultPrevented) return;
       const action = matchShortcut(e);
       if (!action) return;
+      // Escape is only claimed when it closed something here, so a panel that listens for it itself still gets it.
+      if (action === 'close') {
+        if (closeTopModal()) e.preventDefault();
+        return;
+      }
       e.preventDefault();
       switch (action) {
         case 'search':
@@ -229,9 +256,6 @@ const App: FC = () => {
           break;
         case 'save':
           campaignService.saveCampaign();
-          break;
-        case 'close':
-          closeTopModal();
           break;
         case 'help':
           toggleShortcutsHelp();
@@ -245,7 +269,8 @@ const App: FC = () => {
   // Auto-generate style profile once entity count crosses 5 and no profile exists yet.
   const styleAnalysisInFlightRef = useRef(false);
   useEffect(() => {
-    if (!activeCampaign) return;
+    // Not under the title: nothing is open yet, and the analysis is an AI call.
+    if (!activeCampaign || titleUp) return;
     if (activeCampaign.styleProfile) return;
     // Only a real analysis may set the profile: mock mode returns a canned
     // text that ignores the samples, and since the effect never re-runs once
@@ -267,8 +292,10 @@ const App: FC = () => {
     // re-fires this effect and would stack duplicate live AI calls.
     if (styleAnalysisInFlightRef.current) return;
     styleAnalysisInFlightRef.current = true;
+    const campaignId = activeCampaign.id;
     analyzeWritingStyle(samples, isMockMode, campaignContext)
-      .then(profile => { if (profile) campaignService.setStyleProfile(profile); })
+      // The answer is for this campaign, whichever one is open when it arrives.
+      .then(profile => { if (profile) campaignService.inDocument(campaignId, () => campaignService.setStyleProfile(profile)); })
       .catch(err => console.warn('[StyleMatching] Auto-analysis failed:', err))
       .finally(() => { styleAnalysisInFlightRef.current = false; });
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -276,6 +303,7 @@ const App: FC = () => {
     activeCampaign?.id,
     activeCampaign?.styleProfile,
     isMockMode,
+    titleUp,
     (activeCampaign?.npcs.length ?? 0) +
       (activeCampaign?.locations.length ?? 0) +
       (activeCampaign?.factions.length ?? 0) +
@@ -341,7 +369,7 @@ const App: FC = () => {
       if (warnings.length === 0) {
         addToast(`Campaign "${title}" imported successfully!`, 'success');
       } else {
-        // Finding #12 (verifier follow-up, wp-b idx 3): firing one addToast
+        // firing one addToast
         // per warning plus a summary toast raced hooks/useToast.ts's
         // MAX_TOASTS = 3 cap (oldest evicted first), silently dropping the
         // earliest — often most important — warnings (e.g. "N NPC(s) were
@@ -435,6 +463,24 @@ const App: FC = () => {
     selectedPlayerCharacterId, selectedPlotId, selectedNoteId,
   ]);
 
+  useUrlNavigation({
+    appStatus,
+    campaigns,
+    activeCampaignId,
+    activeView,
+    bestiaryOnly,
+    held: titleUp,
+    applyRouteSelection,
+    selectedIds: useMemo(() => ({
+      adventureId: selectedAdventureId, sceneId: selectedSceneId, npcId: selectedNpcId, locationId: selectedLocationId,
+      factionId: selectedFactionId, itemId: selectedItemId, articleId: selectedArticleId, sessionLogId: selectedSessionLogId,
+      playerCharacterId: selectedPlayerCharacterId, plotId: selectedPlotId, noteId: selectedNoteId,
+    }), [
+      selectedAdventureId, selectedSceneId, selectedNpcId, selectedLocationId, selectedFactionId, selectedItemId,
+      selectedArticleId, selectedSessionLogId, selectedPlayerCharacterId, selectedPlotId, selectedNoteId,
+    ]),
+  });
+
   // Compact signature of the active entity selection, part of the view
   // ErrorBoundary's key below — see the comment at its render site.
   const selectionSignature = useMemo(
@@ -454,8 +500,10 @@ const App: FC = () => {
     (type: string, id: string) => campaignService.unpinEntity(type, id),
     []
   );
-  const handleShowGenerator = useCallback((type: GeneratorType) => {
-    if (type === 'scene' && !selectedAdventureId) {
+  // The sidebar's per-adventure "+" passes the adventure it just selected: that selection has not reached this
+  // closure yet.
+  const handleShowGenerator = useCallback((type: GeneratorType, adventureId?: string) => {
+    if (type === 'scene' && !(adventureId ?? selectedAdventureId)) {
       addToast('Please select an adventure first to add a scene to it.', 'info');
       return;
     }
@@ -485,59 +533,80 @@ const App: FC = () => {
 
   // --- App content switch ---
 
+  const startCampaign = ({ templateId = null, lazy = false }: { templateId?: string | null; lazy?: boolean } = {}) => {
+    releaseTitle();
+    setInitialTemplateId(templateId);
+    setLandOnTonight(lazy);
+    // A campaign that is open stays open underneath, so leaving the creator goes back to it.
+    campaignService.startNewCampaignCreation();
+  };
+  const leaveCreator = () => {
+    setInitialTemplateId(null);
+    setLandOnTonight(false);
+    if (activeCampaign) campaignService.selectCampaign(activeCampaign.id);
+    else if (campaigns.length > 0) campaignService.switchToCampaignSelector();
+    else campaignService.showWelcome();
+  };
+  const showLibrary = () => {
+    releaseTitle();
+    campaignService.switchToCampaignSelector();
+  };
+
+  /** The title page. Someone returning finds the way back to the campaign they had open first. */
+  const welcome = (returning = false) => (
+    <WelcomeScreen
+      light={light}
+      onStart={() => startCampaign()}
+      onStartFromTemplate={(templateId) => startCampaign({ templateId })}
+      onStartLazy={() => startCampaign({ lazy: true })}
+      onImportCampaign={(file) => {
+        releaseTitle();
+        void handleImportCampaign(file);
+      }}
+      isMockMode={isMockMode}
+      returning={returning
+        ? {
+            back: activeCampaign && { title: activeCampaign.title, onOpen: () => openCampaign(activeCampaign.id) },
+            onOpenLibrary: showLibrary,
+          }
+        : undefined}
+    />
+  );
+
   const appContent = () => {
+    if (titleUp) return welcome(true);
     switch (appStatus) {
       case 'welcome':
-        return (
-          <WelcomeScreen
-            onStart={() => {
-              setInitialTemplateId(null);
-              setLandOnTonight(false);
-              campaignService.prepareNewCampaign();
-            }}
-            onStartFromTemplate={(templateId) => {
-              setInitialTemplateId(templateId);
-              setLandOnTonight(false);
-              campaignService.prepareNewCampaign();
-            }}
-            onStartLazy={() => {
-              setInitialTemplateId(null);
-              setLandOnTonight(true);
-              campaignService.prepareNewCampaign();
-            }}
-            onImportCampaign={handleImportCampaign}
-            isMockMode={isMockMode}
-          />
-        );
+        return welcome();
       case 'creating':
         return (
           <CampaignCreator
             initialTemplateId={initialTemplateId ?? undefined}
             onCreateCampaign={campaignService.createCampaign}
             onTemplateSelected={(templateData) => setPendingTemplateData(templateData)}
+            onCancel={leaveCreator}
           />
         );
       case 'selecting':
         return (
           <CrossCampaignDashboard
             campaigns={campaigns}
-            activeCampaignId={activeCampaignId}
-            onSwitchCampaign={campaignService.selectCampaign}
+            light={light}
+            onSwitchCampaign={openCampaign}
             onCreateCampaign={() => campaignService.prepareNewCampaign()}
             onDuplicateCampaign={(id) => campaignService.duplicateCampaign(id)}
-            onDeleteCampaign={campaignService.deleteCampaign}
+            onDeleteCampaign={(id) => {
+              campaignService.deleteCampaign(id);
+              // RealmChat's drafts hold copies of its records.
+              forgetConversation(id);
+            }}
             onStartTable={(id, table) => {
               if (campaignService.startTable(id, table)) addToast(`"${table.title}" is ready. Add its characters to begin.`, 'success');
             }}
           />
         );
       case 'loading':
-        return (
-          <div className="h-screen w-full flex flex-col items-center justify-center gap-4 text-slate-300" role="status" aria-live="polite">
-            <div className="h-10 w-10 border-4 border-slate-700 border-t-amber-400 rounded-full animate-spin" aria-hidden="true" />
-            <p className="text-lg font-serif">Loading Realmweaver&hellip;</p>
-          </div>
-        );
+        return <LoadingState size="screen" label="Loading RealmWeaver…" />;
       case 'editing':
         if (activeCampaign) {
           return (
@@ -552,12 +621,15 @@ const App: FC = () => {
                 onToggleContinuityChecker={toggleContinuityChecker}
                 continuityIssueCount={continuityIssueCount}
                 onSaveCampaign={campaignService.saveCampaign}
-                onSwitchCampaign={campaignService.switchToCampaignSelector}
                 onAllCampaigns={campaignService.switchToCampaignSelector}
+                campaigns={campaigns}
+                onSelectCampaign={openCampaign}
                 onCreateNew={campaignService.startNewCampaignCreation}
                 onImportCampaign={handleImportCampaign}
                 onShowExportModal={() => setIsExportModalOpen(true)}
                 onToggleSidebar={toggleSidebar}
+                isSidebarOpen={isSidebarOpen}
+                sidebarId="campaign-drawer"
                 onShowShortcutsHelp={toggleShortcutsHelp}
                 onOpenCommandPalette={toggleCommandPalette}
                 saveStatus={saveStatus}
@@ -567,15 +639,19 @@ const App: FC = () => {
                 {/* Mobile Sidebar Overlay */}
                 {isSidebarOpen && (
                   <div
-                    className="fixed inset-0 bg-black/50 z-[65] md:hidden"
+                    className="fixed inset-0 bg-slate-950/60 backdrop-blur-[2px] z-[65] md:hidden animate-in fade-in duration-200"
                     onClick={() => setIsSidebarOpen(false)}
                   />
                 )}
 
                 {/* Sidebar Container */}
-                <div className={`
-                  fixed inset-y-0 left-0 z-[70] w-72 bg-slate-900 border-r border-slate-800 transform transition-transform duration-200 ease-in-out flex-shrink-0
-                  md:relative md:translate-x-0 md:h-auto md:inset-y-auto
+                <div
+                  id="campaign-drawer"
+                  data-workspace-drawer=""
+                  inert={drawerHidden}
+                  className={`
+                  fixed inset-y-0 left-0 z-[70] w-72 bg-slate-950/95 backdrop-blur-xl border-r border-white/[0.06] shadow-float transform transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] flex-shrink-0
+                  md:relative md:z-auto md:translate-x-0 md:h-auto md:inset-y-auto md:bg-slate-950/35 md:backdrop-blur-none md:shadow-none
                   ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}
                 `}>
                   <CampaignSidebar
@@ -598,7 +674,9 @@ const App: FC = () => {
                   />
                 </div>
 
-                <main className="flex-1 overflow-y-auto bg-slate-900 text-slate-100 relative w-full">
+                {/* A column: the breadcrumb bar, then the view in the height that is left. Views that scroll for
+                    themselves (editors, Combat, the World Graph) fit it exactly; taller pages scroll main. */}
+                <main data-workspace-main="" className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden text-slate-100 relative w-full">
                   {activeView !== 'session-runner' && (
                     <Breadcrumbs
                       segments={breadcrumbSegments}
@@ -615,8 +693,11 @@ const App: FC = () => {
                     entity B (same view, same key, no remount), making every
                     sidebar click look dead.
                   */}
-                  <ErrorBoundary key={`${activeView}:${selectionSignature}`}>
+                  <div className="min-h-0 flex-1">
+                  <ErrorBoundary key={`${activeCampaign.id}:${activeView}:${selectionSignature}`}>
+                    <Suspense fallback={<LoadingState size="panel" label="Opening…" />}>
                     <ViewRouter
+                      light={light}
                       campaign={activeCampaign}
                       otherCampaigns={otherCampaigns}
                       activeView={activeView}
@@ -660,10 +741,12 @@ const App: FC = () => {
                       onImportPC={handleImportPC}
                       onAddToast={addToast}
                     />
+                    </Suspense>
                   </ErrorBoundary>
+                  </div>
                 </main>
 
-                {/* Floating Widgets */}
+                {/* RealmChat: its launcher docks into the header (RealmChat/launcherSlot.tsx) */}
                 <RealmChatWidget
                   campaign={activeCampaign}
                   onAddToCampaign={handleAddEntityFromChat}
@@ -675,7 +758,10 @@ const App: FC = () => {
                 {isFirstCampaignWizardOpen && (
                   <ErrorBoundary>
                     <FirstCampaignWizard
+                      key={activeCampaign.id}
                       worldSetting={activeCampaign.setting || ''}
+                      officialSetting={activeCampaign.settingType === 'official' ? activeCampaign.officialSetting : undefined}
+                      campaignContext={campaignContext}
                       isMockMode={isMockMode}
                       onDismiss={() => {
                         campaignService.dismissWizard();
@@ -703,6 +789,7 @@ const App: FC = () => {
                         coach's sent/no-session feedback.
                       */}
                       <DmCoach
+                        key={activeCampaign.id}
                         campaign={activeCampaign}
                         activeContext={coachContext}
                         activeSceneNpcIds={activeSceneNpcIds}
@@ -719,6 +806,7 @@ const App: FC = () => {
                   <ErrorBoundary>
                     <Suspense fallback={null}>
                       <EvocationWizard
+                        key={activeCampaign.id}
                         campaign={activeCampaign}
                         onClose={() => setIsWizardOpen(false)}
                         onAddToCampaign={(data) => {
@@ -740,6 +828,7 @@ const App: FC = () => {
                   <ErrorBoundary>
                     <Suspense fallback={null}>
                       <WorldSimulationWizard
+                        key={activeCampaign.id}
                         campaign={activeCampaign}
                         isMockMode={isMockMode}
                         onClose={() => setIsWorldSimOpen(false)}
@@ -777,6 +866,7 @@ const App: FC = () => {
                   <ErrorBoundary>
                     <Suspense fallback={null}>
                       <ContinuityChecker
+                        key={activeCampaign.id}
                         campaign={activeCampaign}
                         onNavigate={handleEntityNavigate}
                         onClose={() => setIsContinuityCheckerOpen(false)}
@@ -828,19 +918,20 @@ const App: FC = () => {
         // from a cross-tab conflict snapshot). The effect above redirects to
         // the campaign selector; render a visible recovery state in the
         // meantime instead of a blank/black screen (finding #3).
-        return (
-          <div className="h-screen w-full flex flex-col items-center justify-center gap-4 text-slate-300" role="status" aria-live="polite">
-            <div className="h-10 w-10 border-4 border-slate-700 border-t-amber-400 rounded-full animate-spin" aria-hidden="true" />
-            <p className="text-lg font-serif">Campaign not found — returning to your campaigns&hellip;</p>
-          </div>
-        );
+        return <LoadingState size="screen" reveal={false} slowAfterMs={null} label="Campaign not found — returning to your campaigns…" />;
       default:
         return <div>Unhandled App Status</div>;
     }
   };
 
   return (
-    <div className="h-screen w-screen bg-slate-950 text-slate-100 flex flex-col font-sans antialiased">
+    <div
+      data-workspace-shell=""
+      data-ui-style={uiStyle}
+      data-light={uiStyle === 'illustrated' ? light : undefined}
+      data-folio-polarity={uiStyle === 'illustrated' ? light : undefined}
+      className="h-dvh w-full overflow-hidden app-backdrop text-slate-100 flex flex-col font-sans antialiased"
+    >
       {/*
         The conflict/recovery banners live at the root, not inside the
         'editing' branch: both flags are raised regardless of appStatus (the

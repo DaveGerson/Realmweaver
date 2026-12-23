@@ -243,7 +243,7 @@ async function _preMigrateLegacyPlotFields(file: File): Promise<File> {
     return new File([JSON.stringify(data)], file.name, { type: file.type || 'application/json' });
 }
 
-type CampaignState = {
+export type CampaignState = {
   campaigns: Campaign[];
   activeCampaignId: string | null;
   appStatus: AppStatus;
@@ -2354,6 +2354,8 @@ export function createCampaignStore(config: { persist?: boolean } = {}) {
             // Switching is a navigational event, persist active ID change immediately
             updateState(draft => { draft.activeCampaignId = null; draft.appStatus = 'selecting'; }); 
         },
+        /** The title page, for someone with no campaigns yet. */
+        showWelcome() { _internalUpdate(draft => { draft.activeCampaignId = null; draft.appStatus = 'welcome'; }); },
         prepareNewCampaign() { _internalUpdate(draft => { draft.activeCampaignId = null; draft.appStatus = 'creating'; }); },
         
         setActiveScene(sceneId: string | null) {

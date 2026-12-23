@@ -1,8 +1,9 @@
 
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import type { PageLight } from '@/components/common/page';
 import type { Campaign } from '@/types/Campaign';
 import type { Adventure, Scene } from '@/types/index';
-import type { EditorView, GeneratorType } from '@/App';
+import type { EditorView, GeneratorType } from '@/types/index';
 import { campaignService } from '@/services/campaignService';
 
 import { ContentWrapper } from '@/components/layout/ContentWrapper';
@@ -35,21 +36,16 @@ import { PlannedFightBar } from '@/components/tools/PlannedFightBar';
 import { resolveSceneById } from '@/utils/storyDerivations';
 import { SecretsTracker } from '@/components/tools/SecretsTracker';
 import type { StoryEntityChoice } from '@/components/editors/StoryProfileEditor';
-import { Icons } from '@/components/common/Icons';
+import { LoadingState } from '@/components/common/LoadingState';
 import { TonightsTable } from '@/components/views/TonightsTable';
 
 // Lazy-loaded RelationshipGraph — pulls in D3
 const RelationshipGraph = React.lazy(() => import('@/components/visualizers/RelationshipGraph').then(m => ({ default: m.RelationshipGraph })));
 
-const VisualizerFallback = () => (
-  <div className="flex items-center justify-center p-8 text-slate-400">
-    <Icons.Loader className="w-5 h-5 animate-spin mr-2" />
-    Loading...
-  </div>
-);
-
 export interface ViewRouterProps {
   campaign: Campaign;
+  /** The viewer's paper or candlelight choice, for the illustrated pages. */
+  light?: PageLight;
   /** The other campaigns, to copy modules from. */
   otherCampaigns: Campaign[];
   activeView: EditorView;
@@ -124,6 +120,7 @@ function localStoryEntityChoices(campaign: Campaign, ownerId: string): StoryEnti
 export const ViewRouter: React.FC<ViewRouterProps> = ({
   campaign,
   otherCampaigns,
+  light,
   activeView,
   activeGenerator,
   isOfficialSetting,
@@ -330,6 +327,7 @@ export const ViewRouter: React.FC<ViewRouterProps> = ({
   if (selectedNpc) {
     return (
       <NpcEditor
+        light={light}
         npc={selectedNpc}
         factions={campaign.factions}
         allNpcs={campaign.npcs}
@@ -347,6 +345,7 @@ export const ViewRouter: React.FC<ViewRouterProps> = ({
   if (selectedLocation) {
     return (
       <LocationEditor
+        light={light}
         location={selectedLocation}
         allLocations={campaign.locations}
         allFactions={campaign.factions}
@@ -629,12 +628,11 @@ export const ViewRouter: React.FC<ViewRouterProps> = ({
 
   if (activeView === 'relationships') {
     return (
-      <Suspense fallback={<VisualizerFallback />}>
-        <RelationshipGraph
-          campaign={campaign}
-          onNodeSelect={handleGraphNodeSelect}
-        />
-      </Suspense>
+      <ContentWrapper title="World Graph" eyebrow="World" icon="WorldGraph" fill>
+        <Suspense fallback={<LoadingState size="panel" label="Drawing the World Graph…" />}>
+          <RelationshipGraph campaign={campaign} onNodeSelect={handleGraphNodeSelect} />
+        </Suspense>
+      </ContentWrapper>
     );
   }
 
@@ -650,7 +648,7 @@ export const ViewRouter: React.FC<ViewRouterProps> = ({
 
   // Default: Campaign Setting Editor
   return (
-    <ContentWrapper title="Campaign Setting" icon="Setting">
+    <ContentWrapper title="Campaign Setting" eyebrow="World" icon="Setting">
       <CampaignSettingEditor
         campaign={campaign}
         onUpdate={campaignService.updateCampaign}

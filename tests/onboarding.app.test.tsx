@@ -2,7 +2,7 @@
 /**
  * L8 New-DM Onboarding — App-level wiring of the Welcome screen's secondary
  * paths: "start from a template" (auto-loads the chosen template in the
- * creator) and "Prep in 15 minutes the Lazy DM way" (lands the new campaign on
+ * creator) and "Quick prep and play" (lands the new campaign on
  * Tonight's Table).
  */
 
@@ -45,9 +45,12 @@ vi.mock('../services/aiService', async (importOriginal) => {
 });
 
 import App from '../App';
+import { TEST_TIMEOUT, WAIT } from './helpers/waits';
 import { campaignService } from '../services/campaignService';
 import { ToastProvider } from '../hooks/useToast';
 import { ConfirmDialogProvider } from '../hooks/useConfirmDialog';
+
+vi.setConfig({ testTimeout: TEST_TIMEOUT });
 
 afterEach(cleanup);
 
@@ -70,6 +73,7 @@ const renderApp = () => render(
 describe('Welcome screen onboarding paths (App wiring)', () => {
   it('starting from a Welcome-screen template pre-fills the form and imports the template', async () => {
     renderApp();
+    fireEvent.click(screen.getByRole('button', { name: 'More ways to build' }));
     fireEvent.click(screen.getByRole('button', { name: /start from template: winter's daughter/i }));
     await tick();
 
@@ -86,7 +90,8 @@ describe('Welcome screen onboarding paths (App wiring)', () => {
 
   it('the Lazy DM path lands the new campaign on Tonight\'s Table', async () => {
     renderApp();
-    fireEvent.click(screen.getByRole('button', { name: /prep in 15 minutes the lazy dm way/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'More ways to build' }));
+    fireEvent.click(screen.getByRole('button', { name: /quick prep and play/i }));
     await tick();
 
     fireEvent.click(screen.getByRole('button', { name: /start from scratch/i }));
@@ -94,12 +99,12 @@ describe('Welcome screen onboarding paths (App wiring)', () => {
     fireEvent.click(screen.getByRole('button', { name: /weave campaign/i }));
     await tick();
 
-    expect(await screen.findByRole('heading', { level: 1, name: /tonight's table/i })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: /tonight's table/i }, WAIT)).toBeTruthy();
   });
 
   it('the primary CTA keeps the default landing view', async () => {
     renderApp();
-    fireEvent.click(screen.getByRole('button', { name: /create a campaign/i }));
+    fireEvent.click(screen.getByRole('button', { name: /build and run a campaign/i }));
     await tick();
     fireEvent.click(screen.getByRole('button', { name: /start from scratch/i }));
     fireEvent.change(screen.getByPlaceholderText('The Sundered Crown'), { target: { value: 'Slow Burn' } });

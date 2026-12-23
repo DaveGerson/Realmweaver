@@ -77,7 +77,7 @@ RealmWeaver is an AI-native campaign management tool for tabletop RPG Game Maste
 
 6. **Entity cross-linking** — `EntityLink` renders clickable references with `EntityQuickCard` hover popovers. `LinkedText` auto-detects entity names in text. `BacklinksPanel` shows inbound references ("Referenced By").
 
-7. **Decomposed App shell** — `App.tsx` delegates view routing to `ViewRouter.tsx`, entity selection state to `useEntitySelection`, and modal lifecycle to `useModalState`. `SessionRunner` and `CampaignSidebar` are each decomposed into focused sub-components under `views/session/` and `layout/sidebar/` respectively.
+7. **Decomposed App shell** — `App.tsx` delegates view routing to `ViewRouter.tsx`, entity selection state to `useEntitySelection`, the address bar to `useUrlNavigation` (over `utils/appRoutes.ts`), and modal lifecycle to `useModalState`. `SessionRunner` and `CampaignSidebar` are each decomposed into focused sub-components under `views/session/` and `layout/sidebar/` respectively.
 
 8. **Accessible dialog system** — All modals compose `DialogShell` for consistent focus trap, Escape-to-close, body scroll lock, and ARIA roles. `DialogShell` portals into `document.body`, and `utils/modalStack.ts` marks everything behind the topmost dialog `inert` + `aria-hidden` (toasts and status banners opt out via `data-modal-inert-exempt`). Confirmations go through `useConfirmDialog` (context-provider); ephemeral feedback through `useToast` (context-provider). Direct use of `window.confirm` / `window.alert` is prohibited. Phase 7 additions: `DmStylePanel` uses `role="radiogroup"` semantics; `BacklinksPanel` exposes collapsed link count to screen readers.
 
@@ -94,6 +94,8 @@ RealmWeaver is an AI-native campaign management tool for tabletop RPG Game Maste
 14. **Debounced per-field store commits** — `hooks/useDebouncedFieldCommit.ts` coalesces the per-keystroke `onUpdate(id, updates)` writes that `MentionInput`-backed editor fields produce. Editors are not remounted when the user switches between entities of the same type, so the hook flushes pending edits against the id they were typed under whenever `entityId` changes, and again on unmount. Used by the NPC, Location, Faction, Article, and Plot editors.
 
 15. **Build-time Tailwind + provider env flow** — Tailwind is compiled by `@tailwindcss/vite` from `index.css` (no CDN script, no runtime JIT); classes composed at runtime from `ENTITY_TYPE_CONFIG` colors are kept alive by `@source inline(...)` safelists in that file. Provider knobs (`REALMWEAVER_AI_PROVIDER`, `_DEFAULT_TIER`, `_MAX_RETRIES`, `_TIMEOUT_MS`, `_API_BASE_URL`) travel from `.env.local` through `vite.config.ts`'s `define` as literal `process.env.<KEY>` tokens, and `services/ai/modelConfig.ts` reads them back through guarded live getters so Node-side callers (tests, middleware) still see runtime mutations.
+
+16. **Two looks, one app** — `utils/uiStyle.ts` picks Classic (desktop) or Illustrated (phone, tablet) from the viewport and pointer. Illustrated recolours the Classic classes in `index.css`; the title, the library, and a person's or place's page have layouts of their own over the same state. `RecordLayout` keeps one draft across both. Rules: `docs/design/look-and-feel.md`.
 
 16. **Localhost-only AI proxy** — `vite-plugin-ai-proxy.ts` registers `/api/ai/generate` and `/api/ai/health` on both the dev server (`configureServer`) and the preview server (`configurePreviewServer`). Requests must arrive from a loopback TCP peer (unforgeable), with `Origin` and `Host` both resolving to localhost; bodies are capped at 4 MB, CLI invocation at 120 s and 1 MB of stdout. A per-session token is injected into the page and validated when present, but is not yet required.
 
@@ -269,7 +271,7 @@ every archived and live fight's links, `Campaign.pinnedEntities`, and
 Realmweaver/
 ├── App.tsx                          # Root: campaign state, isMockMode, top-level layout (~751L)
 ├── index.tsx                        # React entry point (ErrorBoundary > ToastProvider > ConfirmDialogProvider)
-├── index.html                       # CSP meta, system font stacks, local animation/scrollbar CSS
+├── index.html                       # CSP meta, no styles of its own
 ├── index.css                        # Tailwind build-time entry (`@import "tailwindcss"` + @source safelists)
 ├── vite.config.ts                   # Dev server (127.0.0.1:4200, strictPort), Tailwind plugin, AI proxy, path alias, env define, vendor chunking
 ├── vite-plugin-ai-proxy.ts          # Vite dev + preview middleware: POST /api/ai/generate -> claude CLI
@@ -315,7 +317,7 @@ Realmweaver/
 │   │   └── KeyboardShortcutsHelp.tsx # Keyboard shortcut reference overlay
 │   │
 │   ├── layout/                      # App shell
-│   │   ├── Header.tsx               # Top navigation bar
+│   │   ├── Header.tsx, HeaderMenu.tsx # Top navigation bar and its keyboard-driven menus
 │   │   ├── CampaignSidebar.tsx      # Left nav (orchestrates sidebar/ sub-components)
 │   │   ├── ContentWrapper.tsx       # Main content area wrapper
 │   │   ├── StatusBanners.tsx        # ConflictBanner (multi-tab) + BackupRecoveryBanner
@@ -328,10 +330,10 @@ Realmweaver/
 │   │       └── sidebarUtils.ts
 │   │
 │   ├── views/                       # High-level screens
-│   │   ├── WelcomeScreen.tsx
+│   │   ├── WelcomeScreen.tsx, front/  # Title page: build, more ways to build, the way back to the last campaign
 │   │   ├── CampaignCreator.tsx
 │   │   ├── FirstCampaignWizard.tsx  # Guided 5-step world-building onboarding
-│   │   ├── CrossCampaignDashboard.tsx
+│   │   ├── CrossCampaignDashboard.tsx, library/ # All campaigns, in the Classic and Illustrated looks
 │   │   ├── TonightsTable.tsx        # Story-first campaign home (+ Spotlight, plot clocks, "Just start playing")
 │   │   ├── SessionRunner.tsx        # Live session orchestrator — derives everything from the Stage ∪ the active scene
 │   │   └── session/                 # SessionRunner sub-components

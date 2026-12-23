@@ -1,18 +1,19 @@
 
-import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useId } from 'react';
 import type { Campaign, Article } from '../../types/index';
 import { Icons, SceneIcon } from '../common/Icons';
-import type { EditorView, GeneratorType } from '../../App';
+import type { EditorView, GeneratorType } from '../../types/index';
 import type { RecentItem, CommandPaletteEntityType } from '../common/CommandPalette';
 import { twMerge } from 'tailwind-merge';
 import { isFeatureVisible } from '../../utils/dmStyleUtils';
+import { CampaignCrest } from '../common/CampaignCrest';
 import { DmStylePanel } from '../common/DmStylePanel';
 import { ENTITY_TYPE_CONFIG } from '../../utils/entityUtils';
 import { SidebarSearch } from './sidebar/SidebarSearch';
 import { ArticleTreeItem } from './sidebar/ArticleTreeItem';
 import { PinnedEntities } from './sidebar/PinnedEntities';
 import { RecentItems } from './sidebar/RecentItems';
-import { isPlayableSession } from '@/utils/partyKnowledge';
+import { useUiStyle } from '../../utils/uiStyle';
 
 type SelectedIds = {
     adventure: string | null;
@@ -34,7 +35,7 @@ interface CampaignSidebarProps {
     onSelectView: (view: EditorView) => void;
     selectedIds: SelectedIds;
     onSelect: (type: 'adventure' | 'scene' | 'npc' | 'location' | 'faction' | 'item' | 'article' | 'session-log' | 'player-character' | 'plot' | 'note', id: string) => void;
-    onShowGenerator: (type: GeneratorType) => void;
+    onShowGenerator: (type: GeneratorType, adventureId?: string) => void;
     onReorderScene: (adventureId: string, draggedSceneId: string, targetSceneId: string) => void;
     recentItems?: RecentItem[];
     onSelectRecent?: (type: CommandPaletteEntityType, id: string) => void;
@@ -45,6 +46,35 @@ interface CampaignSidebarProps {
     onSetFeatureOverride?: (feature: string, visible: boolean) => void;
     onClearFeatureOverride?: (feature: string) => void;
     expandAllSections?: boolean;
+}
+
+/** A log's date as a time, or 0 for an undated or unreadable one (as the Session Timeline reads it). */
+const sessionTime = (sessionDate: unknown): number => {
+    const t = typeof sessionDate === 'string' ? new Date(sessionDate).getTime() : NaN;
+    return Number.isNaN(t) ? 0 : t;
+};
+
+/**
+ * The sidebar's session list order: an "Outside a session" log first, so
+ * the GM can open it and read its entries while only five logs show, then the rest newest first,
+ * with an undated log last. A stable sort, so logs with the same date keep the campaign's order.
+ */
+export function sidebarSessionOrder<T extends { status?: unknown; sessionDate?: unknown }>(logs: readonly T[]): T[] {
+    const outside = (log: T) => (log?.status === 'outside-session' ? 0 : 1);
+    return [...logs].sort((a, b) => outside(a) - outside(b) || sessionTime(b?.sessionDate) - sessionTime(a?.sessionDate));
+}
+
+const EXPANDED_VIEWS: Partial<Record<EditorView, boolean>> = {
+    plots: true, adventures: true, npcs: true, locations: true, factions: true, items: true,
+    'player-characters': true, 'session-logs': true, lorebook: true, notes: true,
+};
+
+/** Forgets an explicit "closed" for these keys and keeps an explicit "open"; the same map when nothing changes. */
+function reopen<K extends string>(choices: Partial<Record<K, boolean>>, keys: readonly K[]): Partial<Record<K, boolean>> {
+    if (!keys.some(key => choices[key] === false)) return choices;
+    const next = { ...choices };
+    for (const key of keys) if (next[key] === false) delete next[key];
+    return next;
 }
 
 const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
@@ -65,17 +95,23 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
     onClearFeatureOverride,
     expandAllSections,
 }) => {
+    const navId = useId();
+    const uiStyle = useUiStyle();
+    const isIllustrated = uiStyle === 'illustrated';
+    const itemIdle = isIllustrated ? ILLUSTRATED_ITEM_IDLE : ITEM_IDLE;
+    const itemActive = isIllustrated ? ILLUSTRATED_ITEM_ACTIVE : ITEM_ACTIVE;
+    const childIdle = isIllustrated ? ILLUSTRATED_CHILD_IDLE : CHILD_IDLE;
+    const childActive = isIllustrated ? ILLUSTRATED_CHILD_ACTIVE : CHILD_ACTIVE;
+    const addButton = isIllustrated ? ILLUSTRATED_ADD_BUTTON : ADD_BUTTON;
+    const childrenId = (view: EditorView) => `${navId}-${view}`;
     const [expandedAdventures, setExpandedAdventures] = useState<Record<string, boolean>>({});
     const [expandedArticles, setExpandedArticles] = useState<Record<string, boolean>>({});
-    const [expandedViews, setExpandedViews] = useState<Partial<Record<EditorView, boolean>>>({
-        npcs: true,
-        locations: true,
-        factions: true,
-        items: true,
-    });
+    const [expandedViews, setExpandedViews] = useState<Partial<Record<EditorView, boolean>>>(() =>
+        expandAllSections ? EXPANDED_VIEWS : {},
+    );
     const [filterText, setFilterText] = useState('');
     const [debouncedFilter, setDebouncedFilter] = useState('');
-    const [showDmStylePanel, setShowDmStylePanel] = useState(false);
+    const [showPrepTools, setShowPrepTools] = useState(false);
     const filterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // Compute feature visibility from campaign's dmStyle + overrides
@@ -106,7 +142,7 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
 
     useEffect(() => {
         if (expandAllSections) {
-            setExpandedViews({ npcs: true, locations: true, factions: true, items: true });
+            setExpandedViews(EXPANDED_VIEWS);
         }
     }, [expandAllSections]);
 
@@ -115,24 +151,32 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
         return name.toLowerCase().includes(debouncedFilter);
     }, [debouncedFilter]);
 
-    const toggleAdventure = (adventureId: string) => {
-        setExpandedAdventures(prev => ({ ...prev, [adventureId]: !prev[adventureId] }));
+    /** What is selected in a view's list, which opens that list while the view is active. */
+    const selectedIn = (view: EditorView): string | null => {
+        switch (view) {
+            case 'plots': return selectedIds.plot;
+            case 'adventures': return selectedIds.adventure || selectedIds.scene;
+            case 'npcs': return selectedIds.npc;
+            case 'locations': return selectedIds.location;
+            case 'factions': return selectedIds.faction;
+            case 'items': return selectedIds.item;
+            case 'player-characters': return selectedIds.playerCharacter;
+            case 'session-logs': return selectedIds.sessionLog;
+            case 'lorebook': return selectedIds.article;
+            case 'notes': return selectedIds.note;
+            default: return null;
+        }
     };
 
-    const toggleArticle = (articleId: string) => {
-        setExpandedArticles(prev => ({ ...prev, [articleId]: !prev[articleId] }));
-    };
+    // Each disclosure map holds the user's own open/closed choices; with none, the selected path opens.
+    const viewOpen = (view: EditorView) => expandedViews[view] ?? (activeView === view && !!selectedIn(view));
 
+    // Searching reveals matches without changing the user's chosen expansion.
+    const isViewExpanded = (view: EditorView) => !!debouncedFilter || viewOpen(view);
+
+    // A toggle flips what the user sees, so Collapse closes a list even on the selected path.
     const toggleView = (view: EditorView) => {
-        setExpandedViews(prev => ({ ...prev, [view]: !prev[view] }));
-    };
-
-    const isViewExpanded = (view: EditorView) => {
-        if (view === 'npcs' && selectedIds.npc) return true;
-        if (view === 'locations' && selectedIds.location) return true;
-        if (view === 'factions' && selectedIds.faction) return true;
-        if (view === 'items' && selectedIds.item) return true;
-        return !!expandedViews[view];
+        setExpandedViews(prev => ({ ...prev, [view]: !viewOpen(view) }));
     };
 
     const [draggingSceneId, setDraggingSceneId] = useState<string | null>(null);
@@ -160,12 +204,9 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
         setDragOverSceneId(null);
         const data = e.dataTransfer.getData('application/json');
         if (!data) return;
-        // Finding #19: a drop from outside the app (or any payload that isn't
+        // A drop from outside the app (or any payload that isn't
         // our own drag data) can advertise an application/json type without
-        // actually being JSON. JSON.parse throwing here used to escape the
-        // event handler, unmount the whole React tree (no ErrorBoundary wraps
-        // the sidebar) and leave a white page. Guard the parse and validate
-        // the shape before acting on it.
+        // actually being JSON, and no ErrorBoundary wraps the sidebar.
         let parsed: unknown;
         try {
             parsed = JSON.parse(data);
@@ -212,13 +253,59 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
         [campaign.articles]
     );
 
+    /** The selected article's ancestors in the lorebook, nearest first. */
+    const articlePath = useMemo(() => {
+        if (activeView !== 'lorebook' || !selectedIds.article) return [];
+        const byId = new Map(campaign.articles.map(article => [article.id, article]));
+        const path: string[] = [];
+        let parentId = byId.get(selectedIds.article)?.parentArticleId;
+        while (parentId && !path.includes(parentId)) {
+            path.push(parentId);
+            parentId = byId.get(parentId)?.parentArticleId;
+        }
+        return path;
+    }, [activeView, selectedIds.article, campaign.articles]);
+
+    const visibleArticleBranches = useMemo(() => {
+        if (articlePath.length === 0) return expandedArticles;
+        const branches = { ...expandedArticles };
+        for (const id of articlePath) branches[id] ??= true;
+        return branches;
+    }, [articlePath, expandedArticles]);
+
+    const toggleArticle = (articleId: string) => {
+        setExpandedArticles(prev => ({ ...prev, [articleId]: !visibleArticleBranches[articleId] }));
+    };
+
+    /** The adventure holding the selected scene, while Adventures is active. */
+    const sceneAdventureId = activeView === 'adventures' && selectedIds.scene
+        ? campaign.adventures.find(adventure => adventure.scenes.some(scene => scene.id === selectedIds.scene))?.id ?? null
+        : null;
+
+    const adventureExpanded = (id: string) => expandedAdventures[id] ?? sceneAdventureId === id;
+
+    const toggleAdventure = (adventureId: string) => {
+        setExpandedAdventures(prev => ({ ...prev, [adventureId]: !adventureExpanded(adventureId) }));
+    };
+
+    // A new selection opens its path again: drop a "closed" the user chose along it, never an "open".
+    // Keyed on ids only, so editing the selected scene or article keeps a collapse the user made.
+    const revealViewId = selectedIn(activeView);
+    const revealView = revealViewId ? activeView : null;
+    const articleKey = articlePath.join('\n');
+    useLayoutEffect(() => {
+        if (revealView) setExpandedViews(prev => reopen(prev, [revealView]));
+    }, [revealView, revealViewId]);
+    useLayoutEffect(() => {
+        if (sceneAdventureId) setExpandedAdventures(prev => reopen(prev, [sceneAdventureId]));
+    }, [sceneAdventureId, selectedIds.scene]);
+    useLayoutEffect(() => {
+        if (articleKey) setExpandedArticles(prev => reopen(prev, articleKey.split('\n')));
+    }, [articleKey, selectedIds.article]);
+
     // --- Filtered lists for search ---
     const filteredSessionLogs = useMemo(
-        () => (campaign.sessionLogs || [])
-            .filter(s => matchesFilter(s.title))
-            // The "Outside a session" log first, since only five show; then newest first.
-            .sort((a, b) => Number(isPlayableSession(a)) - Number(isPlayableSession(b))
-                || new Date(b.sessionDate).getTime() - new Date(a.sessionDate).getTime()),
+        () => sidebarSessionOrder((campaign.sessionLogs || []).filter(s => matchesFilter(s.title))),
         [campaign.sessionLogs, matchesFilter]
     );
     const filteredPlayerCharacters = useMemo(
@@ -254,80 +341,125 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
         [entityGroups, matchesFilter]
     );
 
-    // Determine if entire buckets should be hidden
-    const hasCampaignStateItems = !debouncedFilter || filteredSessionLogs.length > 0 || filteredPlayerCharacters.length > 0 || filteredPlots.length > 0;
-    const hasStorylineItems = !debouncedFilter || filteredAdventures.length > 0;
+    // A section with nothing that matches the filter is left out.
+    const hasTableItems = !debouncedFilter || filteredSessionLogs.length > 0 || filteredPlayerCharacters.length > 0;
+    const hasStoryItems = !debouncedFilter || filteredPlots.length > 0 || filteredAdventures.length > 0;
     const hasWorldPlanningItems = !debouncedFilter || filteredTopLevelArticles.length > 0 || filteredEntityGroups.some(g => g.items.length > 0) || filteredNotes.length > 0;
 
+    const activeSession = campaign.activeSessionId
+        ? campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId)
+        : campaign.sessionLogs?.find(s => s.status === 'active');
+
     return (
-        <aside className="w-full h-full bg-slate-900 flex-shrink-0 flex flex-col border-r border-slate-800">
-            <div className="p-4 border-b border-slate-800 flex items-center justify-between gap-2">
-                <h2 className="text-lg font-semibold font-serif truncate flex-1 min-w-0" title={campaign.title}>{campaign.title}</h2>
-                {(onSetDmStyle || onSetFeatureOverride) && (
-                    <button
-                        onClick={() => setShowDmStylePanel(true)}
-                        className="flex-shrink-0 p-1.5 text-slate-500 hover:text-slate-200 hover:bg-slate-800 rounded-md transition-colors"
-                        title={`DM Style: ${dmStyle}`}
-                        aria-label="DM Style settings"
+        <aside
+            data-workspace-sidebar=""
+            className={
+                isIllustrated
+          ? 'w-full h-full flex-shrink-0 flex flex-col bg-[color:var(--folio-spine)] text-[color:var(--folio-ink)]'
+                    : 'w-full h-full flex-shrink-0 flex flex-col'
+            }
+        >
+            {/* --- Campaign identity --- */}
+            <div
+                className={
+                    isIllustrated
+            ? 'flex items-center gap-3 border-b border-[color:var(--folio-rule)] px-4 pt-4 pb-3.5'
+                        : 'flex items-center gap-3 px-4 pt-4 pb-3'
+                }
+            >
+                <CampaignCrest title={campaign.title} size={36} />
+                <div className="min-w-0 flex-1">
+                    <p
+                        className={
+                            isIllustrated
+                ? 'text-[10px] font-semibold uppercase tracking-[0.2em] text-[color:var(--folio-rubric)]'
+                : 'text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400'
+                        }
                     >
-                        <Icons.Sliders className="w-4 h-4" />
+                        Campaign
+                    </p>
+                    <h2
+                        className={
+                            isIllustrated
+                ? 'line-clamp-2 font-display text-[20px] font-semibold leading-tight text-[color:var(--folio-ink)]'
+                                : 'line-clamp-2 font-serif text-[15px] font-semibold leading-snug text-slate-50'
+                        }
+                        title={campaign.title}
+                    >
+                        {campaign.title}
+                    </h2>
+                </div>
+                <div className="flex flex-shrink-0 items-center">
+                    <button
+                        onClick={() => setShowPrepTools(true)}
+                        className={
+                            isIllustrated
+                ? 'flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg text-[color:var(--folio-soft)] transition-colors hover:bg-[color:var(--folio-card)] hover:text-[color:var(--folio-ink)] md:h-8 md:w-8'
+                                : 'flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-white/[0.07] hover:text-slate-200 md:h-8 md:w-8'
+                        }
+                        title={`Prep tools (DM Style: ${dmStyle})`}
+                        aria-label="DM Style settings"
+                        aria-haspopup="dialog"
+                    >
+                        <Icons.Setting className="w-4 h-4" />
                     </button>
-                )}
+                </div>
             </div>
-            {showDmStylePanel && onSetDmStyle && onSetFeatureOverride && onClearFeatureOverride && (
+            {showPrepTools && onSetDmStyle && onSetFeatureOverride && onClearFeatureOverride && (
                 <DmStylePanel
                     dmStyle={dmStyle}
                     featureOverrides={featureOverrides}
                     onSetDmStyle={onSetDmStyle}
                     onSetFeatureOverride={onSetFeatureOverride}
                     onClearFeatureOverride={onClearFeatureOverride}
-                    onClose={() => setShowDmStylePanel(false)}
+                    onClose={() => setShowPrepTools(false)}
                 />
             )}
-            <nav className="flex-1 p-2 space-y-1 overflow-y-auto custom-scrollbar">
+            <nav className="flex-1 overflow-y-auto custom-scrollbar px-3 pb-8">
 
-                {/* --- Tonight's Table: the front door, always visible --- */}
-                <NavItem
-                    label="Tonight's Table"
-                    icon="Sparkles"
-                    active={activeView === 'tonight'}
-                    onClick={() => onSelectView('tonight')}
-                />
+                {/* --- The front door: prep for tonight --- */}
+                <div className="pt-1">
+                    <PrimaryNavItem
+                        label="Tonight's Table"
+                        hint="Prep, recap and loose ends"
+                        icon="Tonight"
+                        active={activeView === 'tonight'}
+                        onClick={() => onSelectView('tonight')}
+                    />
+                </div>
 
                 {/* --- Active Session Runner Banner --- */}
-                {(() => {
-                    // Check activeSessionId first, fall back to status === 'active'
-                    const activeSession = campaign.activeSessionId
-                        ? campaign.sessionLogs?.find(s => s.id === campaign.activeSessionId)
-                        : campaign.sessionLogs?.find(s => s.status === 'active');
-                    if (!activeSession) return null;
-                    return (
-                        <div className="mb-4">
-                            <button
-                                onClick={() => onSelectView('session-runner' as EditorView)}
-                                className={twMerge(
-                                    'w-full flex items-center gap-3 px-3 py-3 text-sm rounded-lg transition-colors border',
-                                    activeView === 'session-runner'
-                                        ? 'bg-amber-900/30 text-amber-200 border-amber-700/50'
-                                        : 'bg-amber-900/20 text-amber-300 border-amber-800/40 hover:bg-amber-900/30'
-                                )}
-                            >
-                                <Icons.Play className="w-4 h-4 text-red-400 animate-pulse" />
-                                <div className="text-left min-w-0">
-                                    <div className="font-semibold truncate">{activeSession.title}</div>
-                                    <div className="text-xs text-amber-400/70">Session Live — Return to Runner</div>
-                                </div>
-                            </button>
-                        </div>
-                    );
-                })()}
+                {activeSession && (
+                    <button
+                        onClick={() => onSelectView('session-runner' as EditorView)}
+                        aria-current={activeView === 'session-runner' ? 'page' : undefined}
+                        className={twMerge(
+                            'mt-3 w-full flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors',
+                            activeView === 'session-runner'
+                                ? 'border-rose-300/35 bg-rose-500/[0.14]'
+                                : 'border-rose-300/20 bg-rose-500/[0.07] hover:bg-rose-500/[0.12]'
+                        )}
+                    >
+                        <span className="relative flex h-2.5 w-2.5 flex-shrink-0" aria-hidden="true">
+                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-60"></span>
+                            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-400"></span>
+                        </span>
+                        <span className="min-w-0 flex-1">
+                            <span className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-rose-300">Session live</span>
+                            <span className="block truncate text-sm font-semibold text-slate-100">{activeSession.title}</span>
+                        </span>
+                        <Icons.ChevronRight className="h-4 w-4 flex-shrink-0 text-rose-300/70" aria-hidden="true" />
+                    </button>
+                )}
 
                 {/* --- Search/Filter --- */}
-                <SidebarSearch
-                    filterText={filterText}
-                    onFilterChange={handleFilterChange}
-                    onClear={handleFilterClear}
-                />
+                <div className="mt-4">
+                    <SidebarSearch
+                        filterText={filterText}
+                        onFilterChange={handleFilterChange}
+                        onClear={handleFilterClear}
+                    />
+                </div>
 
                 {/* --- Pinned Entities --- */}
                 {pinnedEntities && !debouncedFilter && onSelectPinned && onUnpin && (
@@ -347,85 +479,67 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
                     />
                 )}
 
-                {/* --- Bucket 1: Campaign State (Maintenance & History) --- */}
-                {hasCampaignStateItems && (
-                <div className="mb-6">
-                    <NavHeader label="Campaign State" />
-
-                    <div className="space-y-1">
-                        <NavItem
-                            label="Session Timeline"
-                            icon="SessionLog"
-                            active={activeView === 'session-logs'}
-                            onClick={() => onSelectView('session-logs')}
-                        />
-                        <div className="pl-4 border-l border-slate-700 ml-5 space-y-1">
-                            {debouncedFilter && filteredSessionLogs.length === 0 ? (
-                                <p className="px-2 py-1 text-xs text-slate-600 italic">No results</p>
-                            ) : (
-                                <>
-                                    {filteredSessionLogs.slice(0, debouncedFilter ? undefined : 5).map(log => (
-                                        <button
-                                            key={log.id}
-                                            onClick={() => onSelect('session-log', log.id)}
-                                            className={twMerge(
-                                                'w-full text-left text-sm truncate px-2 py-1.5 rounded-md flex items-center transition-all duration-100',
-                                                selectedIds.sessionLog === log.id ? 'bg-slate-700 text-white' : 'hover:bg-slate-800 text-slate-400'
-                                            )}
-                                            title={log.title}
-                                        >
-                                            {log.title}
-                                        </button>
-                                    ))}
-                                    {!debouncedFilter && (campaign.sessionLogs || []).length > 5 && (
-                                        <button onClick={() => onSelectView('session-logs')} className="text-xs text-slate-500 hover:text-slate-300 pl-2">View all logs...</button>
-                                    )}
-                                </>
-                            )}
-                        </div>
-                    </div>
-
-                    <div className="space-y-1 mt-1">
-                        <div className="flex items-center justify-between px-3 py-2 group">
-                            <button
-                            onClick={() => onSelectView('player-characters')}
-                            className={twMerge(
-                                'flex items-center gap-3 text-sm transition-colors w-full min-h-[44px] md:min-h-0',
-                                activeView === 'player-characters' ? 'text-amber-300 font-semibold' : 'text-slate-400 hover:text-slate-200'
-                            )}
-                            >
-                            <Icons.PlayerCharacters className="w-4 h-4" />
-                            <span>Party & Characters</span>
-                            </button>
-                            <button
-                                onClick={() => { onSelectView('player-characters'); }}
-                                title="Import a character sheet"
-                                aria-label="Import a character sheet"
-                                className="text-slate-400 hover:text-amber-400 transition-colors p-1 -m-1 rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100"
-                            >
-                                <Icons.Plus className="w-4 h-4" />
-                            </button>
-                        </div>
-                        <div className="pl-4 border-l border-slate-700 ml-5 space-y-1">
-                            {debouncedFilter && filteredPlayerCharacters.length === 0 ? (
-                                <p className="px-2 py-1 text-xs text-slate-600 italic">No results</p>
-                            ) : (
-                                filteredPlayerCharacters.map(pc => (
+                {/* --- At the table: sessions, the party, and the live tools --- */}
+                {hasTableItems && (
+                <NavSection label="At the table">
+                    <NavRow
+                        label="Session Timeline"
+                        icon="SessionLog"
+                        active={activeView === 'session-logs'}
+                        onClick={() => { onSelectView('session-logs'); toggleView('session-logs'); }}
+                        count={filteredSessionLogs.length}
+                        isExpanded={isViewExpanded('session-logs')}
+                        childrenId={childrenId('session-logs')}
+                    />
+                    {isViewExpanded('session-logs') && <NavChildren id={childrenId('session-logs')}>
+                        {debouncedFilter && filteredSessionLogs.length === 0 ? (
+                            <NoResults />
+                        ) : (
+                            <>
+                                {filteredSessionLogs.slice(0, debouncedFilter ? undefined : 5).map(log => (
                                     <button
-                                        key={pc.id}
-                                        onClick={() => onSelect('player-character', pc.id)}
-                                        className={twMerge(
-                                            'w-full text-left text-sm truncate px-2 py-1.5 rounded-md flex items-center transition-all duration-100',
-                                            selectedIds.playerCharacter === pc.id ? 'bg-slate-700 text-white' : 'hover:bg-slate-800 text-slate-400'
-                                        )}
-                                        title={pc.characterSocial.characterName}
+                                        key={log.id}
+                                        onClick={() => onSelect('session-log', log.id)}
+                                        className={twMerge(CHILD_ITEM, selectedIds.sessionLog === log.id ? childActive : childIdle)}
+                                        title={log.title}
                                     >
-                                        {pc.characterSocial.characterName}
+                                        <span className="truncate">{log.title}</span>
                                     </button>
-                                ))
-                            )}
-                        </div>
-                    </div>
+                                ))}
+                                {!debouncedFilter && (campaign.sessionLogs || []).length > 5 && (
+                        <button onClick={() => onSelectView('session-logs')} className="px-2 py-1 text-xs text-slate-400 hover:text-amber-200 transition-colors">View all logs...</button>
+                                )}
+                            </>
+                        )}
+                    </NavChildren>}
+
+                    <NavRow
+                        label="Party & Characters"
+                        icon="PlayerCharacters"
+                        active={activeView === 'player-characters'}
+                        onClick={() => { onSelectView('player-characters'); toggleView('player-characters'); }}
+                        count={filteredPlayerCharacters.length}
+                        isExpanded={isViewExpanded('player-characters')}
+                        childrenId={childrenId('player-characters')}
+                        addLabel="Import a character sheet"
+                        onAdd={() => { onSelectView('player-characters'); }}
+                    />
+                    {isViewExpanded('player-characters') && <NavChildren id={childrenId('player-characters')}>
+                        {debouncedFilter && filteredPlayerCharacters.length === 0 ? (
+                            <NoResults />
+                        ) : (
+                            filteredPlayerCharacters.map(pc => (
+                                <button
+                                    key={pc.id}
+                                    onClick={() => onSelect('player-character', pc.id)}
+                                    className={twMerge(CHILD_ITEM, selectedIds.playerCharacter === pc.id ? childActive : childIdle)}
+                                    title={pc.characterSocial.characterName}
+                                >
+                                    <span className="truncate">{pc.characterSocial.characterName}</span>
+                                </button>
+                            ))
+                        )}
+                    </NavChildren>}
 
                     {!debouncedFilter && showCombatTracker && (
                     <NavItem
@@ -433,58 +547,6 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
                         icon="Combat"
                         active={activeView === 'combat'}
                         onClick={() => onSelectView('combat')}
-                    />
-                    )}
-
-                    <div className="space-y-1 mt-1">
-                        <div className="flex items-center justify-between px-3 py-2 group">
-                            <button
-                            onClick={() => onSelectView('plots')}
-                            className={twMerge(
-                                'flex items-center gap-3 text-sm transition-colors w-full min-h-[44px] md:min-h-0',
-                                activeView === 'plots' ? 'text-amber-300 font-semibold' : 'text-slate-400 hover:text-slate-200'
-                            )}
-                            >
-                            <Icons.Plot className="w-4 h-4" />
-                            <span>Plots & Arcs</span>
-                            </button>
-                            <button
-                                onClick={() => { onSelectView('plots'); }}
-                                title="Create a new plot arc"
-                                aria-label="Create a new plot arc"
-                                className="text-slate-400 hover:text-amber-400 transition-colors p-1 -m-1 rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100"
-                            >
-                                <Icons.Plus className="w-4 h-4" />
-                            </button>
-                        </div>
-                        <div className="pl-4 border-l border-slate-700 ml-5 space-y-0.5">
-                            {debouncedFilter && filteredPlots.length === 0 ? (
-                                <p className="px-2 py-1 text-xs text-slate-600 italic">No results</p>
-                            ) : (
-                                filteredPlots.map(plot => (
-                                    <button
-                                        key={plot.id}
-                                        onClick={() => onSelect('plot', plot.id)}
-                                        className={twMerge(
-                                            'w-full text-left text-sm truncate px-2 py-1.5 rounded-md flex items-center transition-all duration-100',
-                                            selectedIds.plot === plot.id ? 'bg-slate-700 text-white' : 'hover:bg-slate-800 text-slate-400'
-                                        )}
-                                        title={plot.title}
-                                    >
-                                        <Icons.Plot className="w-3 h-3 mr-2 flex-shrink-0"/>
-                                        <span className="truncate">{plot.title}</span>
-                                    </button>
-                                ))
-                            )}
-                        </div>
-                    </div>
-
-                    {!debouncedFilter && showRelationshipGraph && (
-                    <NavItem
-                        label="World Graph"
-                        icon="WorldGraph"
-                        active={activeView === 'relationships'}
-                        onClick={() => onSelectView('relationships')}
                     />
                     )}
 
@@ -496,105 +558,145 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
                         onClick={() => onSelectView('secrets')}
                     />
                     )}
-                </div>
+                </NavSection>
                 )}
 
-                {/* --- Bucket 2: Storylines --- */}
-                {hasStorylineItems && (
-                <div className="mb-6">
-                    <NavHeader label="Storylines" />
+                {/* --- Story: arcs, adventures, and how it all connects --- */}
+                {hasStoryItems && (
+                <NavSection label="Adventure prep">
+                    {(!debouncedFilter || filteredPlots.length > 0) && (() => {
+                        const plotsExpanded = debouncedFilter ? true : isViewExpanded('plots');
+                        return (
+                        <div>
+                            <NavRow
+                                label="Plots & Arcs"
+                                icon="Plot"
+                                active={activeView === 'plots'}
+                                onClick={() => { onSelectView('plots'); toggleView('plots'); }}
+                                addLabel="Create a new plot arc"
+                                onAdd={() => { onSelectView('plots'); }}
+                                count={filteredPlots.length}
+                                isExpanded={plotsExpanded}
+                                childrenId={childrenId('plots')}
+                            />
+                            {plotsExpanded && (
+                                <NavChildren id={childrenId('plots')}>
+                                    {filteredPlots.map(plot => (
+                                        <button
+                                            key={plot.id}
+                                            onClick={() => onSelect('plot', plot.id)}
+                                            className={twMerge(CHILD_ITEM, selectedIds.plot === plot.id ? childActive : childIdle)}
+                                            title={plot.title}
+                                        >
+                                            <Icons.Plot className="w-3 h-3 mr-2 flex-shrink-0 opacity-70"/>
+                                            <span className="truncate">{plot.title}</span>
+                                        </button>
+                                    ))}
+                                </NavChildren>
+                            )}
+                        </div>
+                        );
+                    })()}
 
                     {/* Adventures */}
-                    <div className="space-y-1">
-                        <div className="flex items-center justify-between px-3 py-1.5 group">
-                            <button
-                            onClick={() => onSelectView('adventures')}
-                            className={twMerge(
-                                'flex items-center gap-3 text-sm transition-colors w-full min-h-[44px] md:min-h-0',
-                                activeView === 'adventures' ? 'text-amber-300 font-semibold' : 'text-slate-400 hover:text-slate-200'
-                            )}
-                            >
-                            <Icons.Adventures className="w-4 h-4" />
-                            <span>Adventures</span>
-                            </button>
-                            <button
-                                onClick={() => onSelectView('adventures')}
-                                title="New adventure"
-                                aria-label="New adventure"
-                                className="text-slate-400 hover:text-white transition-colors p-1 -m-1 rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100"
-                            >
-                                <Icons.Plus className="w-4 h-4" />
-                            </button>
-                        </div>
-                        <div className="pl-4 border-l border-slate-700 ml-5 space-y-1">
-                            {filteredAdventures.map(adventure => (
-                                <div key={adventure.id}>
-                                    <div className="flex items-center justify-between group">
-                                        <button
-                                            onClick={() => toggleAdventure(adventure.id)}
-                                            aria-expanded={!!expandedAdventures[adventure.id]}
-                                            aria-label={`${expandedAdventures[adventure.id] ? 'Collapse' : 'Expand'} scenes of ${adventure.title}`}
-                                            className="p-1 -ml-3 mr-1 text-slate-500 hover:text-slate-300"
-                                        >
-                                            <Icons.ChevronDown className={`w-3.5 h-3.5 transition-transform ${expandedAdventures[adventure.id] ? 'rotate-0' : '-rotate-90'}`} />
-                                        </button>
-                                        <button
-                                            onClick={() => onSelect('adventure', adventure.id)}
-                                            className={twMerge(
-                                                'w-full text-left text-sm truncate pr-2 py-1 rounded-md',
-                                                selectedIds.adventure === adventure.id && !selectedIds.scene ? 'bg-slate-700 text-white' : 'hover:bg-slate-800 text-slate-400'
-                                            )}
-                                            title={adventure.title}
-                                        >
-                                            {adventure.title}
-                                        </button>
-                                        <button
-                                            onClick={() => { onSelect('adventure', adventure.id); onShowGenerator('scene');}}
-                                            title={`Add a scene to ${adventure.title}`}
-                                            aria-label={`Add a scene to ${adventure.title}`}
-                                            className="text-slate-400 hover:text-white transition-colors p-1 -m-1 rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100"
-                                        >
-                                            <Icons.Plus className="w-4 h-4" />
-                                        </button>
-                                    </div>
-                                    {(expandedAdventures[adventure.id] || !!debouncedFilter) && (
-                                        <div className="pl-5 mt-1 pt-1 border-l border-slate-700 ml-2 space-y-0.5">
-                                            {adventure.scenes.filter(s => matchesFilter(s.title) || matchesFilter(adventure.title)).map(scene => (
+                    {(!debouncedFilter || filteredAdventures.length > 0) && (() => {
+                        const adventuresExpanded = debouncedFilter ? true : isViewExpanded('adventures');
+                        return (
+                        <div>
+                            <NavRow
+                                label="Adventures"
+                                icon="Adventures"
+                                active={activeView === 'adventures'}
+                                onClick={() => { onSelectView('adventures'); toggleView('adventures'); }}
+                                addLabel="New adventure"
+                                onAdd={() => onSelectView('adventures')}
+                                count={filteredAdventures.length}
+                                isExpanded={adventuresExpanded}
+                                childrenId={childrenId('adventures')}
+                            />
+                            {adventuresExpanded && (
+                                <NavChildren id={childrenId('adventures')}>
+                                    {filteredAdventures.map(adventure => (
+                                        <div key={adventure.id}>
+                                            <div className="flex items-center group">
                                                 <button
-                                                    key={scene.id}
-                                                    draggable="true"
-                                                    onDragStart={(e) => handleDragStart(e, adventure.id, scene.id)}
-                                                    onDragOver={(e) => handleDragOver(e, scene.id)}
-                                                    onDragLeave={handleDragLeave}
-                                                    onDrop={(e) => handleDrop(e, adventure.id, scene.id)}
-                                                    onDragEnd={handleDragEnd}
-                                                    onClick={() => { onSelect('scene', scene.id); }}
-                                                    className={twMerge(
-                                                        'w-full text-left text-sm truncate px-2 py-1.5 rounded-md flex items-center transition-all duration-100',
-                                                        selectedIds.scene === scene.id ? 'bg-slate-700 text-white' : 'hover:bg-slate-800 text-slate-400',
-                                                        draggingSceneId === scene.id ? 'opacity-50' : '',
-                                                        dragOverSceneId === scene.id ? 'border-t-2 border-amber-500 -mt-0.5' : ''
-                                                    )}
-                                                    title={scene.title}
+                                                    onClick={() => toggleAdventure(adventure.id)}
+                                                    aria-expanded={adventureExpanded(adventure.id)}
+                                                    aria-label={`${adventureExpanded(adventure.id) ? 'Collapse' : 'Expand'} scenes of ${adventure.title}`}
+                                                    className="-ml-2 flex h-10 w-9 flex-shrink-0 items-center justify-center rounded-md text-slate-500 hover:text-slate-200 md:-ml-1.5 md:h-7 md:w-6"
                                                 >
-                                                <SceneIcon type={scene.type} className="flex-shrink-0"/>
-                                                <span>{scene.title}</span>
+                                                    <Icons.ChevronDown className={`w-3.5 h-3.5 transition-transform ${adventureExpanded(adventure.id) ? 'rotate-0' : '-rotate-90'}`} />
                                                 </button>
-                                            ))}
+                                                <button
+                                                    onClick={() => onSelect('adventure', adventure.id)}
+                                                    className={twMerge(CHILD_ITEM, 'flex-1 min-w-0', selectedIds.adventure === adventure.id && !selectedIds.scene ? childActive : childIdle)}
+                                                    title={adventure.title}
+                                                >
+                                                    <span className="truncate">{adventure.title}</span>
+                                                </button>
+                                                <button
+                                                    onClick={() => { onSelect('adventure', adventure.id); onShowGenerator('scene', adventure.id); }}
+                                                    title={`Add a scene to ${adventure.title}`}
+                                                    aria-label={`Add a scene to ${adventure.title}`}
+                                                    className={addButton}
+                                                >
+                                                    <Icons.Plus className="w-3.5 h-3.5" />
+                                                </button>
+                                            </div>
+                                            {(adventureExpanded(adventure.id) || !!debouncedFilter) && (
+                                                <div
+                                                    className={
+                                                        isIllustrated
+                                  ? 'ml-2 mt-0.5 space-y-0.5 border-l border-[color:var(--folio-rule)] pl-2.5'
+                                                            : 'ml-2 mt-0.5 space-y-0.5 border-l border-white/[0.06] pl-2.5'
+                                                    }
+                                                >
+                                                    {adventure.scenes.filter(s => matchesFilter(s.title) || matchesFilter(adventure.title)).map(scene => (
+                                                        <button
+                                                            key={scene.id}
+                                                            draggable="true"
+                                                            onDragStart={(e) => handleDragStart(e, adventure.id, scene.id)}
+                                                            onDragOver={(e) => handleDragOver(e, scene.id)}
+                                                            onDragLeave={handleDragLeave}
+                                                            onDrop={(e) => handleDrop(e, adventure.id, scene.id)}
+                                                            onDragEnd={handleDragEnd}
+                                                            onClick={() => { onSelect('scene', scene.id); }}
+                                                            className={twMerge(
+                                                                CHILD_ITEM,
+                                                                selectedIds.scene === scene.id ? childActive : childIdle,
+                                                                draggingSceneId === scene.id ? 'opacity-50' : '',
+                                                                dragOverSceneId === scene.id ? 'border-t-2 border-amber-400 -mt-0.5' : ''
+                                                            )}
+                                                            title={scene.title}
+                                                        >
+                                                        <SceneIcon type={scene.type} className="flex-shrink-0 opacity-70"/>
+                                                        <span className="truncate">{scene.title}</span>
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
                                         </div>
-                                    )}
-                                </div>
-                            ))}
+                                    ))}
+                                </NavChildren>
+                            )}
                         </div>
-                    </div>
-                </div>
+                        );
+                    })()}
+
+                    {!debouncedFilter && showRelationshipGraph && (
+                    <NavItem
+                        label="World Graph"
+                        icon="WorldGraph"
+                        active={activeView === 'relationships'}
+                        onClick={() => onSelectView('relationships')}
+                    />
+                    )}
+                </NavSection>
                 )}
 
-                {/* --- Bucket 3: World Planning (Future & Static) --- */}
+                {/* --- World: the setting, its lore, and everyone in it --- */}
                 {hasWorldPlanningItems && (
-                <div className="mb-6">
-                    <NavHeader label="World Planning" />
-
+                <NavSection label="World & lore">
                     {/* Setting & Lore */}
                     {!debouncedFilter && (
                     <NavItem
@@ -606,40 +708,28 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
                     )}
 
                     {(!debouncedFilter || filteredTopLevelArticles.length > 0) && (
-                    <div className="space-y-1">
-                        <div className="flex items-center justify-between px-3 py-2 group">
-                            <button
-                                onClick={() => onSelectView('lorebook')}
-                                className={twMerge(
-                                    'flex items-center gap-3 text-sm transition-colors w-full min-h-[44px] md:min-h-0',
-                                    activeView === 'lorebook' ? 'text-amber-300 font-semibold' : 'text-slate-400 hover:text-slate-200'
-                                )}
-                            >
-                                <Icons.FileCode className="w-4 h-4" />
-                                <span>Lorebook</span>
-                            </button>
-                            <button
-                                onClick={() => onSelectView('lorebook')}
-                                title="New article"
-                                aria-label="New article"
-                                className="text-slate-400 hover:text-white transition-colors p-1 -m-1 rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100"
-                            >
-                                <Icons.Plus className="w-4 h-4" />
-                            </button>
-                        </div>
-                        <div className="pl-4 border-l border-slate-700 ml-5 space-y-0.5">
+                    <>
+                        <NavRow
+                            label="Lorebook"
+                            icon="FileCode"
+                            active={activeView === 'lorebook'}
+                            onClick={() => { onSelectView('lorebook'); toggleView('lorebook'); }}
+                            count={filteredTopLevelArticles.length}
+                            isExpanded={isViewExpanded('lorebook')}
+                            childrenId={childrenId('lorebook')}
+                            addLabel="New article"
+                            onAdd={() => onSelectView('lorebook')}
+                        />
+                        {isViewExpanded('lorebook') && <NavChildren id={childrenId('lorebook')}>
                             {filteredTopLevelArticles.map(article => (
                                 debouncedFilter ? (
                                     <button
                                         key={article.id}
                                         onClick={() => onSelect('article', article.id)}
-                                        className={twMerge(
-                                            'w-full text-left text-sm truncate px-2 py-1.5 rounded-md flex items-center transition-all duration-100 min-w-0',
-                                            selectedIds.article === article.id ? 'bg-slate-700 text-white' : 'hover:bg-slate-800 text-slate-400'
-                                        )}
+                                        className={twMerge(CHILD_ITEM, 'min-w-0', selectedIds.article === article.id ? childActive : childIdle)}
                                         title={article.title}
                                     >
-                                        <Icons.BookCopy className="w-4 h-4 mr-2 flex-shrink-0"/>
+                                        <Icons.BookCopy className="w-3.5 h-3.5 mr-2 flex-shrink-0 opacity-70"/>
                                         <span className="truncate">{article.title}</span>
                                     </button>
                                 ) : (
@@ -649,59 +739,47 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
                                         allArticles={campaign.articles}
                                         selectedId={selectedIds.article}
                                         onSelect={(id) => onSelect('article', id)}
-                                        expandedArticles={expandedArticles}
+                                        expandedArticles={visibleArticleBranches}
                                         toggleArticle={toggleArticle}
                                     />
                                 )
                             ))}
-                        </div>
-                    </div>
+                        </NavChildren>}
+                    </>
                     )}
 
                     {/* Campaign Notes */}
                     {(!debouncedFilter || filteredNotes.length > 0) && (
-                    <div className="space-y-1 mt-1">
-                        <div className="flex items-center justify-between px-3 py-2 group">
-                            <button
-                            onClick={() => onSelectView('notes')}
-                            className={twMerge(
-                                'flex items-center gap-3 text-sm transition-colors w-full min-h-[44px] md:min-h-0',
-                                activeView === 'notes' ? 'text-amber-300 font-semibold' : 'text-slate-400 hover:text-slate-200'
-                            )}
-                            >
-                            <Icons.Notes className="w-4 h-4" />
-                            <span>Campaign Notes</span>
-                            </button>
-                            <button
-                                onClick={() => { onSelectView('notes'); }}
-                                title="Create a new note"
-                                aria-label="Create a new note"
-                                className="text-slate-400 hover:text-amber-400 transition-colors p-1 -m-1 rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100"
-                            >
-                                <Icons.Plus className="w-4 h-4" />
-                            </button>
-                        </div>
-                        <div className="pl-4 border-l border-slate-700 ml-5 space-y-0.5">
+                    <>
+                        <NavRow
+                            label="Campaign Notes"
+                            icon="Notes"
+                            active={activeView === 'notes'}
+                            onClick={() => { onSelectView('notes'); toggleView('notes'); }}
+                            count={filteredNotes.length}
+                            isExpanded={isViewExpanded('notes')}
+                            childrenId={childrenId('notes')}
+                            addLabel="Create a new note"
+                            onAdd={() => { onSelectView('notes'); }}
+                        />
+                        {isViewExpanded('notes') && <NavChildren id={childrenId('notes')}>
                             {debouncedFilter && filteredNotes.length === 0 ? (
-                                <p className="px-2 py-1 text-xs text-slate-600 italic">No results</p>
+                                <NoResults />
                             ) : (
                                 filteredNotes.map(note => (
                                     <button
                                         key={note.id}
                                         onClick={() => onSelect('note', note.id)}
-                                        className={twMerge(
-                                            'w-full text-left text-sm truncate px-2 py-1.5 rounded-md flex items-center transition-all duration-100',
-                                            selectedIds.note === note.id ? 'bg-slate-700 text-white' : 'hover:bg-slate-800 text-slate-400'
-                                        )}
+                                        className={twMerge(CHILD_ITEM, selectedIds.note === note.id ? childActive : childIdle)}
                                         title={note.title}
                                     >
-                                        <Icons.Notes className="w-3 h-3 mr-2 flex-shrink-0"/>
+                                        <Icons.Notes className="w-3 h-3 mr-2 flex-shrink-0 opacity-70"/>
                                         <span className="truncate">{note.title}</span>
                                     </button>
                                 ))
                             )}
-                        </div>
-                    </div>
+                        </NavChildren>}
+                    </>
                     )}
 
                     {/* Entities */}
@@ -709,50 +787,78 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
                         if (debouncedFilter && group.items.length === 0) return null;
                         const Icon = Icons[group.icon];
                         const isExpanded = debouncedFilter ? true : isViewExpanded(group.view);
+                        const isActive = activeView === group.view;
                         return (
-                            <div key={group.view} className="space-y-1">
-                                <div className="flex items-center justify-between group">
+                            <div key={group.view}>
+                                <div className="flex items-center group">
                                     <button
                                         onClick={() => { onSelectView(group.view); toggleView(group.view); }}
-                                        aria-current={activeView === group.view ? 'page' : undefined}
-                                        className={twMerge(
-                                            'w-full flex items-center gap-3 px-3 py-2 min-h-[44px] md:min-h-0 text-sm rounded-md transition-colors',
-                                            activeView === group.view ? 'bg-amber-600/20 text-amber-300' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-                                        )}
+                                        aria-current={isActive ? 'page' : undefined}
+                                        aria-expanded={isExpanded}
+                                        aria-controls={childrenId(group.view)}
+                                        className={twMerge(ITEM, isActive ? itemActive : itemIdle)}
                                     >
-                                        <Icon className="w-4 h-4" /> <span>{group.label}</span>
-                                        <Icons.ChevronDown className={`w-3.5 h-3.5 ml-auto transition-transform ${isExpanded ? 'rotate-0' : '-rotate-90'}`} />
+                                        <Icon
+                                            className={twMerge(
+                                                'w-4 h-4 flex-shrink-0',
+                                                isIllustrated
+                                                    ? isActive
+                              ? 'text-[color:var(--folio-rubric)]'
+                              : 'text-[color:var(--folio-soft)] group-hover:text-[color:var(--folio-ink)]'
+                                                    : isActive
+                                                        ? 'text-amber-300'
+                                                        : 'text-slate-500 group-hover:text-slate-300',
+                                            )}
+                                        />
+                                        <span className="truncate">{group.label}</span>
+                                        <span className="ml-auto flex items-center gap-1.5">
+                                            {group.items.length > 0 && (
+                          <span className={isIllustrated ? 'text-[11px] tabular-nums text-[color:var(--folio-soft)]' : 'text-[11px] tabular-nums text-slate-400'}>
+                            {group.items.length}
+                          </span>
+                                            )}
+                                            <Icons.ChevronDown
+                                                className={twMerge(
+                                                    'w-3.5 h-3.5 transition-transform',
+                            isIllustrated ? 'text-[color:var(--folio-soft)]' : 'text-slate-500',
+                                                    isExpanded ? 'rotate-0' : '-rotate-90',
+                                                )}
+                                            />
+                                        </span>
                                     </button>
                                     <button
                                         onClick={() => onSelectView(group.view)}
                                         title={group.addLabel}
                                         aria-label={group.addLabel}
-                                        className="text-slate-400 hover:text-white transition-colors p-1 -m-1 rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100 mr-2"
+                                        className={addButton}
                                     >
-                                        <Icons.Plus className="w-4 h-4" />
+                                        <Icons.Plus className="w-3.5 h-3.5" />
                                     </button>
                                 </div>
                                 {isExpanded && (
-                                    <div className="pl-4 border-l border-slate-700 ml-5 space-y-1">
+                                    <NavChildren id={childrenId(group.view)}>
                                         {group.items.map(item => (
                                             <button
                                                 key={item.id}
                                                 onClick={() => onSelect(group.generatorType, item.id)}
-                                                className={twMerge(
-                                                    'w-full text-left text-sm truncate pr-2 pl-2 py-1 rounded-md',
-                                                    group.selectedId === item.id ? 'bg-slate-700 text-white' : 'hover:bg-slate-800 text-slate-400'
-                                                )}
+                                                className={twMerge(CHILD_ITEM, group.selectedId === item.id ? childActive : childIdle)}
                                                 title={item.name}
                                             >
-                                                {item.name}
+                                                <span className="truncate">{item.name}</span>
                                             </button>
                                         ))}
-                                    </div>
+                                    </NavChildren>
                                 )}
                             </div>
                         );
                     })}
-                </div>
+                </NavSection>
+                )}
+
+                {debouncedFilter && !hasTableItems && !hasStoryItems && !hasWorldPlanningItems && (
+                    <p className="px-2.5 py-6 text-center text-sm italic text-slate-400">
+                        Nothing in this campaign matches “{debouncedFilter}”.
+                    </p>
                 )}
             </nav>
         </aside>
@@ -765,14 +871,207 @@ const CampaignSidebarComponent: React.FC<CampaignSidebarProps> = ({
 export const CampaignSidebar = React.memo(CampaignSidebarComponent);
 CampaignSidebar.displayName = 'CampaignSidebar';
 
+// --- Shared nav styling -------------------------------------------------------
+// One vocabulary for every row so the rail reads as a single, quiet column:
+// idle rows are muted, the active row lifts and gains a gold rule on its edge.
+const ITEM = 'relative w-full flex items-center gap-3 px-2.5 py-1.5 min-h-[44px] md:min-h-[34px] text-[13.5px] rounded-lg transition-colors';
+const ITEM_IDLE = 'text-slate-400 hover:bg-white/[0.05] hover:text-slate-100';
+const ITEM_ACTIVE = 'bg-white/[0.07] text-slate-50 font-medium before:absolute before:left-0 before:top-1/2 before:h-4 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-amber-400 before:shadow-[0_0_10px_var(--color-amber-400)]';
+const CHILD_ITEM = 'w-full text-left text-[13px] px-2 py-1 min-h-[40px] md:min-h-[28px] rounded-md flex items-center transition-colors';
+const CHILD_IDLE = 'text-slate-400 hover:bg-white/[0.05] hover:text-slate-200';
+const CHILD_ACTIVE = 'bg-amber-400/10 text-amber-100';
+const ADD_BUTTON = 'ml-1 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-md text-slate-500 transition-all hover:bg-white/[0.07] hover:text-amber-300 md:h-7 md:w-7 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:group-focus-within:opacity-100';
 
-const NavHeader = ({ label }: { label: string }) => <h3 className="px-3 pt-4 pb-1 text-xs font-bold text-slate-500 uppercase tracking-wider">{label}</h3>;
+const ILLUSTRATED_ITEM_IDLE = 'text-[color:var(--folio-ink-secondary)] hover:bg-[color:var(--folio-card)] hover:text-[color:var(--folio-ink)]';
+const ILLUSTRATED_ITEM_ACTIVE = 'bg-[color:var(--folio-card)] text-[color:var(--folio-ink)] font-semibold ring-1 ring-inset ring-[color:var(--folio-rule-strong)] before:absolute before:left-0 before:top-1/2 before:h-4 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-[color:var(--folio-rubric)]';
+const ILLUSTRATED_CHILD_IDLE = 'text-[color:var(--folio-soft)] hover:bg-[color:var(--folio-card)] hover:text-[color:var(--folio-ink)]';
+const ILLUSTRATED_CHILD_ACTIVE = 'bg-[color:var(--folio-card)] text-[color:var(--folio-rubric)] font-medium ring-1 ring-inset ring-[color:var(--folio-rule)]';
+const ILLUSTRATED_ADD_BUTTON = 'ml-1 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-md text-[color:var(--folio-soft)] transition-all hover:bg-[color:var(--folio-card)] hover:text-[color:var(--folio-rubric)] md:h-7 md:w-7 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:group-focus-within:opacity-100';
+
+const NavSection = ({ label, children }: { label: string; children: React.ReactNode }) => {
+    const isIllustrated = useUiStyle() === 'illustrated';
+    return (
+    <section className={isIllustrated ? 'mt-5 border-t border-[color:var(--folio-rule)] pt-3.5' : 'mt-6'}>
+            <h3
+                className={
+                    isIllustrated
+            ? 'px-2.5 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.2em] text-[color:var(--folio-rubric)]'
+            : 'px-2.5 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.18em] text-slate-400'
+                }
+            >
+                {label}
+            </h3>
+            <div className="space-y-0.5">{children}</div>
+        </section>
+    );
+};
+
+const NavChildren = ({ children, id }: { children: React.ReactNode; id?: string }) => {
+    const isIllustrated = useUiStyle() === 'illustrated';
+    return (
+        <div
+            id={id}
+            className={
+                isIllustrated
+          ? 'ml-[18px] space-y-0.5 border-l border-[color:var(--folio-rule)] pl-2.5 pb-1'
+                    : 'ml-[18px] space-y-0.5 border-l border-white/[0.06] pl-2.5 pb-1'
+            }
+        >
+            {children}
+        </div>
+    );
+};
+
+const NoResults = () => {
+  const isIllustrated = useUiStyle() === 'illustrated';
+  return (
+    <p className={isIllustrated ? 'px-2 py-1 text-xs italic text-[color:var(--folio-soft)]' : 'px-2 py-1 text-xs italic text-slate-400'}>
+      No results
+    </p>
+  );
+};
 
 const NavItem = ({ icon, label, active, onClick }: { icon: keyof typeof Icons, label: string, active: boolean, onClick: () => void }) => {
   const Icon = Icons[icon];
+  const isIllustrated = useUiStyle() === 'illustrated';
   return (
-    <button onClick={onClick} aria-current={active ? 'page' : undefined} className={`w-full flex items-center gap-3 px-3 py-2 min-h-[44px] md:min-h-0 md:py-2 text-sm rounded-md transition-colors ${active ? 'bg-amber-600/20 text-amber-300' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'}`}>
-      <Icon className="w-4 h-4" /> <span>{label}</span>
+    <button
+      onClick={onClick}
+      aria-current={active ? 'page' : undefined}
+      className={twMerge('group', ITEM, isIllustrated ? (active ? ILLUSTRATED_ITEM_ACTIVE : ILLUSTRATED_ITEM_IDLE) : (active ? ITEM_ACTIVE : ITEM_IDLE))}
+    >
+      <Icon
+        className={twMerge(
+          'w-4 h-4 flex-shrink-0',
+          isIllustrated
+            ? active
+              ? 'text-[color:var(--folio-rubric)]'
+              : 'text-[color:var(--folio-soft)] group-hover:text-[color:var(--folio-ink)]'
+            : active
+              ? 'text-amber-300'
+              : 'text-slate-500 group-hover:text-slate-300',
+        )}
+      />{' '}
+      <span className="truncate">{label}</span>
+    </button>
+  );
+};
+
+/** A nav row with a hover-revealed "+" beside it (create/import from here). */
+const NavRow = ({ icon, label, active, onClick, addLabel, onAdd, count, isExpanded, childrenId }: {
+    icon: keyof typeof Icons;
+    label: string;
+    active: boolean;
+    onClick: () => void;
+    addLabel?: string;
+    onAdd?: () => void;
+    count?: number;
+    isExpanded?: boolean;
+    childrenId?: string;
+}) => {
+  const Icon = Icons[icon];
+  const isIllustrated = useUiStyle() === 'illustrated';
+  return (
+    <div className="flex items-center group">
+        <button
+            onClick={onClick}
+            aria-current={active ? 'page' : undefined}
+            aria-expanded={isExpanded}
+            aria-controls={childrenId}
+            className={twMerge(ITEM, isIllustrated ? (active ? ILLUSTRATED_ITEM_ACTIVE : ILLUSTRATED_ITEM_IDLE) : (active ? ITEM_ACTIVE : ITEM_IDLE))}
+        >
+            <Icon
+                className={twMerge(
+                    'w-4 h-4 flex-shrink-0',
+                    isIllustrated
+                        ? active
+                ? 'text-[color:var(--folio-rubric)]'
+                : 'text-[color:var(--folio-soft)] group-hover:text-[color:var(--folio-ink)]'
+                        : active
+                            ? 'text-amber-300'
+                            : 'text-slate-500 group-hover:text-slate-300',
+                )}
+            />
+            <span className="truncate">{label}</span>
+            {isExpanded !== undefined && (
+                <span className="ml-auto flex items-center gap-1.5">
+                    {count !== undefined && count > 0 && (
+              <span className={isIllustrated ? 'text-[11px] tabular-nums text-[color:var(--folio-soft)]' : 'text-[11px] tabular-nums text-slate-400'}>{count}</span>
+                    )}
+                    <Icons.ChevronDown
+                        className={twMerge(
+                            'w-3.5 h-3.5 transition-transform',
+                isIllustrated ? 'text-[color:var(--folio-soft)]' : 'text-slate-500',
+                            isExpanded ? 'rotate-0' : '-rotate-90',
+                        )}
+                    />
+                </span>
+            )}
+        </button>
+        {onAdd && <button onClick={onAdd} title={addLabel} aria-label={addLabel} className={isIllustrated ? ILLUSTRATED_ADD_BUTTON : ADD_BUTTON}>
+            <Icons.Plus className="w-3.5 h-3.5" />
+        </button>}
+    </div>
+  );
+};
+
+/** The front door at the top of the rail: an icon tile, a label and a one-line hint. */
+const PrimaryNavItem = ({ icon, label, hint, active, onClick }: {
+    icon: keyof typeof Icons;
+    label: string;
+    hint: string;
+    active: boolean;
+    onClick: () => void;
+}) => {
+  const Icon = Icons[icon];
+  const isIllustrated = useUiStyle() === 'illustrated';
+  return (
+    <button
+        onClick={onClick}
+        aria-current={active ? 'page' : undefined}
+        className={twMerge(
+            'group relative w-full flex items-center gap-3 rounded-xl px-2 py-2 min-h-[44px] text-left transition-colors',
+            isIllustrated
+                ? active
+            ? 'bg-[color:var(--folio-card)] ring-1 ring-inset ring-[color:var(--folio-rule-strong)]'
+            : 'hover:bg-[color:var(--folio-card)]'
+                : active
+                    ? 'bg-white/[0.07] ring-1 ring-inset ring-amber-300/25'
+                    : 'hover:bg-white/[0.045]'
+        )}
+    >
+        <span
+            className={twMerge(
+                'flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border transition-colors',
+                isIllustrated
+                    ? active
+              ? 'border-[color:var(--folio-rule-strong)] bg-[color:var(--folio-inset)] text-[color:var(--folio-rubric)]'
+              : 'border-[color:var(--folio-rule)] bg-[color:var(--folio-inset)] text-[color:var(--folio-soft)] group-hover:text-[color:var(--folio-ink)]'
+                    : active
+                        ? 'border-amber-300/30 bg-amber-400/10 text-amber-300'
+                        : 'border-white/[0.08] bg-white/[0.03] text-slate-400 group-hover:text-slate-200'
+            )}
+            aria-hidden="true"
+        >
+            <Icon className="h-4 w-4" />
+        </span>
+        <span className="min-w-0">
+            <span
+                className={twMerge(
+                    'block text-[13.5px] font-semibold',
+                    isIllustrated
+              ? 'text-[color:var(--folio-ink)]'
+                        : active
+                            ? 'text-slate-50'
+                            : 'text-slate-200'
+                )}
+            >
+                {label}
+            </span>{' '}
+        <span className={isIllustrated ? 'block truncate text-[11.5px] text-[color:var(--folio-soft)]' : 'block truncate text-[11.5px] text-slate-400'}>
+          {hint}
+        </span>
+        </span>
     </button>
   );
 };

@@ -36,8 +36,8 @@ failing with an actionable message otherwise. It is a no-op safety net on CI (wh
 for the local dev path.
 
 CI runs **both projects**. The stacking order that once forced a chromium-only run is fixed and is now a contract:
-content < header `z-[60]` < mobile drawer `z-[70]` (backdrop `z-[65]`) < `DialogShell`/quick-card sheet `z-[80]` <
-toasts `z-[90]`. Related invariant: nothing in the header may be wider than the viewport — the action cluster is
+content < header `z-[60]` < mobile drawer `z-[70]` (backdrop `z-[65]`) < quick-card sheet `z-[80]` < pop-ups
+`z-[95]` < `DialogShell` `z-[100]` < banners `z-[105]` < toasts `z-[110]`. Related invariant: nothing in the header may be wider than the viewport — the action cluster is
 `min-w-0 overflow-x-auto` because content overflow on mobile permanently expands the layout viewport and shifts every
 fixed overlay partly off-screen (this was the root cause of all 8 original mobile.spec failures).
 
@@ -59,6 +59,8 @@ fixed overlay partly off-screen (this was the root cause of all 8 original mobil
 | `tools.spec.ts` | CombatTracker, DiceRoller, SecretsTracker. |
 | `visualizers.spec.ts` | RelationshipGraph, PlotTimeline. |
 | `realm-chat.spec.ts` | The floating RealmChat widget. |
+| `record-pages.spec.ts` | A person's and a place's illustrated page on a phone: edit in place, covered secrets, 44px targets, no sideways scroll. |
+| `light-theme-contrast.spec.ts` | Every phone screen's text contrast, in light and dark (`contrast.ts`). |
 | `mobile.spec.ts` | Pins its own `test.use({ viewport: { width: 393, height: 851 }, isMobile: true })` so it is meaningful under either project. |
 
 Each spec opens with a "Strategy notes" header explaining which selectors it relies on and why. Read it before
@@ -75,6 +77,7 @@ Every spec builds on these. Do not re-implement them inline.
 | `enableMockMode(page)` | Ensures the header `[role="switch"]` reads `aria-checked="true"`. Returns silently if the toggle isn't mounted. |
 | `navigateToView(page, label)` | Opens the mobile drawer if the sidebar is off-screen, clicks the sidebar button whose accessible name matches `label` (case-insensitive regex), and — when it opened the drawer — waits for the drawer to finish sliding shut, so the next call never probes it mid-transition. |
 | `waitForDashboard(page)` | `expect(page.locator('main')).toBeVisible()`. |
+| `openSaltmere(page, path?)`, `visit(page, path)` | Opens the invented campaign in `fixtures/saltmere.json` at an address, and moves between addresses without a reload. |
 | `openCampaignSelector(page)` | Header dropdown → the `role="menuitem"` named exactly "All Campaigns". |
 | `waitForAutoSave(page, expectedTitle)` | Polls `localStorage['realmweaver-campaigns']` until it contains the title. The header "Saved" indicator is `hidden sm:flex`, so it is not a reliable signal. |
 

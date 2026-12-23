@@ -1,6 +1,7 @@
 import React from 'react';
 import { twMerge } from 'tailwind-merge';
 import { Icons } from './Icons';
+import { useUiStyle } from '../../utils/uiStyle';
 
 interface PageTitleProps {
   /** Small uppercase line above the title — what kind of page this is. */
@@ -22,11 +23,16 @@ interface PageTitleProps {
  */
 export const PageTitle: React.FC<PageTitleProps> = ({ eyebrow, icon, title, titleId, titleClassName, className }) => {
   const Icon = icon ? Icons[icon] : null;
+  const isIllustrated = useUiStyle() === 'illustrated';
   return (
     <div className={twMerge('min-w-0', className)}>
       {(eyebrow || Icon) && (
         <p
-          className="mb-1.5 flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.12em] text-amber-300/90"
+          className={
+            isIllustrated
+              ? 'mb-1.5 flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.16em] text-[color:var(--folio-rubric)]'
+              : 'mb-1.5 flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.12em] text-amber-300/90'
+          }
         >
           {Icon && <Icon className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />}
           <span className="truncate">{eyebrow}</span>
@@ -35,7 +41,9 @@ export const PageTitle: React.FC<PageTitleProps> = ({ eyebrow, icon, title, titl
       <h1
         id={titleId}
         className={twMerge(
-          'font-display text-[2.1rem] font-semibold leading-[1.05] text-slate-50 md:text-[2.6rem] break-words',
+          isIllustrated
+            ? 'font-display text-[2.25rem] font-semibold leading-[1.04] tracking-tight text-[color:var(--folio-ink)] md:text-[2.85rem] break-words'
+            : 'font-display text-[2.1rem] font-semibold leading-[1.05] text-slate-50 md:text-[2.6rem] break-words',
           titleClassName
         )}
       >
@@ -54,11 +62,13 @@ interface PageHeaderProps extends PageTitleProps {
 
 /** The top of a page: `PageTitle`, an optional description, and actions on the right. */
 export const PageHeader: React.FC<PageHeaderProps> = ({ description, actions, className, ...titleProps }) => {
+  const isIllustrated = useUiStyle() === 'illustrated';
   return (
     <header
       data-workspace-page-header=""
       className={twMerge(
         'flex flex-wrap items-end justify-between gap-x-6 gap-y-4',
+        isIllustrated && 'border-b border-[color:var(--folio-rule)] pb-5',
         className
       )}
     >
@@ -66,7 +76,11 @@ export const PageHeader: React.FC<PageHeaderProps> = ({ description, actions, cl
         <PageTitle {...titleProps} />
         {description && (
           <p
-            className="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-slate-400"
+            className={
+              isIllustrated
+                ? 'mt-2.5 max-w-2xl text-[15.5px] leading-relaxed text-[color:var(--folio-soft)]'
+                : 'mt-2.5 max-w-2xl text-[15px] leading-relaxed text-slate-400'
+            }
           >
             {description}
           </p>

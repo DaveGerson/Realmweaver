@@ -1,6 +1,6 @@
 # CLAUDE.md — `hooks/`
 
-Nine hooks. Two of them (`useToast`, `useConfirmDialog`) also export the **provider** that owns their state; those
+Twelve hooks. Two of them (`useToast`, `useConfirmDialog`) also export the **provider** that owns their state; those
 providers are mounted once in `index.tsx`, outside `<App/>`.
 
 | Hook | Shape |
@@ -11,6 +11,9 @@ providers are mounted once in `index.tsx`, outside `<App/>`.
 | `useEntitySearch` | `(entities, searchFields) => { filteredEntities, searchTerm, setSearchTerm }` |
 | `useRovingTabIndex` | `({ direction?, columns? }) => { getRovingProps(index) }` (+ exported `resolveColumns`) |
 | `useEntitySelection` | `({ activeCampaign, onSidebarClose }) => EntitySelectionState` — App-shell navigation state |
+| `useUrlNavigation` | Keeps the address bar and the open screen in step, both ways, over `utils/appRoutes.ts`. Used only by `App.tsx` |
+| `useTitleFirst` | Whether this browser session opens on the title page, with the way back to the last campaign |
+| `useLayoutFocus` | A ref that keeps focus on the matching control when the Classic and Illustrated layouts swap |
 | `useModalState` | `() => ModalState` — App-shell modal flags |
 | `useAiRequest` | `() => { run(fn: (signal) => Promise<T>): Promise<T \| 'cancelled'>, cancel, isLoading, error }` — owns an `AbortController`; aborts on unmount and on a new `run` |
 | `useIncrementalList` | `(items, { threshold = 100, initialCount = 60, pageSize = 60, resetKey })` → `{ visibleItems, hasMore, showMore, ensureIndexVisible, sentinelRef, … }` — renders everything at or below the threshold, else a prefix that grows on scroll / "Show more"; pair with `IncrementalListFooter`, and wire `ensureIndexVisible` to `useRovingTabIndex`'s `onRequestIndex` (plus `itemCount`) |

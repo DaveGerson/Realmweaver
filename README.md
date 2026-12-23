@@ -95,7 +95,7 @@ shell), under a 120 s timeout and a 1 MB stdout cap.
 | **AI** | Claude Code CLI (primary, local dev) / Anthropic API (future production) |
 | **State** | Custom store + Immer + `useSyncExternalStore` |
 | **Persistence** | localStorage with IndexedDB quota fallback + rotating backups (`storageService.ts`) |
-| **Styling** | Tailwind CSS 4 (build-time, via `@tailwindcss/vite` + `index.css`) — dark theme (slate + amber) |
+| **Styling** | Tailwind CSS 4 (build-time, via `@tailwindcss/vite` + `index.css`) — ink and gold on a desktop, illustrated paper on a phone or tablet ([look and feel](docs/design/look-and-feel.md)) |
 | **Icons** | Lucide React (centralized via `Icons.tsx`) |
 | **Graphs** | D3 |
 | **Testing** | Vitest (unit + jsdom component tests) + Playwright (E2E) |
@@ -243,3 +243,14 @@ The rule and gear names in `data/srdNames.json` and `data/srdGearBasics.json` co
 This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available
 at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International
 License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+### Fonts
+
+The app bundles four typefaces under the SIL Open Font License 1.1 (https://openfontlicense.org). Each package in
+`node_modules/@fontsource-variable/` ships the full licence text.
+
+| Typeface | Copyright |
+|----------|-----------|
+| Cormorant Garamond | 2015 The Cormorant Project Authors (github.com/CatharsisFonts/Cormorant) |
+| Literata | 2017 The Literata Project Authors (github.com/googlefonts/literata) |
+| Geist, Geist Mono | 2024 The Geist Project Authors (github.com/vercel/geist-font) |

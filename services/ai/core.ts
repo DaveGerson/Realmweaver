@@ -120,21 +120,24 @@ export const generateWithSchema = async (
 /**
  * Generate plain text output.
  *
- * @param fullPrompt - The complete prompt text (instructions included by caller).
+ * @param fullPrompt - The request itself.
  * @param modelName - A Gemini model name or ModelTier string.
  * @param campaignContext - Optional campaign context for consistency.
  * @param signal - Optional AbortSignal for cancellation.
+ * @param instructions - System-level instructions: the role, the task and its constraints.
  * @returns The generated text.
  */
 export const generateText = async (
   fullPrompt: string,
   modelName: string,
   campaignContext?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  instructions?: string,
 ): Promise<string> => {
   const provider = getActiveProvider();
   return provider.generateText({
     prompt: fullPrompt,
+    ...(instructions ? { instructions } : {}),
     model: mapLegacyModelName(modelName),
     campaignContext,
     ...(signal ? { signal } : {}),

@@ -1,4 +1,5 @@
-import { Page, expect } from '@playwright/test';
+import { type Locator, type Page, expect } from '@playwright/test';
+import saltmere from './fixtures/saltmere.json' with { type: 'json' };
 
 // ---------------------------------------------------------------------------
 // Internal utilities
@@ -13,7 +14,7 @@ import { Page, expect } from '@playwright/test';
  * so using it as a boolean probe is a race: the element may appear a moment
  * later and the probe still reports false.
  */
-async function isVisibleWithin(locator: import('@playwright/test').Locator, timeout: number): Promise<boolean> {
+async function isVisibleWithin(locator: Locator, timeout: number): Promise<boolean> {
   return locator.waitFor({ state: 'visible', timeout }).then(
     () => true,
     () => false
@@ -34,7 +35,7 @@ async function isVisibleWithin(locator: import('@playwright/test').Locator, time
  * under-waits relative to the serial version.
  */
 async function raceVisible(
-  candidates: Array<{ locator: import('@playwright/test').Locator; timeout: number }>
+  candidates: Array<{ locator: Locator; timeout: number }>
 ): Promise<number> {
   return new Promise<number>((resolve) => {
     let settled = false;
@@ -83,7 +84,7 @@ export async function gotoFresh(page: Page): Promise<void> {
   });
   await page.reload();
   await expect(
-    page.getByRole('button', { name: /create a campaign/i })
+    page.getByRole('button', { name: /build and run a campaign/i })
   ).toBeVisible({ timeout: 8000 });
 }
 
@@ -167,9 +168,9 @@ export async function createCampaign(
 
   if (!isOnTemplateSelect && !isOnCreatorForm) {
     // Welcome screen path — button text unchanged
-    const createFirstBtn = page.getByRole('button', { name: /create a campaign/i });
-    // CrossCampaignDashboard path — the "Create new campaign" dashed card
-    const selectorCreateBtn = page.getByRole('button', { name: /create new campaign/i });
+    const createFirstBtn = page.getByRole('button', { name: /build and run a campaign/i });
+    // CrossCampaignDashboard path — the "New campaign" button
+    const selectorCreateBtn = page.getByRole('button', { name: 'New campaign', exact: true });
 
     const entryPoint = await raceVisible([
       { locator: createFirstBtn, timeout: 1500 },
@@ -183,7 +184,7 @@ export async function createCampaign(
     } else {
       // Already in editing mode — use header to start a new campaign
       await openCampaignDropdown(page);
-      await page.getByRole('button', { name: /create new campaign/i }).click();
+      await page.getByRole('menuitem', { name: /create new campaign/i }).click();
     }
   }
 
@@ -341,9 +342,7 @@ export async function openQuickForm(page: Page): Promise<void> {
 async function openCampaignDropdown(page: Page): Promise<void> {
   const dropdownTrigger = page
     .locator('header')
-    .locator('div.relative')
-    .first()
-    .locator('button')
+    .locator('button[aria-haspopup="menu"]')
     .first();
   await dropdownTrigger.click();
 }
@@ -355,8 +354,6 @@ async function openCampaignDropdown(page: Page): Promise<void> {
  */
 export async function openCampaignSelector(page: Page): Promise<void> {
   await openCampaignDropdown(page);
-  // The dropdown has both "All Campaigns" and "Switch Campaign" (both call the same action).
-  // Use exact match on "All Campaigns" to avoid strict-mode violation.
   // The dropdown items use role="menuitem", not role="button".
   await page.getByRole('menuitem', { name: 'All Campaigns', exact: true }).click();
   await expect(page.getByRole('heading', { name: /all campaigns|your campaigns/i })).toBeVisible({ timeout: 3000 });
@@ -421,4 +418,83 @@ export async function seedCampaign(page: Page, campaign: { id: string; title: st
 /** The campaigns as saved in localStorage. */
 export async function savedCampaigns(page: Page): Promise<Array<Record<string, any>>> {
   return page.evaluate(() => JSON.parse(localStorage.getItem('realmweaver-campaigns') ?? '[]'));
+}
+
+// ---------------------------------------------------------------------------
+// A campaign with records in it
+// ---------------------------------------------------------------------------
+
+/** Loads the invented Saltmere campaign and opens it at `path` ('tonight', 'npcs/npc-ilsa', ...). */
+export async function openSaltmere(page: Page, path = 'tonight'): Promise<typeof saltmere> {
+  await gotoFresh(page);
+  await page.evaluate((campaign) => {
+    localStorage.setItem('realmweaver-campaigns', JSON.stringify([campaign]));
+    localStorage.setItem('realmweaver-active-campaign-id', campaign.id);
+  }, saltmere);
+  await page.goto(`/doc/${saltmere.id}/${path}`);
+  await expect(page.locator('[data-workspace-main], [data-record-page]').first()).toBeVisible({ timeout: 15000 });
+  return saltmere;
+}
+
+/** Moves to another address in the open campaign as the browser's Back does: the page stays loaded. */
+export async function visit(page: Page, path: string): Promise<void> {
+  const to = `/doc/${saltmere.id}/${path}`;
+  await page.evaluate((url) => {
+    history.pushState(null, '', url);
+    dispatchEvent(new PopStateEvent('popstate'));
+  }, to);
+  await expect(page.locator('main').first()).toBeVisible();
+  await expect(page.getByText(/^(Opening|Loading)\b.*…$/)).toHaveCount(0);
+  expect(new URL(page.url()).pathname, 'the address holds, so this screen is the one shown').toBe(to);
+}
+
+/** A line of a person's or a place's illustrated page, by the name its "Change: <name>" button carries. */
+export const recordLine = (root: Locator, label: string) => root.locator(`[data-record-line="${label}"]`);
+
+/** Opens a line the way the project's reader does, and answers its box on the page. */
+export async function openRecordLine(root: Locator, label: string, touch: boolean): Promise<Locator> {
+  const box = recordLine(root, label);
+  if ((await box.getAttribute('data-open')) === 'true') return box;
+  if ((await box.getAttribute('data-empty')) === 'true') {
+    await box.getByRole('button').click();
+  } else if (touch) {
+    // A tap frames the line and shows its Change button; a line already framed is not tapped
+    // again (two quick taps are a double tap, which opens the line by itself where the browser
+    // reports one).
+    const change = box.getByRole('button', { name: `Change: ${label}` });
+    if ((await change.textContent()) !== 'Change') await box.locator('p, h1, h2, blockquote').first().tap();
+    if ((await box.getAttribute('data-open')) !== 'true') await change.tap();
+  } else {
+    await box.locator('p, h1, h2, blockquote').first().dblclick();
+  }
+  await expect(box).toHaveAttribute('data-open', 'true');
+  return box;
+}
+
+/** Reach the name in the desktop form or open the corresponding line on a touch page. */
+export async function openRecordName(main: Locator, touch: boolean): Promise<Locator> {
+  if (!touch) return main.locator('input[name="name"]');
+  const line = await openRecordLine(main, 'Name', true);
+  return line.getByRole('textbox', { name: 'Name', exact: true });
+}
+
+// ---------------------------------------------------------------------------
+// Header tools
+// ---------------------------------------------------------------------------
+
+/**
+ * Presses a header tool by its accessible name. Below 640px it is in a menu: "More workspace options", or the campaign
+ * menu for the Evocation Wizard and World Simulation (`inCampaignMenu`, the item's own name there).
+ */
+export async function clickHeaderTool(page: Page, name: RegExp, inCampaignMenu?: string): Promise<void> {
+  const header = page.locator('header');
+  if ((page.viewportSize()?.width ?? Infinity) >= 640) {
+    await header.getByRole('button', { name }).click();
+  } else if (inCampaignMenu) {
+    await openCampaignDropdown(page);
+    await page.getByRole('menuitem', { name: inCampaignMenu }).click();
+  } else {
+    await header.getByRole('button', { name: 'More workspace options' }).click();
+    await page.getByRole('menuitem', { name }).click();
+  }
 }

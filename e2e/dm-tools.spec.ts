@@ -22,6 +22,7 @@
 
 import { test, expect } from '@playwright/test';
 import {
+  clickHeaderTool,
   gotoFresh,
   createCampaign,
   enableMockMode,
@@ -45,9 +46,7 @@ test.describe('DM Tools', () => {
   // -------------------------------------------------------------------------
 
   test('Session Weaver panel opens when header button is clicked', async ({ page }) => {
-    const coachBtn = page.locator('header').getByRole('button', { name: /toggle session weaver/i });
-    await expect(coachBtn).toBeVisible({ timeout: 5000 });
-    await coachBtn.click();
+    await clickHeaderTool(page, /toggle session weaver/i);
 
     // The panel is an <aside> containing the heading "Session Weaver"
     await expect(page.getByRole('heading', { name: /session weaver/i })).toBeVisible({ timeout: 5000 });
@@ -65,15 +64,12 @@ test.describe('DM Tools', () => {
   // -------------------------------------------------------------------------
 
   test('Session Weaver panel closes on second header button click', async ({ page }) => {
-    const coachBtn = page.locator('header').getByRole('button', { name: /toggle session weaver/i });
-    await expect(coachBtn).toBeVisible({ timeout: 5000 });
-
     // Open
-    await coachBtn.click();
+    await clickHeaderTool(page, /toggle session weaver/i);
     await expect(page.getByRole('heading', { name: /session weaver/i })).toBeVisible({ timeout: 5000 });
 
     // Close
-    await coachBtn.click();
+    await clickHeaderTool(page, /toggle session weaver/i);
     await expect(page.getByRole('heading', { name: /session weaver/i })).not.toBeVisible({ timeout: 3000 });
   });
 
@@ -82,9 +78,7 @@ test.describe('DM Tools', () => {
   // -------------------------------------------------------------------------
 
   test('Continuity Checker modal opens when header button is clicked', async ({ page }) => {
-    const continuityBtn = page.locator('header').getByRole('button', { name: /check campaign continuity/i });
-    await expect(continuityBtn).toBeVisible({ timeout: 5000 });
-    await continuityBtn.click();
+    await clickHeaderTool(page, /check campaign continuity/i);
 
     // The ContinuityChecker renders as a modal overlay.
     // It contains a heading with "Continuity" in the text.

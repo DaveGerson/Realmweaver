@@ -5,7 +5,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test';
-import { navigateToView, savedCampaigns, seedCampaign, switchMobileSessionTab } from './helpers';
+import { navigateToView, openCampaignSelector, savedCampaigns, seedCampaign, switchMobileSessionTab } from './helpers';
 
 const LEAD = 'The bell rings at low tide';
 
@@ -72,7 +72,7 @@ test('a GM runs an in-person session from go-live to a second group', async ({ p
   await expect(page.getByText('0 not yet learned · 1 learned')).toBeVisible();
 
   // Wrap up: no AI, a loose end typed by hand, and the session is closed.
-  await navigateToView(page, 'Return to Runner');
+  await navigateToView(page, 'Session live');
   await page.getByRole('button', { name: /end session/i }).click();
   const wizard = page.getByRole('dialog', { name: /end session|session end/i });
   await wizard.getByLabel('Session recap').fill('The party watched the smugglers and found the spring.');
@@ -96,9 +96,9 @@ test('a GM runs an in-person session from go-live to a second group', async ({ p
   });
 
   // The same campaign for a second group starts unplayed and leaves the first table alone.
-  await page.locator('header').locator('div.relative').first().locator('button').first().click();
-  await page.getByText(/all campaigns/i).click();
-  await page.getByRole('button', { name: 'Start another table of The Tidal Bell' }).click();
+  await openCampaignSelector(page);
+  await page.getByRole('button', { name: 'More actions for The Tidal Bell' }).click();
+  await page.getByRole('button', { name: 'Start another table' }).click();
   const dialog = page.getByRole('dialog', { name: 'Start another table' });
   await dialog.getByLabel('Name for this table').fill('The Tidal Bell, Tuesdays');
   await dialog.getByRole('button', { name: 'Start this table' }).click();

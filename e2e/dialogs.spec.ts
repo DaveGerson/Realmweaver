@@ -24,6 +24,7 @@
 
 import { test, expect } from '@playwright/test';
 import {
+  clickHeaderTool,
   gotoFresh,
   createCampaign,
   enableMockMode,
@@ -89,27 +90,7 @@ test.describe('Dialogs and Wizards', () => {
       });
       await enableMockMode(page);
 
-      // The Evocation Wizard trigger is in the header — look for a button
-      // with aria-label or text matching "evocation" or "world builder"
-      const evoBtn = page.locator('header').getByRole('button', { name: /evocation|world builder|campaign fill/i });
-
-      // It might be hidden behind the campaign menu. Try direct header button first.
-      if (await evoBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
-        await evoBtn.click();
-      } else {
-        // Try looking for a toolbar/header button with a sparkle or wand icon
-        // that opens the wizard. The header onToggleWizard is attached to a button
-        // with a specific aria-label.
-        const wizardBtn = page.locator('header button[aria-label*="vocation" i], header button[aria-label*="wizard" i], header button[aria-label*="campaign builder" i]').first();
-        if (await wizardBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
-          await wizardBtn.click();
-        } else {
-          // Skip if the button is not findable — the wizard may not be accessible
-          // from the header in all DM styles
-          test.skip();
-          return;
-        }
-      }
+      await clickHeaderTool(page, /evocation wizard/i, 'Evocation Wizard');
 
       // The wizard should open as a dialog with mode tabs
       // Look for the four mode buttons: Simple, Detailed, Ingest, Chat
@@ -149,21 +130,7 @@ test.describe('Dialogs and Wizards', () => {
       });
       await enableMockMode(page);
 
-      // The World Simulation button is in the header
-      const worldSimBtn = page.locator('header').getByRole('button', { name: /world simulation|simulate|world clock/i });
-
-      if (await worldSimBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
-        await worldSimBtn.click();
-      } else {
-        // Try matching by aria-label patterns
-        const altBtn = page.locator('header button[aria-label*="imulat" i], header button[aria-label*="world" i]').first();
-        if (await altBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
-          await altBtn.click();
-        } else {
-          test.skip();
-          return;
-        }
-      }
+      await clickHeaderTool(page, /world simulation/i, 'World Simulation');
 
       // The wizard should show the 'setup' step with time span buttons.
       // Verify the "A week" button is visible (the default selection).
@@ -230,7 +197,7 @@ test.describe('Dialogs and Wizards', () => {
 
       // Create a campaign but DON'T use the helper (which auto-dismisses the wizard).
       // Instead, manually navigate through campaign creation.
-      await page.getByRole('button', { name: /create a campaign/i }).click();
+      await page.getByRole('button', { name: /build and run a campaign/i }).click();
 
       // Skip template selection
       await expect(page.getByRole('heading', { name: /start with a template/i })).toBeVisible({ timeout: 5000 });
@@ -291,9 +258,7 @@ test.describe('Dialogs and Wizards', () => {
       });
       await enableMockMode(page);
 
-      const continuityBtn = page.locator('header').getByRole('button', { name: /check campaign continuity/i });
-      await expect(continuityBtn).toBeVisible({ timeout: 5000 });
-      await continuityBtn.click();
+      await clickHeaderTool(page, /check campaign continuity/i);
 
       // The modal should open with a heading containing "Continuity"
       await expect(

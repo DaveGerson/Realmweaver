@@ -32,7 +32,8 @@ export interface ModalState {
 
   /**
    * Close the topmost open modal in priority order:
-   * commandPalette > shortcutsHelp > continuityChecker > coach > wizard > worldSim > exportModal
+   * commandPalette > shortcutsHelp > continuityChecker > coach > worldSim > exportModal
+   * The Evocation Wizard is not among them: it may ask first, so its own dialog takes Escape.
    * Returns true if any modal was closed, false if all were already closed.
    */
   closeTopModal: () => boolean;
@@ -62,7 +63,6 @@ export function useModalState(): ModalState {
     if (isShortcutsHelpOpen) { setIsShortcutsHelpOpen(false); return true; }
     if (isContinuityCheckerOpen) { setIsContinuityCheckerOpen(false); return true; }
     if (isCoachOpen) { setIsCoachOpen(false); return true; }
-    if (isWizardOpen) { setIsWizardOpen(false); return true; }
     if (isWorldSimOpen) { setIsWorldSimOpen(false); return true; }
     if (isExportModalOpen) { setIsExportModalOpen(false); return true; }
     return false;

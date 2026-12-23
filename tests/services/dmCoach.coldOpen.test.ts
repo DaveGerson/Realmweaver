@@ -171,6 +171,9 @@ const full = makeCampaign({
 
 /** The full prompt string handed to core.generateText on the Nth call. */
 const sentPrompt = (call = 0) => String(vi.mocked(core.generateText).mock.calls[call][0]);
+
+/** The instructions argument of the Nth core.generateText call. */
+const sentInstructions = (call = 0) => String(vi.mocked(core.generateText).mock.calls[call][4] ?? '');
 /** The tier argument of the Nth core.generateText call. */
 const sentTier = (call = 0) => vi.mocked(core.generateText).mock.calls[call][1];
 /** The campaignContext argument of the Nth core.generateText call. */
@@ -354,10 +357,10 @@ describe('what the model is given to work from', () => {
 describe('the ask: read-aloud performance material, in the DM voice', () => {
   it('asks for a "Previously on" cold open of about 150 words, to be read aloud', async () => {
     await dmCoach.generateColdOpen({ campaign: full });
-    const prompt = sentPrompt();
-    expect(prompt.toLowerCase()).toContain('previously on');
-    expect(prompt.toLowerCase()).toMatch(/read[- ]aloud|read it aloud|read aloud/);
-    expect(prompt).toContain('150');
+    const instructions = sentInstructions();
+    expect(instructions.toLowerCase()).toContain('previously on');
+    expect(instructions.toLowerCase()).toMatch(/read[- ]aloud|read it aloud|read aloud/);
+    expect(instructions).toContain('150');
   });
 
   it('hands over the campaign style guide as the voice to match', async () => {

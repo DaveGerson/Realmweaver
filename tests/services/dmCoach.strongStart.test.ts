@@ -79,6 +79,9 @@ const STYLE = 'Short, cold sentences. Concrete nouns. Never a simile.';
 
 /** The full prompt string handed to core.generateText on the Nth call. */
 const sentPrompt = (call = 0) => String(vi.mocked(core.generateText).mock.calls[call][0]);
+
+/** The instructions argument of the Nth core.generateText call. */
+const sentInstructions = (call = 0) => String(vi.mocked(core.generateText).mock.calls[call][4] ?? '');
 /** The tier argument of the Nth core.generateText call. */
 const sentTier = (call = 0) => vi.mocked(core.generateText).mock.calls[call][1];
 /** The campaignContext argument of the Nth core.generateText call. */
@@ -112,10 +115,10 @@ describe('the DM types nothing', () => {
 describe('what "action" asks for', () => {
   it('asks for an in-medias-res opener, no recap, no setup', async () => {
     await dmCoach.generateStrongStart({ style: 'action', campaign: makeCampaign() });
-    const prompt = sentPrompt().toLowerCase();
-    expect(prompt).toContain('in-medias-res');
-    expect(prompt).toContain('no recap');
-    expect(prompt).toMatch(/50-80/);
+    const instructions = sentInstructions().toLowerCase();
+    expect(instructions).toContain('in-medias-res');
+    expect(instructions).toContain('no recap');
+    expect(instructions).toMatch(/50-80/);
   });
 
   it('never mentions a dormant piece — it has none', async () => {
@@ -134,9 +137,9 @@ describe('what "reincorporate" asks for', () => {
 
   it('asks for the same read-aloud length and register as "action"', async () => {
     await dmCoach.generateStrongStart({ style: 'reincorporate', campaign: makeCampaign(), dormantPiece: PIECE });
-    const prompt = sentPrompt().toLowerCase();
-    expect(prompt).toMatch(/50-80/);
-    expect(prompt).toContain('read aloud');
+    const instructions = sentInstructions().toLowerCase();
+    expect(instructions).toMatch(/50-80/);
+    expect(instructions).toContain('read aloud');
   });
 
   it('inserts a tricky label and reason literally, replacement patterns and all', async () => {

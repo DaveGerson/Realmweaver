@@ -89,7 +89,7 @@ Realmweaver/
 │   │                  ContinuityThreadIcon (loose-end kind → entity accent)
 │   ├── layout/      # Header, CampaignSidebar, ContentWrapper, ViewRouter,
 │   │                  StatusBanners (ConflictBanner + BackupRecoveryBanner) + sidebar/
-│   ├── views/       # TonightsTable, WelcomeScreen, CampaignCreator, FirstCampaignWizard,
+│   ├── views/       # front/ (title page parts), library/ (campaign list, both looks), TonightsTable, WelcomeScreen, CampaignCreator, FirstCampaignWizard,
 │   │                  CrossCampaignDashboard, SessionRunner + session/ (SceneListPanel,
 │   │                  ActiveScenePanel, StagePanel, QuickToolsPanel + GmIntrusionCard,
 │   │                  DormantShelf, ExtrasPanel, QuickTablesPanel, QuickNpcGenerator, RunningLog,
@@ -97,7 +97,8 @@ Realmweaver/
 │   ├── dashboards/  # One per entity type (NPC, Location, Faction, Item, Adventure, Article, etc.)
 │   ├── generators/  # QuickGeneratorForm (shared, cancellable) + 7 thin per-type configs,
 │   │                  EntityChatGenerator
-│   ├── editors/     # Detail editors per entity type + CampaignSettingEditor, PrepDocumentView
+│   ├── editors/     # record/, npc/, place/ (illustrated pages; ClassicNpcEditor and ClassicLocationEditor are the
+│   │                  forms) + detail editors per entity type + CampaignSettingEditor, PrepDocumentView
 │   ├── dialogs/     # DmCoach (+ DmCoachCheckIn), EvocationWizard, WorldSimulationWizard,
 │   │                  ContinuityChecker, SessionPrepWizard (+ prep/ sub-panels),
 │   │                  SessionEndWizard, ExportModal, StartTableDialog, AddSavedModuleDialog,
@@ -122,7 +123,8 @@ Realmweaver/
 │                               statBlocks.ts, mockService.ts,
 │                               providers/ (registry, claude-cli, anthropic-api, retry, types)
 ├── types/           # One file per entity, barrel export via index.ts
-├── utils/           # build5e/, statBlock5e/, nativeSheet/ (character sheets and stat blocks), entityUtils.ts (factories + ENTITY_TYPE_CONFIG), backlinkUtils,
+├── utils/           # uiStyle, pageLight, deviceScale (look and text size), appRoutes (addresses), pageAtmosphere,
+│                      build5e/, statBlock5e/, nativeSheet/ (character sheets and stat blocks), entityUtils.ts (factories + ENTITY_TYPE_CONFIG), backlinkUtils,
 │                      dmStyleUtils, entityFieldSave, formReconciliation, demoTemplates,
 │                      diceUtils, keyboardShortcuts, popoverPosition, entityDetailExtractors,
 │                      storyDerivations (Tonight's Table derivations, campaign-wide scene
@@ -206,6 +208,8 @@ including `audioTranscription` (use `startAudioTranscription({ ...config, isMock
   `'cancelled'`) — never an `isMountedRef` guard.
 - `modelConfig.toModelTier()` is the one tier mapper (legacy RealmChat `'performance'`/`'medium'` and
   Gemini names included); there is no second `ModelTier` type.
+- `generateText` takes the role and rules as `instructions` (the system prompt) and the request as the prompt. Keep them
+  apart. Prompts ask for concrete, plain writing: no accents, catchphrases or vibe labels.
 - Retry: `withRetry({ maxAttempts, signal })` — `REALMWEAVER_MAX_RETRIES` is an **attempts count**
   (minimum 1, default 3), not an "extra tries after the first" count.
 - `modelConfig`'s `ENV` object uses live getters, not a snapshot, so Node-side callers that
@@ -216,8 +220,8 @@ including `audioTranscription` (use `startAudioTranscription({ ...config, isMock
 All modals use `DialogShell` (focus trap, Escape, ARIA, scroll lock). It portals into
 `document.body` and, via `utils/modalStack`, marks everything behind the topmost dialog `inert` +
 `aria-hidden` (restored exactly on close; stacked dialogs handled). Elements that must stay reachable
-opt out with `data-modal-inert-exempt` — toasts (z-[90]) and the conflict/backup banners (z-[85]).
-Z ladder: content < header 60 < drawer 70 < dialogs 80 < banners 85 < toasts 90. Confirmations via
+opt out with `data-modal-inert-exempt` — toasts (z-[110]) and the conflict/backup banners (z-[105]).
+Z ladder: content < header 60 < drawer 70 < pop-ups 95 < dialogs 100 < banners 105 < toasts 110. Confirmations via
 `useConfirmDialog()`. Toast feedback via `useToast()`.
 
 ### Data Flow
@@ -304,7 +308,8 @@ moves a plot's countdown and logs a `world-moved` entry. Every Stage change auto
 
 ### EditorView
 
-Defined in `App.tsx`. New views need entries in BOTH `App.tsx` and `ViewRouter.tsx`:
+Defined in `types/navigation.ts`. A new view also needs `ViewRouter.tsx`, `CampaignSidebar.tsx` and `VALID_DOC_VIEWS` in
+`utils/appRoutes.ts` (its address):
 ```typescript
 export type EditorView = 'tonight' | 'setting' | 'npcs' | 'locations' | 'factions' | 'items' |
   'adventures' | 'lorebook' | 'session-logs' | 'player-characters' | 'plots' | 'notes' |
@@ -348,7 +353,7 @@ Old saves' `isRevealed` / `revealedInSessionId` become entries on load (`migrate
 9. Create generator in `components/generators/`
 10. Create dashboard in `components/dashboards/` (use `EntityCreationPanel` + `useEntitySearch`)
 11. Create editor in `components/editors/`
-12. Add to `EditorView` in `App.tsx` AND `ViewRouter.tsx`
+12. Add to `EditorView` in `types/navigation.ts`, to `ViewRouter.tsx`, and to `VALID_DOC_VIEWS` in `utils/appRoutes.ts`
 13. Add sidebar entry in `CampaignSidebar.tsx`
 
 ---
@@ -357,17 +362,21 @@ Old saves' `isRevealed` / `revealedInSessionId` become entries on load (`migrate
 
 Tailwind is compiled at build time by `@tailwindcss/vite`. `index.css` is the entry point
 (`@import "tailwindcss"`) and is linked from `index.html`; it also carries the
-`@source inline(...)` safelist for runtime-composed entity-accent classes. `index.html` holds
-the base/body styles plus a hand-rolled `animate-in` polyfill, and a CSP that restricts
-`script-src` to `'self'` — no remote script origins.
+`@source inline(...)` safelist for runtime-composed entity-accent classes. `index.html` has no styles, only a CSP that
+restricts `script-src` to `'self'` — no remote script or font origins. Fonts are self-hosted (`@fontsource-variable/*`).
 
-### Dark Theme Tokens (slate + amber)
+**Two looks** (`docs/design/look-and-feel.md`, read it before styling): Classic ink and gold on a desktop, Illustrated paper
+on a phone or tablet, picked by `utils/uiStyle.ts`. Illustrated recolours the Classic classes in `index.css` §8; the title,
+the library, and a person's or place's page have layouts of their own built from `components/common/page/`.
+
+### Classic Tokens (slate + amber)
 
 | Token | Usage |
 |-------|-------|
 | `bg-slate-900/800/700` | Page / card / secondary bg |
 | `text-slate-100/300/400` | Primary / secondary / muted text |
-| `text-amber-400`, `bg-amber-600` | Accent text, primary buttons |
+| `text-amber-300`, `bg-gilded text-slate-950` | Accent text; the one primary button per surface (`<Button>`) |
+| `surface-card`, `font-serif`, `font-display` | Cards, names and prose, titles of 20px or more |
 | `border-slate-700/600` | Borders, input borders |
 | `rounded-lg/md` | Cards / inputs |
 
@@ -398,7 +407,7 @@ error. Look up an arbitrary string with `getEntityTypeConfig` / `isEntityTypeKey
 
 ### Adding a New View
 
-1. Add to `EditorView` in `App.tsx`
+1. Add to `EditorView` in `types/navigation.ts` and `VALID_DOC_VIEWS` in `utils/appRoutes.ts`
 2. Add rendering in `ViewRouter.tsx`
 3. Add sidebar entry in `CampaignSidebar.tsx`
 
@@ -449,7 +458,7 @@ first, capped at a quarter of the budget).
 | `useToast` not `window.alert` | Non-blocking |
 | `ENTITY_TYPE_CONFIG` | Single source for entity colors/icons, never hardcode |
 | `slate-*` not `stone-*` | Consistent color tokens |
-| Update `ViewRouter.tsx` | New views need both `App.tsx` and `ViewRouter.tsx` |
+| Update `ViewRouter.tsx` | New views need `types/navigation.ts`, `ViewRouter.tsx`, the sidebar and `utils/appRoutes.ts` |
 | `EntityCreationPanel` | Required for all dashboard creation UIs |
 | Cascade deletion | Automatic through `makeEntityCrud`; only bespoke deletes (`deleteScene`, `deleteAdventure`'s scene sweep) call `_purgeEntityReferences` by hand. New id-bearing fields must be added to the sweep |
 | `useAiRequest` for AI calls in components | Aborts on unmount so a stale generation can't create an entity later; show a Cancel `<Button>` while loading |

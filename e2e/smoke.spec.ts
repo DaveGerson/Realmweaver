@@ -17,7 +17,7 @@ test.describe('Realmweaver Smoke Tests', () => {
 
     await expect(page).toHaveTitle(/Campaign Weaver|Realmweaver/i);
     await expect(page.locator('body')).toBeVisible();
-    await expect(page.getByText(/welcome to realmweaver/i)).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'RealmWeaver' })).toBeVisible();
   });
 
   test('can create a new campaign from the welcome screen', async ({ page }) => {

@@ -53,6 +53,9 @@ import * as aiService from '../../services/aiService';
 import * as mockService from '../../services/ai/mockService';
 
 const sentPrompt = (call = 0) => String(vi.mocked(core.generateText).mock.calls[call][0]);
+
+/** The instructions argument of the Nth core.generateText call. */
+const sentInstructions = (call = 0) => String(vi.mocked(core.generateText).mock.calls[call][4] ?? '');
 const sentTier = (call = 0) => vi.mocked(core.generateText).mock.calls[call][1];
 const sentContext = (call = 0) => vi.mocked(core.generateText).mock.calls[call][2];
 
@@ -88,21 +91,20 @@ describe('zero-prompt and zero-precondition', () => {
 describe('the prompt asks for one forward-looking complication', () => {
   it('names the GM Intrusion technique and asks for exactly one, not a menu', async () => {
     await dmCoach.generateGmIntrusion();
-    const prompt = sentPrompt().toLowerCase();
-    expect(prompt).toContain('gm intrusion');
-    expect(prompt).toContain('cypher system');
-    expect(prompt).toContain('one unexpected complication');
+    const instructions = sentInstructions().toLowerCase();
+    expect(instructions).toContain('gm intrusion');
+    expect(instructions).toContain('cypher system');
+    expect(instructions).toContain('one unexpected complication');
   });
 
   it('is explicitly forward-looking, not a reincorporation instruction', async () => {
     await dmCoach.generateGmIntrusion();
-    const prompt = sentPrompt().toLowerCase();
-    expect(prompt).toContain('introduce something new');
+    expect(sentInstructions().toLowerCase()).toContain('introduce something new');
   });
 
   it('stays unprompted by any roll or trigger, per the Cypher System technique', async () => {
     await dmCoach.generateGmIntrusion();
-    expect(sentPrompt().toLowerCase()).toContain('unprompted');
+    expect(sentInstructions().toLowerCase()).toContain('unprompted');
   });
 });
 

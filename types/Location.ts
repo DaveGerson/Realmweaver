@@ -1,3 +1,4 @@
+import type { PageAtmosphere } from './PageAtmosphere';
 
 // types/Location.ts
 import type { HistoryEntry } from './common';
@@ -30,7 +31,7 @@ export interface LootItem {
   pointOfInterestId?: string;
 }
 
-export interface Location {
+export interface Location extends PageAtmosphere {
   id: string;
   name: string;
   /** Other names this record goes by. Matched in prose like `name`. Non-id-bearing; `undefined` when empty. */
